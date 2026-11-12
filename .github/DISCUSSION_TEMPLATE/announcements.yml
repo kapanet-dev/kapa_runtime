@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-only
+title: '[공지] '
+body:
+- type: markdown
+  attributes:
+    value: 유지관리자용 공지 양식입니다. 개인정보나 API 키·토큰·비밀번호 등 자격 증명을 게시하지 마세요. 공개 데이터와 논의는 legal_verified=false이며
+      법적 검증을 뜻하지 않습니다.
+- type: textarea
+  id: announcement
+  attributes:
+    label: 공지 내용
+    description: 변경 사항, 영향 범위, 적용 시점과 필요한 조치를 적어 주세요.
+  validations:
+    required: true

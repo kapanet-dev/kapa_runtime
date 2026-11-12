@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-only
+title: '[질문] '
+body:
+- type: markdown
+  attributes:
+    value: 개인정보나 API 키·토큰·비밀번호 등 자격 증명을 게시하지 마세요. 공개 데이터와 논의는 legal_verified=false이며 법적 검증을 뜻하지 않습니다.
+- type: textarea
+  id: context
+  attributes:
+    label: 질문과 맥락
+    description: 목적, 확인한 문서·원문, 시도한 방법과 궁금한 점을 적어 주세요.
+  validations:
+    required: true
+- type: checkboxes
+  id: searched
+  attributes:
+    label: 기존 논의 확인
+    options:
+    - label: 기존 이슈와 토론을 검색했습니다.
+      required: true

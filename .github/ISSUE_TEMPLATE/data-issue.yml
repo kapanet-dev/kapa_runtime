@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: 공개 데이터셋 문제
+description: 배포된 데이터셋의 누락·값·범위 문제를 제보합니다.
+body:
+- type: markdown
+  attributes:
+    value: 개인정보나 API 키·토큰·비밀번호 등 자격 증명을 게시하지 마세요. 공개 데이터와 논의는 legal_verified=false이며 법적 검증을 뜻하지 않습니다.
+      데이터 출처는 국토교통부 실거래가 공개시스템/data.go.kr입니다. 원자료와 정규화 결과를 구분해 주세요.
+- type: input
+  id: release-id
+  attributes:
+    label: 릴리스 ID
+  validations:
+    required: true
+- type: input
+  id: hf-revision
+  attributes:
+    label: HF revision
+    description: 배포된 데이터셋의 고정 커밋 revision을 적어 주세요.
+  validations:
+    required: true
+- type: input
+  id: lawd-code
+  attributes:
+    label: lawd_code
+    description: 법정동 코드 앞 5자리
+  validations:
+    required: true
+- type: input
+  id: deal-ymd
+  attributes:
+    label: deal_ymd
+    description: 조회 연월 YYYYMM
+  validations:
+    required: true
+- type: input
+  id: service
+  attributes:
+    label: service
+    description: 서비스 식별자
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: 예상 결과와 근거
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: 실제 결과
+    description: 개인정보 없이 식별 가능한 최소 사례와 재현 방법을 적어 주세요.
+  validations:
+    required: true
