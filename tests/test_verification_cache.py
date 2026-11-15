@@ -56,9 +56,11 @@ def manifest(files, sha, rows=0, repo='owner/data'):
     return result
 
 
-def writer(api, tmp_path, *, session=None, secret='TESTKEY-not-real'):
+def writer(api, tmp_path, *, session=None, secret='TESTKEY-not-real', samples=0):
+    # Mechanism/count tests disable probes explicitly; sampling has separate tests.
     return _HubWriter(api, 'owner', 'data', role='market', secret_values=lambda: [Secret(secret)],
-                      verification_session=session or VerificationSession(tmp_path / 'verified'))
+                      verification_session=session or VerificationSession(tmp_path / 'verified'),
+                      unchanged_sample_size=samples)
 
 
 @pytest.mark.slow
@@ -85,8 +87,8 @@ def test_growing_inventory_download_counts(tmp_path, count):
     # Metadata fetches are bounded batches, not one API request per retained file.
     assert len(api.metadata_calls) == 2 * ((count + 99) // 100)
     api.downloads.clear()
-    assert w.verify(second, new, tmp_path / 'wire').passed
-    assert not api.downloads  # Identical pinned-commit receipts, not a moving ref.
+    assert w.verify(second, new, tmp_path / 'wire', previous_files=old['files']).passed
+    assert not api.downloads  # Download receipts for new content; unchanged proofs for old.
 
 
 @pytest.mark.parametrize('mode', ['missing', 'tampered', 'malformed', 'size', 'dict'])

@@ -97,6 +97,7 @@ def profile(tmp_path, monkeypatch, count, *, optimized=True, module=hf):
             terms_evidence={'sale': dict(terms_reviewed=True, terms_basis='Synthetic fixture review')})
         if optimized:
             kwargs['verification_session'] = session
+            kwargs['unchanged_sample_size'] = 0  # Isolate cache kernels from bounded probes.
         w = module._HubWriter(api, 'owner', 'data-staging' if staging else 'data', **kwargs)
         # Compatibility adapters let the SAME driver measure the pre-change writer.
         if not hasattr(w, '_download'):
@@ -113,6 +114,7 @@ def profile(tmp_path, monkeypatch, count, *, optimized=True, module=hf):
     assert public.verify(public_parent, old, cache).passed
     if optimized:
         session.pins.clear()
+        session.downloaded.clear()
         session.inspections.clear()
     counters = Counters(monkeypatch)
     result = {}
@@ -129,7 +131,7 @@ def profile(tmp_path, monkeypatch, count, *, optimized=True, module=hf):
     assert report.passed
     def freeze():
         for name, digest, _ in report.verified_inventory:
-            value = public._download(name, public_parent, cache, digest)
+            value = public._download(name, public_parent, cache, digest, unchanged=True)
             assert hashlib.sha256(value).hexdigest() == digest
     phase('publish.baseline-freeze', freeze)
     phase('publish.stage-plan', lambda: staging._delta_plan(files, staging_parent, cache))
