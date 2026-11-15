@@ -23,7 +23,7 @@ ZERO = b'<response><header><resultCode>000</resultCode></header><body><items/><t
 
 
 @pytest.fixture
-def setup(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch, fixed_provider_clock):
     settings = RuntimeSettings(tmp_path, tmp_path / 'runtime', required_repos=())
     settings.manifests_dir.mkdir(parents=True)
     parent = root()
