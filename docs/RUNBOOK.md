@@ -248,7 +248,7 @@ Parquet 업로드는 metadata까지 runtime TransactionRecord Arrow schema와 �
 
 ## 장애와 복구
 
-auth 실패는 failed, 일부 페이지만 유효하면 partial이다. 원격 hash/행 수 검증 실패는 quarantined이며 이전 active는 변경하지 않는다. 설정과 다른 가시성·미확인 권한·비밀 감지는 업로드를 거부한다. 업로드 직후 commit SHA를 uploaded-candidate 이력에 기록한다. 이후 검증·snapshot 생성/복사 실패는 SHA와 함께 quarantined로 전이하며 운영자가 이력을 확인하고 새 릴리스로 재시작한다. 프로세스 강제 종료로 uploaded-candidate에 남으면 자동으로 건너뛰지 않는다. 원격 commit 전체 파일 목록도 고정 SHA에서 확인하며 현재 파일·.gitattributes·같은 repo의 로컬 published/active manifest에 기록된 이전 파일 외 경로는 거부한다. 이전 manifest 경로라도 후보 SHA에 남아 있으면 그 SHA에서 다시 내려받아 이전 manifest의 해시·행 수와 비교하고 현재 자격증명 전체로 비밀 검사한다. 경로만 허용 근거로 넘길 수 없고 파일 항목(path/sha256/rows)이 필요하다. 검사 실패는 quarantined로 전이한다. SQLite lock은 살아 있는 writer가 없는지 확인하기 전 삭제하지 않는다. rollback은 이전 snapshot과 manifest를 검증한 뒤 복원하며 관측 자료를 지우지 않는다. 코드·정책·서비스 승인 문제는 운영 책임자에게 전달하고 비밀이 포함된 로그나 원문은 공유하지 않는다.
+auth 실패는 failed, 일부 페이지만 유효하면 partial이다. 원격 hash/행 수 검증 실패는 quarantined이며 이전 active는 변경하지 않는다. 설정과 다른 가시성·미확인 권한·비밀 감지는 업로드를 거부한다. 업로드 직후 commit SHA를 uploaded-candidate 이력에 기록한다. 이후 검증·snapshot 생성/복사 실패는 SHA와 함께 quarantined로 전이하며 운영자가 이력을 확인하고 새 릴리스로 재시작한다. 프로세스 강제 종료로 uploaded-candidate에 남으면 자동으로 건너뛰지 않는다. 원격 commit 전체 파일 목록도 고정 SHA에서 확인하며 현재 파일·.gitattributes·같은 repo의 로컬 published/active manifest에 기록된 이전 파일 외 경로는 거부한다. 이전 manifest 경로라도 후보 SHA에 남아 있으면 이전 manifest의 해시·행 수 및 현재 자격증명 전체의 비밀 검사를 통과해야 한다. 기본은 그 SHA에서 다시 내려받으며, ADR-0011의 pinned proof와 매번 재해시한 cache bytes가 함께 있는 경우에만 동등한 content 검증으로 대체한다. 경로만 허용 근거로 넘길 수 없고 파일 항목(path/sha256/rows)이 필요하다. 검사 실패는 quarantined로 전이한다. SQLite lock은 살아 있는 writer가 없는지 확인하기 전 삭제하지 않는다. rollback은 이전 snapshot과 manifest를 검증한 뒤 복원하며 관측 자료를 지우지 않는다. 코드·정책·서비스 승인 문제는 운영 책임자에게 전달하고 비밀이 포함된 로그나 원문은 공유하지 않는다.
 
 복구는 journal의 `public_commit_sha`를 예상 default head로 사용한다. 다른 writer가 head를 변경했으면 덮어쓰지 않고 journal을 유지한다. commit 응답 저장 전 강제 종료 등으로 예상 head를 확정할 수 없으면 `public_recovery_expected_head_required`로 자동 복구를 거부한다. 운영자가 원격 이력과 journal을 검토해야 하며 최신 head를 임의 채택하지 않는다. 복원 commit SHA는 재검증 전에 journal에 저장하여 검증 재시도를 지원한다. 복원 검증 완료와 public published 전이 직전에 default head를 다시 비교하며 변경 시 journal을 지우거나 published로 전이하지 않는다. 모든 역할의 repo 이름 자체도 대소문자 무시 중복을 허용하지 않는다.
 
@@ -545,8 +545,15 @@ Dry-run은 수집/commit/ACTIVE 변경 없이 기존 HF 대상의 전체 invento
 초과하면 자동 분할하지 않고 중지한다. 검증 전용 cache/SQLite 초기화는 로컬에 남을 수 있다.
 
 게시 순서는 private staging delta → pinned SHA 전체 검증 → public delta → pinned SHA
-전체 검증 → published ledger다. unchanged archive를 다시 Add하지 않지만 전체 bytes를
-계속 검증한다. README의 기본 데이터 목록은 current 선택만 포함한다. 원격 rogue path,
+전체 검증 → published ledger다. unchanged archive를 다시 Add하지 않으며 전체 bytes의
+SHA-256·현재 secret/schema/rows 검증을 유지한다. [ADR-0011](adr/0011-pinned-verification-cache.md)의
+동일 pinned commit receipt 또는 ledger-bound unchanged LFS SHA-256 proof와 매번 재해시한
+`cache/verified-content` bytes가 있을 때만 중복 download를 생략한다. 새/변경 content는 staging과
+public 각 commit에서 반드시 다운로드한다. 누락/불일치 metadata와 cache 손상은 기존 full download로
+fallback하며 실패하면 거부한다. cache에는 scan/row receipt나 secret을 저장하지 않는다. 같은 호출의
+동일 hash/schema/secret 집합만 decoded scan을 재사용한다. activate는 새 session으로 다시 검사한다.
+이 cache는 writer를 중지한 뒤 비워도 되며 durable publication-spool/journal과 혼동하지 않는다.
+query/MCP의 full-current-inventory pre/post 검증은 변경하지 않는다. README의 기본 데이터 목록은 current 선택만 포함한다. 원격 rogue path,
 명시되지 않은 삭제, tombstone 부활, parent/head/visibility 변경을 허용하지 않는다.
 
 종료 코드는 0=게시 성공/정상 dry-run, 1=검증·보안·복구·게시 실패,
