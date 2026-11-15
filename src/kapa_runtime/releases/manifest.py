@@ -80,8 +80,11 @@ def validate_manifest(manifest: dict) -> dict:
     m = json.loads(_json(manifest), object_pairs_hook=_pairs, parse_constant=_constant)
     if not isinstance(m, dict):
         raise ManifestError("Manifest must be an object")
-    if m.get("schema_version") not in ("kapa-runtime-release/1", "kapa-runtime-release/2"):
+    if m.get("schema_version") not in ("kapa-runtime-release/1", "kapa-runtime-release/2", "kapa-runtime-release/3"):
         raise ManifestError("Unknown manifest version")
+    if m["schema_version"] == "kapa-runtime-release/3":
+        from .layout_s import validate_root
+        validate_root(m)
     if m["schema_version"] == "kapa-runtime-release/2":
         from .manifest_v2 import validate_root
         validate_root(m)

@@ -26,7 +26,9 @@ class PublishError(ValueError):
     """Safe publication failure with a fixed, non-sensitive reason category."""
 
     REASONS = frozenset({"hub_metadata_invalid", "hub_auth", "hub_not_found",
-                         "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown"})
+                         "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown",
+                         "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
+                         "layout_s_tag_unverified"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -99,31 +101,13 @@ PARQUET_BATCH_ROWS = 128
 
 def _check_parquet_expansion(metadata):
     """Reject advertised expansion before Arrow decodes any data pages."""
-    def bounded(value, cap):
-        if type(value) is not int or value < 0 or value > cap:
-            raise PublishError('Parquet decoded limits exceeded', reason='local_scan')
-    bounded(metadata.num_rows, MAX_DECODED_ROWS)
-    total = 0
-    for index in range(metadata.num_row_groups):
-        group = metadata.row_group(index)
-        bounded(group.total_byte_size, MAX_ROW_GROUP_UNCOMPRESSED_BYTES)
-        columns = 0
-        for column_index in range(group.num_columns):
-            column = group.column(column_index)
-            size = column.total_uncompressed_size
-            bounded(size, MAX_COLUMN_UNCOMPRESSED_BYTES)
-            columns += size
-            # Arrow exposes the dictionary offset, not its decoded page size.
-            # Bounding its entire uncompressed chunk conservatively bounds it.
-            if column.has_dictionary_page:
-                bounded(size, MAX_DICTIONARY_PAGE_BYTES)
-                dictionary = column.dictionary_page_offset
-                data = column.data_page_offset
-                bounded(dictionary, 2**63 - 1)
-                bounded(data - dictionary, MAX_DICTIONARY_PAGE_BYTES)
-        bounded(columns, MAX_ROW_GROUP_UNCOMPRESSED_BYTES)
-        total += max(group.total_byte_size, columns)
-        bounded(total, MAX_PARQUET_UNCOMPRESSED_BYTES)
+    from ..storage.parquet_limits import check_expansion
+    try:
+        check_expansion(metadata, rows=MAX_DECODED_ROWS, total_bytes=MAX_PARQUET_UNCOMPRESSED_BYTES,
+            group_bytes=MAX_ROW_GROUP_UNCOMPRESSED_BYTES, column_bytes=MAX_COLUMN_UNCOMPRESSED_BYTES,
+            dictionary_bytes=MAX_DICTIONARY_PAGE_BYTES)
+    except ValueError:
+        raise PublishError('Parquet decoded limits exceeded', reason='local_scan') from None
 
 
 def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_version="kapa-runtime-data/2") -> None:
@@ -154,9 +138,15 @@ def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_
         try:
             from ..storage.parquet import runtime_schema_version, schema_for
             reader = pq.ParquetFile(pa.BufferReader(payload))
-            valid = (runtime_schema_version(reader.schema_arrow) is not None if schema_version is None
-                     else reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True))
-            if not valid:
+            if name.startswith(('data/current/', 'data/releases/', 'manifests/selection/')):
+                from .layout_s import physical_schema
+                valid_schema = physical_schema(name, reader.schema_arrow)
+                for value in (reader.schema_arrow.metadata or {}).values():
+                    check(value)
+            else:
+                valid_schema = (runtime_schema_version(reader.schema_arrow) is not None if schema_version is None
+                                else reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True))
+            if not valid_schema:
                 raise PublishError("Parquet schema outside runtime allowlist", reason="local_scan")
             _check_parquet_expansion(reader.metadata)
             rows = string_bytes = 0
@@ -402,7 +392,10 @@ class _HubWriter:
         session = self.verification_session
         key = None
         if session is not None:
-            key = (hashlib.sha256(payload).digest(), name.lower().endswith('.parquet'),
+            role = ('S-selection' if name.startswith('manifests/selection/') else
+                    'S-pack' if name.startswith('data/releases/') else
+                    'S-current' if name.startswith('data/current/') else name.lower().endswith('.parquet'))
+            key = (hashlib.sha256(payload).digest(), role,
                    schema_version, frozenset(s.reveal() for s in self.secret_values()),
                    MAX_DECODED_ROWS, MAX_DECODED_STRING_BYTES, MAX_PARQUET_UNCOMPRESSED_BYTES,
                    MAX_ROW_GROUP_UNCOMPRESSED_BYTES, MAX_COLUMN_UNCOMPRESSED_BYTES,
@@ -562,6 +555,8 @@ class _HubWriter:
             payload_versions={name: version for name, _, version in report.verified_inventory})
 
     def _journal_schema(self, payload, name):
+        if name.startswith(('data/current/', 'data/releases/', 'manifests/selection/')):
+            return 'kapa-runtime-data/3'
         if self._restoration is not None and name.lower().endswith(".parquet"):
             from ..storage.parquet import schema_for
             version = (pq.read_schema(pa.BufferReader(payload)).metadata or {}).get(b"schema_version", b"").decode()
@@ -569,15 +564,19 @@ class _HubWriter:
             return version
         return "kapa-runtime-data/2"
 
-    def _restore_journal(self):
+    def _restore_journal(self, *, bounded=False, cache_dir=None):
         if self._restoration is None:
             raise PublishError("State-store restoration authority required")
         payloads, parent = self._restoration._inventory(self.repo_id)
+        if bounded:
+            _, remote = self._head_tree()
+            return self._replace_files(payloads, preserve_attributes=False, expected_parent=parent,
+                delta=True, cache_dir=cache_dir, tombstones=set(remote) - set(payloads), folder_deletes={})
         return self._replace_files(payloads, preserve_attributes=False, expected_parent=parent)
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
         if not self.expected_private and self._restoration is None:
@@ -614,19 +613,21 @@ class _HubWriter:
         operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload)
                           for name, payload in sorted(payloads.items()))
         if delta:
-            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones)
+            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones, folder_deletes=folder_deletes)
         self._private()
         if before_commit is not None:
             before_commit()
         if delta:
             self._require_head(parent)
+            if not operations:
+                return parent
         result = self.api.create_commit(self.repo_id, operations=operations, repo_type="dataset",
             token=self._token, parent_commit=parent, commit_message="Replace verified release inventory")
         if not isinstance(result.oid, str) or not SHA.fullmatch(result.oid):
             raise PublishError("Hub did not return a full commit SHA")
         return result.oid
 
-    def _delta_plan(self, payloads, parent, cache_dir, tombstones=()):
+    def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None):
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
@@ -647,16 +648,47 @@ class _HubWriter:
                                           unchanged=True)
                 if previous == payload:
                     continue
-                if name.startswith('data/observations/'):
+                if self._restoration is None and name.startswith(('data/observations/', 'data/releases/')):
                     raise PublishError("Immutable path conflict")
             changed_bytes += len(payload)
             operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
-        for name in sorted(removed):
+        covered = set()
+        for prefix, descendants in sorted((folder_deletes or {}).items()):
+            # Prefix deletion is exceptional layout retirement, not withdrawal.
+            # Authorize the complete pinned descendant set; never a listing guess.
+            if prefix not in ('data/observations/', 'manifests/coverage/', 'data/asset_type=apartment/'):
+                raise PublishError('Folder retirement prefix refused')
+            actual = {name for name in remote if name.startswith(prefix)}
+            if not actual or actual != set(descendants) or not actual <= removed or covered & actual:
+                raise PublishError('Folder retirement inventory mismatch')
+            for name in actual:
+                self._scan_path(name)
+            covered.update(actual)
+            operations.append(CommitOperationDelete(path_in_repo=prefix, is_folder=True))
+        for name in sorted(removed - covered):
             self._scan_path(name)
             operations.append(CommitOperationDelete(path_in_repo=name))
-        if changed_bytes > 512 * 1024 * 1024 or len(operations) > 500:
-            raise PublishError("Batch commit cap exceeded")
-        return operations, dict(bytes=changed_bytes, ops=len(operations), files=len(payloads))
+        is_s = folder_deletes is not None or any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in payloads)
+        if is_s:
+            from .layout_s import MAX_BYTES, MAX_OPS
+            max_bytes, max_ops = MAX_BYTES, MAX_OPS
+        else:
+            max_bytes, max_ops = 512 * 1024 * 1024, 500
+        if changed_bytes > max_bytes or len(operations) > max_ops:
+            raise PublishError("Batch commit cap exceeded", reason='layout_s_commit_cap' if is_s else 'unknown')
+        if is_s:
+            # Include directory entries, not just files, in the head safety margin.
+            children = {}
+            for name in payloads:
+                bits = name.split('/')
+                for i, child in enumerate(bits):
+                    children.setdefault('/'.join(bits[:i]), set()).add(child)
+            if len(payloads) >= 80_000 or any(len(v) >= 8_000 for v in children.values()):
+                raise PublishError('S repository capacity exceeded', reason='layout_s_tree_cap')
+        counts = dict(bytes=changed_bytes, ops=len(operations), files=len(payloads))
+        if is_s and len(payloads) >= 60_000:
+            counts['warnings'] = ['layout_s_tree_near_limit']
+        return operations, counts
 
     def _verify_inventory(self, sha, payloads, cache_dir):
         self._private()
@@ -685,6 +717,7 @@ class _HubWriter:
             raise PublishError("Revision is not bound to this manifest")
         checked, errors = [], []
         inventory = {}
+        s_payloads = {} if m['schema_version'] == 'kapa-runtime-release/3' else None
         try:
             self._private()
         except Exception:
@@ -799,8 +832,16 @@ class _HubWriter:
                     continue
                 checked.append(entry["path"])
                 inventory[entry["path"]] = (entry["sha256"], m["data_schema_version"])
+                if s_payloads is not None:
+                    s_payloads[entry['path']] = payload
             except Exception:
                 errors.append("file_verification_failed")
+        if not errors and s_payloads is not None:
+            try:
+                from .layout_s import verify
+                verify(m, s_payloads.__getitem__, archive=True)
+            except Exception:
+                errors.append('layout_s_logical_verification_failed')
         if not errors and set(inventory) != set(remote):
             errors.append("incomplete_verified_inventory")
         return VerificationReport(manifest_digest(m), ((self.repo_id, commit_sha),),
