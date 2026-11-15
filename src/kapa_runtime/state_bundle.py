@@ -240,7 +240,7 @@ def _remote_stream(writer, settings, head, name, expected, *, error_code='state_
         hub._clean_download(cache, writer.repo_id, head, name, info, downloaded)
 
 
-def _scan_parquet(path, secrets):
+def _scan_parquet(path, secrets, name=None):
     """Reuse the release scanner's schema/expansion limits, decoding one batch."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -248,7 +248,21 @@ def _scan_parquet(path, secrets):
     try:
         with _local_stream(path) as source:
             reader = pq.ParquetFile(source)
-            if runtime_schema_version(reader.schema_arrow) is None:
+            s_name = None
+            if isinstance(name, str) and name.startswith('accumulation/frozen/'):
+                for prefix in ('data/current/', 'data/releases/', 'manifests/selection/'):
+                    marker = '/' + prefix
+                    if marker in name:
+                        s_name = prefix + name.split(marker, 1)[1]
+                        break
+            if s_name is not None:
+                from .releases.layout_s import physical_schema
+                valid = physical_schema(s_name, reader.schema_arrow)
+                for value in (reader.schema_arrow.metadata or {}).values():
+                    scan_secret_payload(value, 'state-parquet-metadata', secrets)
+            else:
+                valid = runtime_schema_version(reader.schema_arrow) is not None
+            if not valid:
                 raise hub.PublishError('Parquet schema outside runtime allowlist', reason='local_scan')
             hub._check_parquet_expansion(reader.metadata)
             rows = string_bytes = 0
@@ -294,7 +308,7 @@ def _stage_source(source, target, name, secrets):
             output.write(chunk)
             tail = (tail + chunk)[-overlap:]
     if name.casefold().endswith('.parquet'):
-        _scan_parquet(target, secrets)
+        _scan_parquet(target, secrets, name)
     return {'sha256': hasher.hexdigest(), 'size': size}
 
 
@@ -484,6 +498,11 @@ def _reconstruct(settings, api):
             return manifest
 
         def producers(manifest, load):
+            if manifest['schema_version'] == 'kapa-runtime-release/3':
+                # S explicitly carries all retained producer packs. Publication
+                # bindings still come from the restored trusted manifests/ledger;
+                # do not recursively materialize every historical daily root.
+                return set()
             resolved = resolve_snapshot(manifest, load)
             return {part['producer_release_id'] for part in resolved.get('selected_partitions', [])
                     if part['producer_release_id'] != manifest['release_id']}
@@ -519,7 +538,12 @@ def _reconstruct(settings, api):
                            and manifest == journal.get('final_manifest')
                            and manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
                 final_candidate = dumps_manifest(frozen).encode()
-            hashes = {ref['path']: ref['sha256'] for ref in manifest.get('coverage_shards', [])}
+            hashes = {ref['path']: ref['sha256'] for ref in
+                      manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
+            if manifest['schema_version'] == 'kapa-runtime-release/3':
+                hashes.update({entry['path']: entry['sha256']
+                               for entry in resolve_snapshot_inventory(manifest, lambda name: _frozen_bytes(
+                                   settings, rid, name, hashes[name]))})
             def load(name):
                 if final_candidate is not None and name == 'manifests/release.json':
                     return final_candidate

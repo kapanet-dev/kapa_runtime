@@ -272,6 +272,9 @@ def materialize(manifest, root, loader, *, enabled=False):
 def inventory(manifest, root):
     """Resolve explicit inventory with safely bounded local shard reads."""
     from ..storage.metadata import read_metadata
+    if manifest.get('schema_version') == 'kapa-runtime-release/3':
+        from .layout_s import inventory
+        return inventory(manifest)
     if manifest.get('schema_version') != 'kapa-runtime-release/2':
         return manifest['files']
     def load(name):

@@ -1,0 +1,589 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Versioned S physical layout and logical multiset proofs (ADR-0012).
+
+No IO, authority, credentials or mutable refs are inferred here. Callers supply
+ledger-authenticated observation envelopes and exact pinned payloads.
+"""
+from __future__ import annotations
+
+import copy
+from collections import defaultdict
+from datetime import date, datetime, timezone
+from decimal import Decimal
+import hashlib
+import json
+import re
+import struct
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from .manifest import _json, _pairs, _constant, relative_path
+from .manifest_v2 import KEY, SERVICES, key, pair, require, identifier, digest, complete_pairs, ordered
+from ..storage.parquet import schema_for, decode_record
+
+RELEASE = 'kapa-runtime-release/3'
+DATA = 'kapa-runtime-data/3'
+SELECTION = 'kapa-runtime-selection/1'
+MAX_ROOT = 16 * 1024 * 1024
+MAX_SELECTION = 64 * 1024 * 1024
+MAX_METADATA = 256 * 1024 * 1024
+MAX_KEYS = 250_000
+MAX_REFS = 16_384
+MAX_CURRENT = 64 * 1024 * 1024
+MAX_OPS = 80
+MAX_BYTES = 400 * 1024 * 1024
+MAX_ENVELOPES = 16 * 1024 * 1024
+MAX_CURRENT_LOGICAL = 256 * 1024 * 1024
+MAX_AUDIT_ENVELOPES = 256 * 1024 * 1024
+SELECTION_SCHEMA = pa.schema([
+    pa.field('lawd_code', pa.string()), pa.field('deal_ymd', pa.string()),
+    pa.field('service_id', pa.string()), pa.field('declared', pa.bool_()),
+    pa.field('status', pa.string()), pa.field('envelope', pa.string()),
+], metadata={b'schema_version': SELECTION.encode()})
+
+
+def strict_json(payload):
+    return json.loads(payload, object_pairs_hook=_pairs, parse_constant=_constant)
+
+
+def canonical_row(row):
+    """Typed, length-delimited complete row; independent of Parquet encoding."""
+    result = bytearray(b'kapa-row/1\0')
+    for field in schema_for(DATA):
+        value = row[field.name]
+        if value is None:
+            encoded = b'N'
+        elif pa.types.is_timestamp(field.type):
+            require(isinstance(value, datetime) and value.utcoffset() is not None, 'Invalid row timestamp')
+            delta = value.astimezone(timezone.utc) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+            encoded = b'T' + str((delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds).encode()
+        elif pa.types.is_date(field.type):
+            require(type(value) is date, 'Invalid row date')
+            encoded = b'D' + value.isoformat().encode()
+        elif pa.types.is_decimal(field.type):
+            require(isinstance(value, Decimal) and value.is_finite(), 'Invalid row decimal')
+            encoded = b'Q' + format(value, '.4f').encode()
+        elif pa.types.is_integer(field.type):
+            require(type(value) is int, 'Invalid row integer')
+            encoded = b'I' + str(value).encode()
+        else:
+            require(isinstance(value, str), 'Invalid row string')
+            if field.name == 'extra':
+                value = _json(strict_json(value))
+            encoded = b'S' + value.encode('utf-8')
+        result.extend(struct.pack('>Q', len(encoded)))
+        result.extend(encoded)
+    return bytes(result)
+
+
+def row_digest(envelope, rows):
+    ordered_rows = sorted(canonical_row(row) for row in rows)
+    domain = _json(['kapa-observation-rows/1', DATA, list(key(envelope)), len(ordered_rows)]).encode()
+    h = hashlib.sha256(struct.pack('>Q', len(domain)) + domain)
+    for raw in ordered_rows:
+        h.update(struct.pack('>Q', len(raw)))
+        h.update(raw)
+    return h.hexdigest()
+
+
+def view_digest(parts):
+    return hashlib.sha256(_json(['kapa-current/1', [
+        [list(key(p)), p['observation_id'], p['rows'], p['logical_digest']]
+        for p in sorted(parts, key=key)]]).encode()).hexdigest()
+
+
+def physical_schema(name, schema):
+    """Pack envelopes are bounded schema metadata, not extra transaction columns."""
+    if name.startswith('manifests/selection/'):
+        return schema.equals(SELECTION_SCHEMA, check_metadata=True)
+    if name.startswith('data/releases/'):
+        md = schema.metadata or {}
+        return (set(md) == {b'schema_version', b'kapa_observations'} and
+                len(md[b'kapa_observations']) <= MAX_ENVELOPES and
+                schema.remove_metadata().equals(schema_for(DATA).remove_metadata()) and
+                md[b'schema_version'] == DATA.encode())
+    return schema.equals(schema_for(DATA), check_metadata=True)
+
+
+def _rows(payload, name):
+    from ..storage.parquet_limits import check_expansion
+    require(isinstance(payload, bytes) and len(payload) <= 256 * 1024 * 1024, 'S file size limit')
+    reader = pq.ParquetFile(pa.BufferReader(payload))
+    require(physical_schema(name, reader.schema_arrow), 'S schema mismatch')
+    check_expansion(reader.metadata)
+    result = []
+    decoded_bytes = 0
+    selection = name.startswith('manifests/selection/')
+    for batch in reader.iter_batches(batch_size=128, use_threads=False):
+        # Avoid an optional Windows tzdata dependency in Arrow's UTC decoder.
+        for f in batch.schema:
+            if pa.types.is_timestamp(f.type):
+                i = batch.schema.get_field_index(f.name)
+                batch = batch.set_column(i, f.name, batch.column(i).cast(pa.timestamp('us')))
+        for row in batch.to_pylist():
+            for f in reader.schema_arrow:
+                if pa.types.is_timestamp(f.type) and row[f.name] is not None:
+                    row[f.name] = row[f.name].replace(tzinfo=timezone.utc)
+            decoded_bytes += len(_json(row).encode()) if selection else len(canonical_row(row))
+            require(decoded_bytes <= (MAX_SELECTION if selection else MAX_CURRENT_LOGICAL), 'S decoded payload limit')
+            result.append(row)
+    return reader, result
+
+
+def _validate_row(row, p):
+    require(all(row[n] == p[n] for n in ('service_id', 'deal_ymd', 'observation_id',
+            'producer_release_id', 'evidence_digest')), 'S provenance mismatch')
+    require(row['fetched_at'] == datetime.fromisoformat(p['fetched_at']).astimezone(timezone.utc),
+            'S observation time mismatch')
+    require(row['lawd_code'] == p['lawd_code'] and row['asset_type'] == 'apartment' and
+            row['transaction_type'] == p['service_id'].removeprefix('molit-apartment-'), 'S key mismatch')
+    require(row['contract_date'] is None or row['contract_date'].strftime('%Y%m') == p['deal_ymd'],
+            'S requested month mismatch')
+    decode_record({n: row[n] for n in schema_for('kapa-runtime-data/2').names})
+
+
+def _envelope(p):
+    require(isinstance(p, dict), 'Invalid S observation')
+    fields = KEY | {'producer_release_id', 'origin_digest', 'observation_id', 'run_id',
+        'fetched_at', 'status', 'rows', 'parser_version', 'schema', 'previous_observation',
+        'evidence_digest', 'source_schema', 'source_files', 'logical_digest', 'pack_path'}
+    require(set(p) == fields, 'Invalid S envelope fields')
+    key(p)
+    for n in ('producer_release_id', 'observation_id', 'run_id'):
+        identifier(p[n])
+    require(p['schema'] == DATA and p['source_schema'] in ('kapa-runtime-data/2', DATA), 'S schema mismatch')
+    require(isinstance(p['parser_version'], str) and 0 < len(p['parser_version']) <= 256, 'Invalid S parser')
+    require(type(p['rows']) is int and p['rows'] >= 0 and p['status'] in ('zero', 'success') and
+            (p['rows'] == 0) == (p['status'] == 'zero'), 'Invalid S status')
+    for n in ('evidence_digest', 'logical_digest'):
+        digest(p[n])
+    if p['origin_digest'] is not None:
+        digest(p['origin_digest'])
+    require(datetime.fromisoformat(p['fetched_at']).utcoffset() is not None, 'Invalid fetched_at')
+    require(re.fullmatch(r'data/releases/[0-9]{4}/' + re.escape(p['producer_release_id']) + r'\.parquet',
+                        relative_path(p['pack_path'])), 'Invalid producer pack')
+    require(len(_json(p).encode()) <= MAX_ENVELOPES, 'Envelope limit')
+    prev = p['previous_observation']
+    if prev is not None:
+        require(set(prev) == {'observation_id', 'producer_release_id', 'digest'}, 'Invalid previous observation')
+        identifier(prev['observation_id'])
+        identifier(prev['producer_release_id'])
+        digest(prev['digest'])
+        require(prev['observation_id'] != p['observation_id'], 'Self observation reference')
+    from .manifest_v2 import files
+    files(p['source_files'])
+    require(bool(p['source_files']) and sum(f['rows'] for f in p['source_files']) == p['rows'],
+            'Source observation inventory mismatch')
+
+
+def _entry(payload, name, rows):
+    return dict(path=name, sha256=hashlib.sha256(payload).hexdigest(), rows=rows, size=len(payload))
+
+
+def _write(rows, *, envelopes=None, selection=False):
+    schema = SELECTION_SCHEMA if selection else schema_for(DATA)
+    if envelopes is not None:
+        body = _json(envelopes).encode()
+        require(len(body) <= MAX_ENVELOPES, 'Pack envelope limit')
+        schema = schema.with_metadata({**schema.metadata, b'kapa_observations': body})
+    sink = pa.BufferOutputStream()
+    with pq.ParquetWriter(sink, schema, compression='zstd', compression_level=3,
+            version='2.6', use_dictionary=False, data_page_version='1.0',
+            data_page_size=1024 * 1024, write_batch_size=1024,
+            write_statistics=True, write_page_index=False, write_page_checksum=False,
+            use_content_defined_chunking=False, store_schema=True, store_decimal_as_integer=False,
+            use_byte_stream_split=False, use_deprecated_int96_timestamps=False) as writer:
+        if selection:
+            writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+        else:
+            # Exactly one group for every populated requested month, never a row cap split.
+            for month in sorted({r['deal_ymd'] for r in rows}):
+                group = [r for r in rows if r['deal_ymd'] == month]
+                table = pa.Table.from_pylist(group, schema=schema)
+                writer.write_table(table, row_group_size=len(group))
+    return sink.getvalue().to_pybytes()
+
+
+def _sort(row):
+    return (row['deal_ymd'], row['lawd_code'], row['contract_date'] or date.max,
+            row['fingerprint'], row['record_version_id'], canonical_row(row))
+
+
+def make_pack(producer, year, observations):
+    """observations = [(original authenticated v2 envelope, normalized rows), ...]."""
+    identifier(producer)
+    name = f'data/releases/{year}/{producer}.parquet'
+    parts, rows, seen = [], [], set()
+    for p, values in observations:
+        require(p['producer_release_id'] == producer and p['observation_id'] not in seen, 'Pack producer conflict')
+        seen.add(p['observation_id'])
+        enriched = []
+        for row in values:
+            row = dict(row)
+            row.update({n: p[n] for n in ('service_id', 'deal_ymd', 'producer_release_id', 'evidence_digest')})
+            row['fetched_at'] = datetime.fromisoformat(p['fetched_at']).astimezone(timezone.utc)
+            enriched.append(row)
+        envelope = {n: copy.deepcopy(v) for n, v in p.items() if n != 'files'}
+        envelope.update(schema=DATA, source_schema=p['schema'], source_files=p['files'], pack_path=name,
+                        logical_digest=row_digest(p, enriched))
+        # Self-origin cannot refer to its future root. Original inherited origins remain bound.
+        _envelope(envelope)
+        require(len(enriched) == p['rows'], 'Pack observation count mismatch')
+        for row in enriched:
+            _validate_row(row, envelope)
+        parts.append(envelope)
+        rows.extend(enriched)
+    parts.sort(key=lambda p: (key(p), p['observation_id']))
+    payload = _write(sorted(rows, key=_sort), envelopes=parts)
+    _rows(payload, name)  # Enforce decoded/physical resource limits before admission.
+    entry = _entry(payload, name, len(rows))
+    entry.update(producer_release_id=producer, envelopes_digest=hashlib.sha256(_json(parts).encode()).hexdigest())
+    return entry, payload, parts
+
+
+def read_pack(entry, payload):
+    require(hashlib.sha256(payload).hexdigest() == entry['sha256'] and len(payload) == entry['size'], 'Pack bytes mismatch')
+    reader, rows = _rows(payload, entry['path'])
+    raw = reader.schema_arrow.metadata[b'kapa_observations']
+    parts = strict_json(raw)
+    require(isinstance(parts, list) and len(parts) <= MAX_KEYS, 'Pack observation limit')
+    require(hashlib.sha256(_json(parts).encode()).hexdigest() == entry['envelopes_digest'], 'Pack envelopes mismatch')
+    require(len(rows) == entry['rows'], 'Pack row count mismatch')
+    by_id = {}
+    for p in parts:
+        _envelope(p)
+        oid = p['observation_id']
+        require(oid not in by_id and p['pack_path'] == entry['path'] and
+                p['producer_release_id'] == entry['producer_release_id'], 'Pack single producer required')
+        by_id[oid] = (p, [])
+    for row in rows:
+        require(row['observation_id'] in by_id, 'Unbound pack row')
+        p, values = by_id[row['observation_id']]
+        _validate_row(row, p)
+        values.append(row)
+    for p, values in by_id.values():
+        require(len(values) == p['rows'] and row_digest(p, values) == p['logical_digest'], 'Pack logical mismatch')
+    return by_id
+
+
+def validate_root(m):
+    require(len((_json(m) + '\n').encode()) <= MAX_ROOT, 'S root limit')
+    required = {'schema_version', 'release_id', 'state', 'created_at', 'source_runs', 'github_revisions',
+        'hugging_face_revisions', 'parser_version', 'data_schema_version', 'files', 'coverage',
+        'quality', 'unresolved_gaps', 'legal_verified', 'release_kind', 'parent_snapshot', 'batch_scope',
+        'selection_files', 'current_files', 'release_packs', 'current_digest', 'routing', 'withdrawn_observations'}
+    require(set(m) == required | ({'staging_revision'} if 'staging_revision' in m else set()), 'Invalid S root fields')
+    require(m['data_schema_version'] == DATA and m['release_kind'] in ('batch', 'migration'), 'Invalid S version')
+    identifier(m['release_id'])
+    require(set(m['parent_snapshot']) == {'release_id', 'digest'}, 'Invalid S parent')
+    identifier(m['parent_snapshot']['release_id'])
+    digest(m['parent_snapshot']['digest'])
+    require(m['parent_snapshot']['release_id'] != m['release_id'], 'Self parent')
+    require(set(m['batch_scope']) == {'declared_pairs'}, 'Invalid S scope')
+    ordered(m['batch_scope']['declared_pairs'], pair, 60 if m['release_kind'] == 'batch' else MAX_KEYS)
+    digest(m['current_digest'])
+    require(isinstance(m['withdrawn_observations'], list) and
+            m['withdrawn_observations'] == sorted(set(m['withdrawn_observations'])), 'Invalid tombstones')
+    for oid in m['withdrawn_observations']:
+        identifier(oid)
+    refs = m['selection_files'] + m['current_files'] + m['release_packs']
+    require(len(refs) <= MAX_REFS, 'S reference limit')
+    paths = []
+    for role in ('selection_files', 'current_files', 'release_packs'):
+        require(isinstance(m[role], list), 'Invalid S references')
+        role_paths = []
+        for ref in m[role]:
+            extra = {'producer_release_id', 'envelopes_digest'} if role == 'release_packs' else set()
+            require(set(ref) == {'path', 'sha256', 'rows', 'size'} | extra, 'Invalid S file reference')
+            name = relative_path(ref['path'])
+            digest(ref['sha256'])
+            require(type(ref['rows']) is int and 0 <= ref['rows'] <= MAX_KEYS * 100 and
+                    type(ref['size']) is int and 0 <= ref['size'] <= (MAX_SELECTION if role == 'selection_files' else 256 * 1024 * 1024), 'Invalid S size/count')
+            if role == 'selection_files':
+                require(re.fullmatch(r'manifests/selection/sido=[0-9]{2}\.parquet', name), 'Invalid selection path')
+            elif role == 'current_files':
+                require(ref['size'] <= MAX_CURRENT, 'Current file size limit')
+                require(re.fullmatch(r'data/current/(sale|rent)/sido=[0-9]{2}/year=[0-9]{4}(?:/bucket=[0-9a-f]{2,8})?\.parquet', name), 'Invalid current path')
+            else:
+                identifier(ref['producer_release_id'])
+                digest(ref['envelopes_digest'])
+                require(re.fullmatch(r'data/releases/[0-9]{4}/' + re.escape(ref['producer_release_id']) + r'\.parquet', name), 'Invalid release path')
+            role_paths.append(name)
+        require(role_paths == sorted(set(role_paths)), 'Duplicate or unordered S references')
+        paths.extend(role_paths)
+    require(len(paths) == len(set(paths)) and not set(paths) & {f['path'] for f in m['files']}, 'Conflicting S references')
+    require(len({r['producer_release_id'] for r in m['release_packs']}) == len(m['release_packs']), 'Duplicate pack producer')
+    require(all(not f['path'].startswith(('data/', 'manifests/selection/')) for f in m['files']), 'S controls only')
+    require(m['coverage'] == {'scope': 'selection-index', 'complete': m['coverage'].get('complete')}
+            and type(m['coverage']['complete']) is bool, 'Invalid S coverage')
+    require(isinstance(m['routing'], dict), 'Invalid routing')
+    for base, leaves in m['routing'].items():
+        require(re.fullmatch(r'data/current/(sale|rent)/sido=[0-9]{2}/year=[0-9]{4}', base), 'Invalid routing base')
+        require(isinstance(leaves, list) and leaves == sorted(set(leaves)) and 1 <= len(leaves) <= 256,
+                'Invalid routing leaves')
+        # Version-1 routing uses persisted first-byte interval starts. All 256
+        # hash values are covered, including buckets with no rows at publication.
+        require(leaves[0] == '00' and all(isinstance(v, str) and re.fullmatch(r'[0-9a-f]{2}', v)
+                for v in leaves), 'Invalid bucket intervals')
+
+
+def inventory(m, *, archive=True):
+    refs = m['selection_files'] + m['current_files'] + (m['release_packs'] if archive else [])
+    return sorted(m['files'] + [{n: r[n] for n in ('path', 'sha256', 'rows')} for r in refs], key=lambda r: r['path'])
+
+
+def resolve(m, loader):
+    """Resolve bounded, explicit selection only; never read the release archive."""
+    from .manifest import validate_manifest
+    m = validate_manifest(m)
+    parts, domain = [], []
+    stored_total = decoded_total = len(_json(m).encode())
+    packs = {r['path']: r for r in m['release_packs']}
+    seen_obs, seen_keys = set(), set()
+    for ref in m['selection_files']:
+        payload = loader(ref['path'])
+        require(isinstance(payload, bytes) and len(payload) == ref['size'] and
+                len(payload) <= MAX_SELECTION and hashlib.sha256(payload).hexdigest() == ref['sha256'], 'Selection bytes mismatch')
+        reader, values = _rows(payload, ref['path'])
+        require(len(values) == ref['rows'], 'Selection count mismatch')
+        decoded = 0
+        for value in values:
+            decoded += len(_json(value).encode())
+            k = key(value)
+            require(k not in seen_keys and ref['path'] == f'manifests/selection/sido={k[0][:2]}.parquet', 'Selection key conflict')
+            seen_keys.add(k)
+            require(len(seen_keys) <= MAX_KEYS, 'S key budget')
+            require(type(value['declared']) is bool, 'Invalid declared membership')
+            if value['declared']:
+                domain.append({n: value[n] for n in KEY})
+            if value['status'] == 'not_collected':
+                require(value['declared'] and value['envelope'] is None, 'Forged gap observation')
+                continue
+            p = strict_json(value['envelope'])
+            _envelope(p)
+            require(key(p) == k and p['status'] == value['status'] and
+                    p['observation_id'] not in seen_obs and p['observation_id'] not in m['withdrawn_observations'], 'Selection observation mismatch')
+            seen_obs.add(p['observation_id'])
+            require(p['pack_path'] in packs and packs[p['pack_path']]['producer_release_id'] == p['producer_release_id'], 'Missing producer pack')
+            require((p['origin_digest'] is None) == (p['producer_release_id'] == m['release_id']), 'Origin binding mismatch')
+            if p['origin_digest'] is not None:
+                require(p['origin_digest'] == m['quality'].get('producer_bindings', {}).get(p['producer_release_id']),
+                        'Producer digest mismatch')
+            parts.append(p)
+        require(decoded <= MAX_SELECTION, 'Selection decoded limit')
+        stored_total += len(payload)
+        decoded_total += decoded
+        require(stored_total <= MAX_METADATA and decoded_total <= MAX_METADATA, 'S metadata budget')
+    parts.sort(key=key)
+    domain.sort(key=key)
+    complete_pairs({key(p) for p in parts})
+    complete_pairs({key(p) for p in domain})
+    observed = [{n: p[n] for n in KEY} for p in parts]
+    selected = {key(p) for p in parts}
+    gaps = [p for p in domain if key(p) not in selected]
+    require(m['coverage']['complete'] == (not gaps) and view_digest(parts) == m['current_digest'], 'S selection digest mismatch')
+    batch = {(*pair(p), s) for p in m['batch_scope']['declared_pairs'] for s in SERVICES}
+    require(batch <= selected and batch <= {key(p) for p in domain}, 'Incomplete S batch')
+    return {**m, 'selected_partitions': parts, 'coverage_shards': [], 'coverage': dict(
+        declared=domain, observed=observed, zero=[{n: p[n] for n in KEY} for p in parts if not p['rows']],
+        not_collected=gaps, complete=not gaps)}
+
+
+def _base(row):
+    return f"data/current/{row['transaction_type']}/sido={row['lawd_code'][:2]}/year={row['deal_ymd'][:4]}"
+
+
+def _bucket(row):
+    # Stable business identity routing, not mutable provenance or row ordering.
+    return hashlib.sha256((row['lawd_code'] + '\0' + row['fingerprint']).encode()).hexdigest()
+
+
+def _route(row, leaves):
+    value = _bucket(row)[:2]
+    return max(leaf for leaf in leaves if leaf <= value)
+
+
+def build(template, selected, declared, pack_refs, pack_payloads, *, routing=None, withdrawn=()):
+    """Build projections from verified packs. Every pack is decoded once, not per K."""
+    selected = sorted(copy.deepcopy(selected), key=key)
+    blocked = set(withdrawn)
+    require(not blocked & {p['observation_id'] for p in selected}, 'Tombstone resurrection refused')
+    selected_ids = {p['observation_id']: p for p in selected}
+    require(len(selected_ids) == len(selected), 'Duplicate selected observation')
+    seen = set()
+    found = set()
+    rows = []
+    logical_bytes = 0
+    for ref in pack_refs:
+        values = read_pack(ref, pack_payloads[ref['path']])
+        require(not blocked & values.keys(), 'Withdrawn observation in retained pack')
+        require(not seen & values.keys(), 'Observation has multiple producers')
+        seen.update(values)
+        for oid in selected_ids.keys() & values.keys():
+            p = selected_ids[oid]
+            expected, observation_rows = values[oid]
+            # A published producer's self-origin is bound by the consuming root/ledger.
+            require({**expected, 'origin_digest': p['origin_digest']} == p, 'Selected origin envelope mismatch')
+            found.add(oid)
+            logical_bytes += sum(len(canonical_row(row)) for row in observation_rows)
+            require(logical_bytes <= MAX_CURRENT_LOGICAL, 'Current logical payload limit')
+            rows.extend(observation_rows)
+        del values  # Do not retain historical transaction rows across packs.
+    require(found == set(selected_ids), 'Selected producer observation unavailable')
+    groups = defaultdict(list)
+    for row in rows:
+        groups[_base(row)].append(row)
+    refs, payloads = [], dict(pack_payloads)
+    routing = copy.deepcopy(routing or {})
+    for base, values in sorted(groups.items()):
+        values.sort(key=_sort)
+        leaves = list(routing.get(base, []))
+        if not leaves:
+            body = _write(values)
+            if len(body) <= MAX_CURRENT:
+                name = base + '.parquet'
+                _rows(body, name)
+                payloads[name] = body
+                refs.append(_entry(body, name, len(values)))
+                continue
+            leaves = ['00', '80']
+        while True:
+            buckets = defaultdict(list)
+            for row in values:
+                buckets[_route(row, leaves)].append(row)
+            encoded = {leaf: _write(items) for leaf, items in buckets.items()}
+            oversized = [leaf for leaf, body in encoded.items() if len(body) > MAX_CURRENT]
+            if not oversized:
+                break
+            for leaf in oversized:
+                index = leaves.index(leaf)
+                start = int(leaf, 16)
+                end = int(leaves[index + 1], 16) if index + 1 < len(leaves) else 256
+                require(end - start > 1, 'Current bucket limit exceeded')
+                leaves.append(f'{(start + end) // 2:02x}')
+                leaves.sort()
+            require(len(leaves) <= 256, 'Current bucket reference limit')
+        routing[base] = leaves  # Never merge or remove empty interval starts.
+        for leaf, body in sorted(encoded.items()):
+            name = base + '/bucket=' + leaf + '.parquet'
+            _rows(body, name)
+            payloads[name] = body
+            refs.append(_entry(body, name, len(buckets[leaf])))
+    domain = {key(p): {n: p[n] for n in KEY} for p in declared}
+    selected_by_key = {key(p): p for p in selected}
+    require(len(selected_by_key) == len(selected), 'Duplicate selected K')
+    selection = defaultdict(list)
+    for k in sorted(set(domain) | set(selected_by_key)):
+        p = selected_by_key.get(k)
+        selection[k[0][:2]].append(dict(zip(('lawd_code', 'deal_ymd', 'service_id'), k)) |
+            dict(declared=k in domain, status=p['status'] if p else 'not_collected', envelope=_json(p) if p else None))
+    selection_refs = []
+    for sido, values in sorted(selection.items()):
+        name = f'manifests/selection/sido={sido}.parquet'
+        payload = _write(values, selection=True)
+        require(len(payload) <= MAX_SELECTION and sum(len(_json(v).encode()) for v in values) <= MAX_SELECTION,
+                'Selection limit exceeded')
+        payloads[name] = payload
+        selection_refs.append(_entry(payload, name, len(values)))
+    m = copy.deepcopy(template)
+    for n in ('selected_partitions', 'coverage_shards'):
+        m.pop(n, None)
+    m.update(schema_version=RELEASE, data_schema_version=DATA, selection_files=selection_refs,
+        current_files=sorted(refs, key=lambda r: r['path']), release_packs=sorted(pack_refs, key=lambda r: r['path']),
+        routing=routing, withdrawn_observations=sorted(blocked), current_digest=view_digest(selected),
+        coverage={'scope': 'selection-index', 'complete': set(domain) <= {key(p) for p in selected}})
+    verify(m, payloads.__getitem__, archive=True)
+    return m, payloads
+
+
+def verify(m, loader, *, archive=False):
+    """Complete current proof; archive audit is explicit publication responsibility."""
+    resolved = resolve(m, loader)
+    parts = resolved['selected_partitions']
+    indexed = {p['observation_id']: (p, []) for p in parts}
+    logical_bytes = 0
+    for ref in m['current_files']:
+        payload = loader(ref['path'])
+        require(hashlib.sha256(payload).hexdigest() == ref['sha256'] and len(payload) == ref['size'], 'Current bytes mismatch')
+        reader, rows = _rows(payload, ref['path'])
+        require(len(rows) == ref['rows'], 'Current row count mismatch')
+        require(rows == sorted(rows, key=_sort), 'Current sort mismatch')
+        months = []
+        for i in range(reader.num_row_groups):
+            # Payload already bounded. Read only the requested-month column here.
+            month_values = reader.read_row_group(i, columns=['deal_ymd']).column(0).to_pylist()
+            require(bool(month_values) and len(set(month_values)) == 1, 'Monthly row group required')
+            months.append(month_values[0])
+        require(months == sorted(set(months)), 'Exactly monthly row groups required')
+        for row in rows:
+            require(row['observation_id'] in indexed, 'Extra current observation')
+            p, values = indexed[row['observation_id']]
+            _validate_row(row, p)
+            base = _base(row)
+            expected = base + '.parquet'
+            if base in m['routing']:
+                expected = base + '/bucket=' + _route(row, m['routing'][base]) + '.parquet'
+            require(ref['path'] == expected, 'Current placement mismatch')
+            logical_bytes += len(canonical_row(row))
+            require(logical_bytes <= MAX_CURRENT_LOGICAL, 'Current logical payload limit')
+            values.append(row)
+    for p, rows in indexed.values():
+        require(len(rows) == p['rows'] and row_digest(p, rows) == p['logical_digest'], 'Current logical digest mismatch')
+    if archive:
+        original = {}
+        envelope_bytes = 0
+        for ref in m['release_packs']:
+            values = read_pack(ref, loader(ref['path']))
+            require(not original.keys() & values.keys(), 'Observation has multiple producers')
+            require(not set(values) & set(m['withdrawn_observations']), 'Tombstone resurrection refused')
+            envelope_bytes += sum(len(_json(p).encode()) for p, _ in values.values())
+            require(envelope_bytes <= MAX_AUDIT_ENVELOPES, 'Archive envelope audit limit')
+            original.update({oid: p for oid, (p, _) in values.items()})
+            del values
+        for p in parts:
+            require(p['observation_id'] in original and
+                    {**original[p['observation_id']], 'origin_digest': p['origin_digest']} == p,
+                    'Current/producer mismatch')
+        # Validate each edge and cycle once, not once per descendant in a long chain.
+        done = set()
+        for oid, p in original.items():
+            chain = set()
+            current = p
+            while current['observation_id'] not in done:
+                cid = current['observation_id']
+                require(cid not in chain, 'Previous observation cycle')
+                chain.add(cid)
+                prev = current['previous_observation']
+                if prev is None:
+                    break
+                require(prev['observation_id'] in original, 'Previous observation unavailable')
+                require(prev['digest'] == m['quality'].get('producer_bindings', {}).get(prev['producer_release_id']),
+                        'Previous publication digest mismatch')
+                predecessor = original[prev['observation_id']]
+                require(key(predecessor) == key(current) and predecessor['producer_release_id'] == prev['producer_release_id'],
+                        'Previous observation origin mismatch')
+                current = predecessor
+            done.update(chain)
+    return resolved
+
+
+def card(m):
+    paths = [r['path'] for r in m['current_files']]
+    files = ('  data_files:\n  - split: train\n    path:\n' +
+             ''.join('    - ' + json.dumps(n) + '\n' for n in paths)) if paths else '  data_files: []\n'
+    return ('---\nlanguage: [ko]\nconfigs:\n- config_name: default\n' + files +
+        '---\n# Market current selection\n\n'
+        'S layout (kapa-runtime-release/3, kapa-runtime-data/3), minimum reader: S-capable kapa_runtime.\n'
+        'Migration date: ' + m['quality'].get('layout_s_migration_date', m['created_at'][:10]) + '. Last v2 tree: load the pinned v2-final tag; '
+        'tag/history availability is not a permanent retention guarantee.\n'
+        'The explicit default files above contain only current selection, never data/**/*.parquet. '
+        'Immutable data/releases packs retain original producer observations, not extra current rows. '
+        'Years may be sparse. Exact service/region/month membership and provenance are in '
+        'manifests/selection/sido=NN.parquet and manifests/release.json; use get_data_coverage. '
+        'Zero means a completed empty observation, not uncollected data. Public provenance preserves '
+        'original observations, requested month, fetched_at and evidence commitments. '
+        'Disappearance is not cancellation; no freshness or legal verification is inferred. '
+        'legal_verified=false. Raw evidence and local details are not public. '
+        'Historical v2 ACTIVE may no longer be served at head. Service rollback needs a newly '
+        'verified parent-bound S publication; withdrawn observations must never be restored.\n').encode()
