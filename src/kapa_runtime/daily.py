@@ -50,6 +50,13 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                 if pending.exists():
                     p._require(policy.get('fixture_evidence') == evidence, 'pending_fixture_revision_changed')
                 else:
+                    from .storage.state import StateStore
+                    with StateStore(settings.state_db) as store:
+                        store.migrate_jobs()
+                        stranded = store._connection.execute(
+                            "SELECT 1 FROM collection_jobs WHERE state IN "
+                            "('preparing','running','paused','built') LIMIT 1").fetchone()
+                        p._require(not stranded, 'resume_existing_job_required')
                     policy['fixture_evidence'] = evidence
                     p._json_write(settings.data_root / 'operator-policy.json', policy)
             if pending.exists():
@@ -79,6 +86,9 @@ def _daily_run(settings, *, fixture_revision=None, clock):
             p._require(result.get('snapshot_id') == job, 'daily_query_mismatch')
             pending.unlink()
             return {'state': 'active', 'job_id': job, 'exit_code': 0}
+        except (KeyboardInterrupt, SystemExit):
+            _atomic_write(stop, b'daily_run_interrupted; operator investigation required\n')
+            raise
         except Exception:
             # Never persist arbitrary upstream exception text or credentials.
             _atomic_write(stop, b'daily_run_failed; operator investigation required\n')

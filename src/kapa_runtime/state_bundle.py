@@ -19,7 +19,8 @@ from . import pipeline as p
 from .credentials import load_secret
 from .releases.activate import _atomic_write
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import relative_path
+from .releases.manifest import manifest_digest, relative_path
+from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import materialize
 from .storage.parquet import _safe_path
 from .storage.state import StateStore
@@ -33,6 +34,10 @@ INDEX = 'state-index.json'
 RECEIPT = '.state-parent.json'
 
 
+class StateBundleError(p.PipelineError):
+    """Static bundle codes survive the CLI envelope without exposing input values."""
+
+
 def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
 
@@ -44,8 +49,8 @@ def digest(value):
 def allowed(name):
     relative_path(name)
     if (name != 'operator-policy.json' and name.split('/')[0] not in ROOTS
-            or name == 'daily/lock' or name.endswith(('.lock', '-wal', '-shm'))):
-        raise ValueError('state_path_refused')
+            or name == 'daily/lock' or name.endswith(('.lock', '-wal', '-shm', '-journal'))):
+        raise StateBundleError('state_path_refused')
     return name
 
 
@@ -66,7 +71,7 @@ def exclusive(settings):
 
 def _writer(settings, api):
     if settings.hf_visibilities.get('state', 'private') != 'private':
-        raise ValueError('state_must_be_private')
+        raise StateBundleError('state_must_be_private')
     token = load_secret('hugging_face_write', settings).reveal()
     return _HubWriter(api or HfApi(token=token), settings.hf_namespace,
                       settings.hf_repos['state'], role='state', write_token=token,
@@ -80,83 +85,162 @@ def _read(writer, settings, sha, name):
 
 def validate_index(payload):
     if len(payload) > MAX_INDEX:
-        raise ValueError('state_index_oversize')
+        raise StateBundleError('state_index_oversize')
     def unique(pairs):
         result = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError('duplicate_state_key')
+                raise StateBundleError('duplicate_state_key')
             result[key] = value
         return result
     index = json.loads(payload, object_pairs_hook=unique)
     if set(index) != {'format', 'files', 'digest'} or index['format'] != 'kapa-state/1':
-        raise ValueError('state_index_invalid')
+        raise StateBundleError('state_index_invalid')
     files = index['files']
     if not isinstance(files, dict) or len(files) > MAX_FILES or digest(encoded(files)) != index['digest']:
-        raise ValueError('state_index_invalid')
+        raise StateBundleError('state_index_invalid')
     total = 0
     folded = set()
     for name, entry in files.items():
         allowed(name)
         if name.casefold() in folded:
-            raise ValueError('state_path_collision')
+            raise StateBundleError('state_path_collision')
         folded.add(name.casefold())
         if (not isinstance(entry, dict) or set(entry) != {'sha256', 'size'}
                 or not isinstance(entry['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', entry['sha256'])
                 or type(entry['size']) is not int or not 0 <= entry['size'] <= MAX_FILE):
-            raise ValueError('state_file_invalid')
+            raise StateBundleError('state_file_invalid')
         total += entry['size']
     if total > MAX_TOTAL:
-        raise ValueError('state_bundle_oversize')
+        raise StateBundleError('state_bundle_oversize')
     if 'state/runtime.sqlite3' not in files or 'operator-policy.json' not in files:
-        raise ValueError('state_required_file_missing')
+        raise StateBundleError('state_required_file_missing')
     return index
 
 
+def _frozen_bytes(settings, rid, name, expected_sha256):
+    """Shared names (notably README/shards) are candidates, never identities."""
+    for base in (settings.data_root / 'accumulation' / 'frozen' / rid,
+                 settings.data_root / 'accumulation', *sorted(settings.snapshots_dir.glob('*'))):
+        candidate = base / relative_path(name)
+        _safe_path(candidate)
+        if candidate.is_file():
+            payload = candidate.read_bytes()
+            if digest(payload) == expected_sha256:
+                return payload
+    raise StateBundleError('pending_snapshot_evidence_missing')
+
+
 def _reconstruct(settings, api):
-    """Verify ledger anchors; reconstruct published and frozen pending selections."""
+    """Restore working selections, plus metadata needed for retained ownership."""
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
-        manifests = list(settings.manifests_dir.glob('*.json'))
-        for path in manifests:
-            manifest = p._read_manifest(path)
-            rid = manifest['release_id']
-            target = settings.snapshots_dir / rid
+        # Old ACTIVE rows remain active in the ledger. They are not all roots.
+        roots = {row['release_id'] for row in store.list_releases() if row['state'] == 'published'}
+        for path in (settings.active_manifest, settings.active_manifest.with_name('previous.json')):
+            if path.exists():
+                pointer = p._read_manifest(path)
+                rid = p._id(pointer['release_id'])
+                trusted = p._trusted_published_manifest(settings, store, rid, path=path)
+                canonical = p._trusted_published_manifest(settings, store, rid)
+                p._require(trusted == canonical, 'published_manifest_untrusted')
+                roots.add(rid)
+        pending = settings.data_root / 'daily' / 'pending-job.txt'
+        if pending.exists():
+            rid = p._id(pending.read_text(encoding='utf-8').strip())
             row = store.get_release(rid)
             if row and row['state'] in ('published', 'active'):
-                manifest = p._trusted_published_manifest(settings, store, rid, path=path)
-                publisher = p._publisher(settings, api, read_only=True)
-                ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
-                def load(name):
-                    return download_bytes(publisher.api, publisher.repo_id, name,
-                        revision=ref['commit_sha'], cache_dir=settings.cache_dir / rid,
-                        token=publisher._read_token)
-                # Older v1 snapshots are supported by materialize as well.
+                roots.add(rid)
+
+        rebuilt = {}
+        def published(rid):
+            rid = p._id(rid)
+            if rid in rebuilt:
+                return rebuilt[rid]
+            manifest = p._trusted_published_manifest(settings, store, rid)
+            publisher = p._publisher(settings, api, read_only=True)
+            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            cache = settings.cache_dir / rid
+            def load(name):
+                return download_bytes(publisher.api, publisher.repo_id, name,
+                    revision=ref['commit_sha'], cache_dir=cache, token=publisher._read_token)
+            target = settings.snapshots_dir / rid
+            try:
                 if not target.exists():
                     materialize(manifest, target, load, enabled=True)
                 p._verify_local(target, manifest)
-        # Frozen pending snapshots need generated metadata plus immutable observations.
+            finally:
+                if cache.exists():
+                    shutil.rmtree(cache)
+            rebuilt[rid] = manifest
+            return manifest
+
+        def producers(manifest, load):
+            resolved = resolve_snapshot(manifest, load)
+            return {part['producer_release_id'] for part in resolved.get('selected_partitions', [])
+                    if part['producer_release_id'] != manifest['release_id']}
+
+        needed = set()
+        for rid in sorted(roots):
+            manifest = published(rid)
+            needed.update(producers(manifest, lambda name: (
+                settings.snapshots_dir / rid / relative_path(name)).read_bytes()))
+        for rid in sorted(needed):
+            published(rid)
+
+        # Built jobs bind the unpublished manifest; a committed publication can
+        # still have a built job until journal finalization, and was restored above.
         for row in store._connection.execute("SELECT job_id,data FROM collection_jobs WHERE state='built'"):
-            rid, data = row[0], json.loads(row[1])
-            target = settings.snapshots_dir / p._id(rid)
-            if target.exists():
+            rid, data = p._id(row[0]), json.loads(row[1])
+            if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
-            from .releases.manifest import manifest_digest
             p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
+            hashes = {ref['path']: ref['sha256'] for ref in manifest.get('coverage_shards', [])}
             def load(name):
-                for base in (settings.data_root / 'accumulation' / 'frozen' / rid,
-                             settings.data_root / 'accumulation', *settings.snapshots_dir.glob('*')):
-                    candidate = base / relative_path(name)
-                    _safe_path(candidate)
-                    if candidate.is_file():
-                        return candidate.read_bytes()
-                raise ValueError('pending_snapshot_evidence_missing')
-            materialize(manifest, target, load, enabled=True)
-        if settings.active_manifest.exists():
-            manifest = p._read_manifest(settings.active_manifest)
-            p._trusted_published_manifest(settings, store, manifest['release_id'], path=settings.active_manifest)
-            p._verify_local(settings.snapshots_dir / manifest['release_id'], manifest)
+                return _frozen_bytes(settings, rid, name, hashes[name])
+            for producer in sorted(producers(manifest, load)):
+                published(producer)
+            hashes.update({entry['path']: entry['sha256']
+                           for entry in resolve_snapshot_inventory(manifest, load)})
+            target = settings.snapshots_dir / rid
+            if not target.exists():
+                materialize(manifest, target, load, enabled=True)
+            p._verify_local(target, manifest)
+
+        # _retained_owners resolves every historical manifest and its origins to
+        # validate tombstones and immutable paths. Only their flat coverage shards
+        # are needed, not old README/parquet inventories or recursive full copies.
+        for row in store.list_releases():
+            rid = p._id(row['release_id'])
+            if rid in rebuilt or not any(e['state'] == 'published' and
+                    e['evidence'].get('commit_reread') is True for e in row['guard_evidence']):
+                continue
+            manifest = p._trusted_published_manifest(settings, store, rid)
+            refs = manifest.get('coverage_shards', [])
+            if not refs:
+                continue
+            publisher = p._publisher(settings, api, read_only=True)
+            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            cache = settings.cache_dir / rid
+            target = settings.snapshots_dir / rid
+            hashes = {entry['path']: entry['sha256'] for entry in refs}
+            def load(name):
+                payload = download_bytes(publisher.api, publisher.repo_id, name,
+                    revision=ref['commit_sha'], cache_dir=cache, token=publisher._read_token)
+                p._require(digest(payload) == hashes[name], 'local_hash_mismatch')
+                path = target / relative_path(name)
+                _safe_path(path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write(path, payload)
+                return payload
+            try:
+                resolve_snapshot(manifest, load)
+                p._verify_local(target, {'files': [dict(path=r['path'], sha256=r['sha256'], rows=0)
+                                                 for r in refs]})
+            finally:
+                if cache.exists():
+                    shutil.rmtree(cache)
 
 
 def pull(settings, *, api=None):
@@ -164,12 +248,12 @@ def pull(settings, *, api=None):
         root = settings.data_root
         # Never overwrite a working ledger or allow a partial restore to be saved.
         if root.exists() and any(root.iterdir()):
-            raise ValueError('state_pull_requires_empty_root')
+            raise StateBundleError('state_pull_requires_empty_root')
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
         if INDEX not in tree:
-            raise ValueError('state_not_initialized')
+            raise StateBundleError('state_not_initialized')
         root.parent.mkdir(parents=True, exist_ok=True)
         temp = Path(tempfile.mkdtemp(prefix='state-pull-', dir=root.parent))
         staged = replace(settings, data_root=temp)
@@ -178,7 +262,7 @@ def pull(settings, *, api=None):
             for name, entry in index['files'].items():
                 payload = _read(writer, staged, head, 'blobs/' + entry['sha256'])
                 if len(payload) != entry['size'] or digest(payload) != entry['sha256']:
-                    raise ValueError('state_content_corrupt')
+                    raise StateBundleError('state_content_corrupt')
                 target = temp / name
                 _safe_path(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +270,7 @@ def pull(settings, *, api=None):
             con = sqlite3.connect(temp / 'state/runtime.sqlite3')
             try:
                 if con.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise ValueError('state_ledger_corrupt')
+                    raise StateBundleError('state_ledger_corrupt')
             finally:
                 con.close()
             _reconstruct(staged, api)
@@ -201,6 +285,27 @@ def pull(settings, *, api=None):
         return {'state': 'restored', 'commit_sha': head}
 
 
+def _remote_blob_matches(writer, settings, head, name, payload):
+    """Trust only complete pinned LFS identity metadata; git blob IDs are SHA-1."""
+    entries = writer.api.get_paths_info(writer.repo_id, [name], repo_type='dataset',
+        revision=head, expand=True, token=writer._read_token)
+    if len(entries) == 1 and getattr(entries[0], 'path', None) == name:
+        info = entries[0]
+        size = getattr(info, 'size', None)
+        lfs = getattr(info, 'lfs', None)
+        sha = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
+        lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+        if (isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha)
+                and type(size) is int and size >= 0
+                and (lfs_size is None or (type(lfs_size) is int and lfs_size == size))):
+            if sha != digest(payload) or size != len(payload):
+                raise StateBundleError('state_remote_blob_corrupt')
+            return True
+    if _read(writer, settings, head, name) != payload:
+        raise StateBundleError('state_remote_blob_corrupt')
+    return True
+
+
 def push(settings, *, initial=False, api=None):
     with exclusive(settings):
         writer = _writer(settings, api)
@@ -209,12 +314,13 @@ def push(settings, *, initial=False, api=None):
         receipt = settings.data_root / RECEIPT
         if initial:
             if INDEX in tree or receipt.exists():
-                raise ValueError('state_already_initialized')
+                raise StateBundleError('state_already_initialized')
         else:
             _safe_path(receipt)
             bound = json.loads(receipt.read_bytes())
             if bound != {'repo': writer.repo_id, 'head': head}:
-                raise ValueError('state_parent_changed')
+                raise StateBundleError('state_parent_changed')
+        secrets = tuple(writer.secret_values())
         files, payloads = {}, {}
         total = 0
         # Writer lock spans the backup and evidence scan for a coherent bundle.
@@ -237,34 +343,34 @@ def push(settings, *, initial=False, api=None):
                             candidates.extend(Path(parent) / name for name in names)
                 for path in candidates:
                     name = path.relative_to(settings.data_root).as_posix()
-                    if name == 'daily/lock' or name.endswith(('.lock', '-wal', '-shm')):
+                    if name == 'daily/lock' or name.endswith(('.lock', '-wal', '-shm', '-journal')):
                         continue
                     allowed(name)
                     _safe_path(path)
                     source = backup if path == settings.state_db else path
                     if not source.is_file() or source.stat().st_size > MAX_FILE:
-                        raise ValueError('state_file_oversize_or_special')
+                        raise StateBundleError('state_file_oversize_or_special')
                     payload = source.read_bytes()
-                    scan_secret_payload(name.encode(), 'state-path', writer.secret_values())
-                    scan_secret_payload(payload, name, writer.secret_values())
+                    scan_secret_payload(name.encode(), 'state-path', secrets)
+                    scan_secret_payload(payload, name, secrets)
                     sha = digest(payload)
                     files[name] = {'sha256': sha, 'size': len(payload)}
                     payloads['blobs/' + sha] = payload
                     total += len(payload)
                     if len(files) > MAX_FILES or total > MAX_TOTAL:
-                        raise ValueError('state_bundle_oversize')
+                        raise StateBundleError('state_bundle_oversize')
         index = encoded({'format': 'kapa-state/1', 'files': files, 'digest': digest(encoded(files))})
         validate_index(index)
-        scan_secret_payload(index, INDEX, writer.secret_values())
+        scan_secret_payload(index, INDEX, secrets)
         payloads[INDEX] = index
         operations = []
         for name, payload in payloads.items():
             if name in tree:
-                previous = _read(writer, settings, head, name)
-                if previous == payload:
-                    continue
                 if name.startswith('blobs/'):
-                    raise ValueError('state_remote_blob_corrupt')
+                    _remote_blob_matches(writer, settings, head, name, payload)
+                    continue
+                if _read(writer, settings, head, name) == payload:
+                    continue
             operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
         for name in tree:
             if name.startswith('blobs/') and name not in payloads:
