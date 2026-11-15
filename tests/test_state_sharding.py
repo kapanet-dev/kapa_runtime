@@ -7,6 +7,7 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 import pytest
 
 from kapa_runtime import cli, state_bundle as b
+from kapa_runtime.releases.hf import PublishError
 from test_daily_state import state, copy_settings
 
 
@@ -30,7 +31,7 @@ def add_files(settings, count=200):
 
 
 def index(api):
-    return json.loads(api.repos['owner/state']['files'][b.INDEX])
+    return b.validate_index(api.repos['owner/state']['files'][b.INDEX])
 
 
 def legacy(settings, api):
@@ -72,7 +73,7 @@ def test_many_blobs_one_pack_roundtrip(state):
     result = b.push(settings, initial=True, api=api)
     value = index(api)
     assert value['format'] == 'kapa-state/2'
-    assert result['packs'] == 1
+    assert result['packs'] == 2  # immutable evidence and mutable continuation
     assert len(value['blobs']) < len(value['files'])  # duplicate policy/pending bytes
     assert b.CHECKPOINT not in value['files'] and b.RECEIPT not in value['files']
     restored = copy_settings(settings, 'restored')
@@ -130,7 +131,9 @@ def test_tampered_index_refused(state, change):
     api.create_commit('owner/state', operations=[CommitOperationAdd(
         path_in_repo=b.INDEX, path_or_fileobj=b.encoded(value))])
     target = copy_settings(settings, 'tampered')
-    with pytest.raises(ValueError):
+    code = {'digest': 'state_index_invalid', 'length': 'state_pack_overlap'}.get(
+        change, 'state_pack_index_invalid')
+    with pytest.raises(b.StateBundleError, match='^' + code + '$'):
         b.pull(target, api=api)
     assert not target.state_db.exists()
 
@@ -164,7 +167,7 @@ def test_missing_pack_refuses_pull_and_push(state):
     # Simulate unavailable content at an unchanged pinned revision.
     del api.history[('owner/state', head)][pack]
     del api.repos['owner/state']['files'][pack]
-    with pytest.raises((ValueError, KeyError)):
+    with pytest.raises(b.StateBundleError, match='^state_pack_missing$'):
         b.pull(copy_settings(settings, 'missing'), api=api)
     with pytest.raises(b.StateBundleError, match='state_pack_missing'):
         b.push(settings, api=api)
@@ -321,7 +324,7 @@ def test_gc_refuses_broken_current_bundle(state):
     pack = next(iter(index(api)['packs']))
     api.history[('owner/state', api.repos['owner/state']['sha'])][pack] = b'bad'
     before = len(api.commits)
-    with pytest.raises(ValueError):
+    with pytest.raises(b.StateBundleError, match='^state_content_corrupt$'):
         b.gc(settings, api=api)
     assert len(api.commits) == before
 
@@ -337,11 +340,11 @@ def test_limits_logical_and_physical_stay_bounded(state, monkeypatch):
     value = index(api)
     monkeypatch.setattr(b, 'MAX_TOTAL', sum(e['size'] for e in value['files'].values()) - 1)
     with pytest.raises(b.StateBundleError, match='oversize'):
-        b.validate_index(b.encoded(value))
+        b.validate_index(b.encode_index(value))
     monkeypatch.setattr(b, 'MAX_TOTAL', 2 * 1024**3)
-    monkeypatch.setattr(b, 'MAX_INDEX', len(b.encoded(value)) - 1)
+    monkeypatch.setattr(b, 'MAX_INDEX', len(b.encode_index(value)) - 1)
     with pytest.raises(b.StateBundleError, match='index_oversize'):
-        b.validate_index(b.encoded(value))
+        b.validate_index(b.encode_index(value))
 
 
 def test_sparse_pack_budget_requires_repack(state, monkeypatch):
@@ -355,8 +358,9 @@ def test_sparse_pack_budget_requires_repack(state, monkeypatch):
     (settings.data_root / 'operator-policy.json').write_bytes(b.encoded({'changed': 'x' * 10000}))
     # Old/current logical state fit; old dead ranges plus new bytes do not.
     monkeypatch.setattr(b, 'MAX_TOTAL', original_bytes + 1000)
-    with pytest.raises(b.StateBundleError, match='state_packs_oversize_repack_required'):
-        b.push(settings, api=api)
+    b.push(settings, api=api)
+    value = index(api)
+    assert sum(entry['size'] for entry in value['packs'].values()) < original_bytes
     b.push(settings, repack=True, api=api)
 
 
@@ -401,13 +405,13 @@ def test_casefold_and_overlap_rejected(state):
     value['files']['state/RUNTIME.sqlite3'] = value['files']['state/runtime.sqlite3']
     value['digest'] = b.index_digest(value)
     with pytest.raises(b.StateBundleError, match='state_path_collision'):
-        b.validate_index(b.encoded(value))
+        b.validate_index(b.encode_index(value))
     value = index(api)
     for ref in value['blobs'].values():
         ref['offset'] = 0
     value['digest'] = b.index_digest(value)
     with pytest.raises(b.StateBundleError, match='state_pack_overlap'):
-        b.validate_index(b.encoded(value))
+        b.validate_index(b.encode_index(value))
 
 
 def test_gc_interruption_resume_and_public_refusal(state, monkeypatch):
@@ -432,7 +436,7 @@ def test_gc_interruption_resume_and_public_refusal(state, monkeypatch):
     monkeypatch.setattr(api, 'create_commit', original)
     assert b.gc(restored, api=api)['deleted'] == 1
     api.repos['owner/state']['private'] = False
-    with pytest.raises(ValueError, match='visibility'):
+    with pytest.raises(PublishError, match='^Dataset visibility differs from explicit configuration$'):
         b.gc(restored, api=api)
 
 
