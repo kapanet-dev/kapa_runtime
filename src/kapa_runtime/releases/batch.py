@@ -185,7 +185,9 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 p._require(set(completed) == set(a.SERVICES), 'incomplete_pair')
                 for evidence in completed.values():
                     a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], p._loaded_secrets(settings))
-                    actual = next(v for v in selected_s if v['observation_id'] == evidence['partition']['observation_id'])
+                    actual = next((v for v in selected_s if
+                                   v['observation_id'] == evidence['partition']['observation_id']), None)
+                    p._require(actual is not None, 'layout_s_batch_observation_missing')
                     original = {n: v for n, v in actual.items() if n not in
                                 ('source_schema', 'source_files', 'logical_digest', 'pack_path')}
                     original.update(schema=actual['source_schema'], files=actual['source_files'], previous_observation=None)
