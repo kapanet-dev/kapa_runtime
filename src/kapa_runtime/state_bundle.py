@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
@@ -18,6 +19,7 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from . import pipeline as p
 from .credentials import load_secret
 from .releases.activate import _atomic_write
+from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
 from .releases.manifest import dumps_manifest, manifest_digest, relative_path
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
@@ -30,9 +32,8 @@ MAX_TOTAL = 2 * 1024 * 1024 * 1024
 MAX_FILES = 100_000
 MAX_INDEX = 16 * 1024 * 1024
 PACK_TARGET = 64 * 1024 * 1024
-# Conservative preflight for the current in-memory scan/packer: <= 1 GiB
-# payload+pack buffers, plus one <=256 MiB verification read and metadata.
-MAX_MEMORY_INPUT = 512 * 1024 * 1024
+# Payload buffers are independent of the 2 GiB logical-state budget.
+IO_BUFFER = 1024 * 1024
 MUTABLE_DEAD_FRACTION = 0.25
 MAX_OPERATIONS = 90
 CHECKPOINT = '.state-transfer.json'
@@ -145,6 +146,139 @@ def _writer(settings, api):
 def _read(writer, settings, sha, name):
     return download_bytes(writer.api, writer.repo_id, name, revision=sha,
                           cache_dir=settings.cache_dir / 'state-transfer', token=writer._read_token)
+
+
+@contextmanager
+def _local_stream(path):
+    """Bounded regular no-link source, with identity/change checks around use."""
+    path = Path(path)
+    _safe_path(path)
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_FILE:
+        raise StateBundleError('state_file_oversize_or_special')
+    identity = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as stream:
+        if identity(os.fstat(stream.fileno())) != identity(before):
+            raise StateBundleError('state_content_corrupt')
+        yield stream
+        _safe_path(path)
+        if (identity(os.fstat(stream.fileno())) != identity(before)
+                or identity(path.lstat()) != identity(before)):
+            raise StateBundleError('state_content_corrupt')
+
+
+def _copy_checked(path, expected, *, target=None, hasher=None, compare=None):
+    """Hash/copy/compare one file without allocating its full payload."""
+    own, size = hashlib.sha256(), 0
+    with _local_stream(path) as source:
+        while chunk := source.read(IO_BUFFER):
+            size += len(chunk)
+            if size > expected['size']:
+                raise StateBundleError('state_content_corrupt')
+            own.update(chunk)
+            if hasher is not None:
+                hasher.update(chunk)
+            if target is not None:
+                target.write(chunk)
+            if compare is not None and compare.read(len(chunk)) != chunk:
+                raise StateBundleError('state_content_corrupt')
+    if size != expected['size'] or own.hexdigest() != expected['sha256']:
+        raise StateBundleError('state_content_corrupt')
+
+
+@contextmanager
+def _remote_stream(writer, settings, head, name, expected, *, error_code='state_content_corrupt'):
+    """Pinned bounded download, streamed SHA-256, then seekable verified ranges."""
+    if not isinstance(head, str) or not re.fullmatch('[0-9a-f]{40}', head):
+        raise StateBundleError('state_revision_invalid')
+    relative_path(name)
+    cache = settings.cache_dir / 'state-transfer'
+    _safe_path(cache)
+    cache = cache.resolve()
+    downloaded = info = None
+    try:
+        entries = writer.api.get_paths_info(writer.repo_id, [name], repo_type='dataset',
+            revision=head, expand=True, token=writer._read_token)
+        if len(entries) != 1 or getattr(entries[0], 'path', None) != name:
+            raise StateBundleError(error_code)
+        info = entries[0]
+        size = getattr(info, 'size', None)
+        if type(size) is not int or not 0 <= size <= MAX_FILE or size != expected['size']:
+            raise StateBundleError(error_code)
+        downloaded = writer.api.hf_hub_download(writer.repo_id, name, repo_type='dataset',
+            revision=head, cache_dir=cache, token=writer._read_token, force_download=True)
+        path = Path(downloaded).resolve(strict=True)
+        if path == cache or not path.is_relative_to(cache):
+            raise StateBundleError('state_download_path_refused')
+        with _local_stream(path) as stream:
+            hasher, count = hashlib.sha256(), 0
+            while chunk := stream.read(IO_BUFFER):
+                count += len(chunk)
+                if count > size:
+                    raise StateBundleError(error_code)
+                hasher.update(chunk)
+            if count != size or hasher.hexdigest() != expected['sha256']:
+                raise StateBundleError(error_code)
+            stream.seek(0)
+            yield stream
+    finally:
+        # This dedicated transfer cache is disposable, not publication-spool.
+        hub._clean_download(cache, writer.repo_id, head, name, info, downloaded)
+
+
+def _scan_parquet(path, secrets):
+    """Reuse the release scanner's schema/expansion limits, decoding one batch."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from .storage.parquet import runtime_schema_version
+    try:
+        with _local_stream(path) as source:
+            reader = pq.ParquetFile(source)
+            if runtime_schema_version(reader.schema_arrow) is None:
+                raise hub.PublishError('Parquet schema outside runtime allowlist', reason='local_scan')
+            hub._check_parquet_expansion(reader.metadata)
+            rows = string_bytes = 0
+            for batch in reader.iter_batches(batch_size=hub.PARQUET_BATCH_ROWS):
+                rows += batch.num_rows
+                if rows > hub.MAX_DECODED_ROWS:
+                    raise hub.PublishError('Parquet decoded limits exceeded', reason='local_scan')
+                for column in batch.columns:
+                    if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
+                        for scalar in column:
+                            value = scalar.as_py()
+                            if value is not None:
+                                payload = value.encode('utf-8')
+                                string_bytes += len(payload)
+                                if string_bytes > hub.MAX_DECODED_STRING_BYTES:
+                                    raise hub.PublishError('Parquet decoded limits exceeded', reason='local_scan')
+                                scan_secret_payload(payload, 'state-string', secrets)
+    except hub.PublishError:
+        raise
+    except Exception:
+        raise hub.PublishError('Parquet secret inspection failed', reason='local_scan') from None
+
+
+def _stage_source(source, target, name, secrets):
+    """Freeze and scan one file; retain only its path, size and hash in memory."""
+    # Every supported scan pattern is <=3*UTF8-secret length (+base64 padding).
+    # One percent-decoding view expands its possible wire span by at most 3.
+    # Overlap also covers split %xx and UTF-16/base64/hex encodings.
+    overlap = max((9 * len(secret.reveal().encode('utf-8')) + 16 for secret in secrets), default=16)
+    block = max(IO_BUFFER, overlap)
+    tail, size, hasher = b'', 0, hashlib.sha256()
+    with _local_stream(source) as stream, target.open('xb') as output:
+        while chunk := stream.read(block):
+            size += len(chunk)
+            if size > MAX_FILE:
+                raise StateBundleError('state_file_oversize_or_special')
+            scan_secret_payload(tail + chunk, 'state-bytes', secrets)
+            hasher.update(chunk)
+            output.write(chunk)
+            tail = (tail + chunk)[-overlap:]
+    if name.casefold().endswith('.parquet'):
+        _scan_parquet(target, secrets)
+    return {'sha256': hasher.hexdigest(), 'size': size}
 
 
 def validate_index(payload):
@@ -460,9 +594,9 @@ def _remote_blob_matches(writer, settings, head, name, expected, *, verified=Fal
             if sha != expected['sha256'] or size != expected['size']:
                 raise StateBundleError('state_remote_blob_corrupt')
             return True
-    payload = _read(writer, settings, head, name)
-    if len(payload) != expected['size'] or digest(payload) != expected['sha256']:
-        raise StateBundleError('state_remote_blob_corrupt')
+    with _remote_stream(writer, settings, head, name, expected,
+                        error_code='state_remote_blob_corrupt'):
+        pass
     return True
 
 
@@ -523,8 +657,9 @@ def _immutable(name):
     return name.startswith(('accumulation/data/observations/', 'accumulation/raw/'))
 
 
-def _pack_index(files, payloads, previous=None):
-    """Separate evidence from mutable state; compact sparse mutable ranges."""
+def _pack_index(files, sources, previous=None, *, directory):
+    """Stream frozen sources into separate immutable/mutable on-disk packs."""
+    sizes = {entry['sha256']: entry['size'] for entry in files.values()}
     blobs, packs, uploads = {}, {}, {}
     immutable = {entry['sha256'] for name, entry in files.items() if _immutable(name)}
     mutable = {entry['sha256'] for name, entry in files.items() if not _immutable(name)}
@@ -535,57 +670,69 @@ def _pack_index(files, payloads, previous=None):
             ref = previous['blobs'][entry['sha256']]
             old_classes.setdefault(ref['pack'], set()).add(_immutable(name))
         live = {}
-        for sha in payloads.keys() & previous['blobs'].keys():
+        for sha in sources.keys() & previous['blobs'].keys():
             ref = previous['blobs'][sha]
             live.setdefault(ref['pack'], []).append(sha)
         for name, hashes in live.items():
             classes = old_classes[name] | {sha in immutable for sha in hashes}
             size = previous['packs'][name]['size']
-            occupied = sum(len(payloads[sha]) for sha in hashes)
+            occupied = sum(sizes[sha] for sha in hashes)
             # Also split legacy mixed packs once. No remote deletion occurs.
             if len(classes) != 1 or (False in classes and size and
                     (size - occupied) / size >= MUTABLE_DEAD_FRACTION):
                 continue
             for sha in hashes:
                 ref = previous['blobs'][sha]
-                if len(payloads[sha]) != ref['length']:
+                if sizes[sha] != ref['length']:
                     raise StateBundleError('state_content_corrupt')
                 blobs[sha] = ref
                 packs[name] = previous['packs'][name]
         # Approaching the physical bound must not strand an otherwise valid
         # logical state: compact all reused mutable packs before validation.
-        new_bytes = sum(len(payloads[sha]) for sha in payloads.keys() - blobs.keys())
+        new_bytes = sum(sizes[sha] for sha in sources.keys() - blobs.keys())
         if sum(entry['size'] for entry in packs.values()) + new_bytes > MAX_TOTAL:
             for sha in list(blobs):
                 if sha not in immutable:
                     del blobs[sha]
             used = {ref['pack'] for ref in blobs.values()}
             packs = {name: entry for name, entry in packs.items() if name in used}
-    parts, offsets, size = [], [], 0
+    output, temporary, hasher = None, None, hashlib.sha256()
+    offsets, size, sequence = [], 0, 0
     def flush():
-        nonlocal parts, offsets, size
-        if not parts:
+        nonlocal output, offsets, size, hasher
+        if output is None:
             return
-        payload = b''.join(parts)
-        sha = digest(payload)
+        output.close()
+        output = None
+        sha = hasher.hexdigest()
         name = pack_path(sha)
-        packs[name] = {'sha256': sha, 'size': len(payload)}
-        uploads[name] = payload
+        target = directory / ('pack-' + sha)
+        os.replace(temporary, target)
+        packs[name] = {'sha256': sha, 'size': size}
+        uploads[name] = target
         for blob_sha, offset, length in offsets:
             blobs[blob_sha] = {'pack': name, 'offset': offset, 'length': length, 'sha256': blob_sha}
-        parts, offsets, size = [], [], 0
-    for group in (immutable, mutable):
-        for sha in sorted(group - blobs.keys()):
-            payload = payloads[sha]
-            if parts and size + len(payload) > PACK_TARGET:
-                flush()
-            offsets.append((sha, size, len(payload)))
-            parts.append(payload)
-            size += len(payload)
-        flush()
-    index = dict(format='kapa-state/2', files=files, blobs=blobs, packs=packs)
-    index = validate_index(encode_index(index))
-    return index, uploads
+        offsets, size, hasher = [], 0, hashlib.sha256()
+    try:
+        for group in (immutable, mutable):
+            for sha in sorted(group - blobs.keys()):
+                if output is not None and size + sizes[sha] > PACK_TARGET:
+                    flush()
+                if output is None:
+                    temporary = directory / f'pack-{sequence}.tmp'
+                    sequence += 1
+                    output = temporary.open('xb')
+                offsets.append((sha, size, sizes[sha]))
+                _copy_checked(sources[sha], {'sha256': sha, 'size': sizes[sha]},
+                              target=output, hasher=hasher)
+                size += sizes[sha]
+            flush()
+        index = dict(format='kapa-state/2', files=files, blobs=blobs, packs=packs)
+        index = validate_index(encode_index(index))
+        return index, uploads
+    finally:
+        if output is not None:
+            output.close()
 
 
 def _trusted_ranges(settings, writer, head, previous):
@@ -601,7 +748,7 @@ def _warnings(index):
     return ['state_index_near_limit'] if len(encode_index(index)) * 5 >= MAX_INDEX * 4 else []
 
 
-def _verify_reused_ranges(writer, settings, head, index, payloads, uploads, *, trusted=False):
+def _verify_reused_ranges(writer, settings, head, index, sources, uploads, *, trusted=False):
     """Bind an old range map to local bytes, not merely to a remote pack hash."""
     members = {}
     for sha, ref in index['blobs'].items():
@@ -613,8 +760,9 @@ def _verify_reused_ranges(writer, settings, head, index, payloads, uploads, *, t
         for offset, sha in sorted(ranges):
             if offset != position:
                 break
-            hasher.update(payloads[sha])
-            position += len(payloads[sha])
+            size = index['blobs'][sha]['length']
+            _copy_checked(sources[sha], {'sha256': sha, 'size': size}, hasher=hasher)
+            position += size
         else:
             if position == entry['size']:
                 if hasher.hexdigest() != entry['sha256']:
@@ -627,11 +775,61 @@ def _verify_reused_ranges(writer, settings, head, index, payloads, uploads, *, t
             continue
         # Sparse live packs contain discarded ranges absent from local state.
         # Hash the complete pinned object, then compare each reused live range.
-        packed = _checked(_read(writer, settings, head, name), entry)
-        for offset, sha in ranges:
-            payload = payloads[sha]
-            if packed[offset:offset + len(payload)] != payload:
-                raise StateBundleError('state_content_corrupt')
+        with _remote_stream(writer, settings, head, name, entry) as packed:
+            for offset, sha in ranges:
+                packed.seek(offset)
+                _copy_checked(sources[sha], {'sha256': sha, 'size': index['blobs'][sha]['length']},
+                              compare=packed)
+
+
+def _snapshot_sources(settings, directory, secrets):
+    """Freeze a coherent on-disk snapshot under the ledger lock, never all bytes."""
+    files, sources, total = {}, {}, 0
+    with StateStore(settings.state_db) as store:
+        backup = directory / 'ledger.sqlite3'
+        destination = sqlite3.connect(backup)
+        try:
+            store._connection.backup(destination)
+            if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise StateBundleError('state_ledger_corrupt')
+        finally:
+            destination.close()
+        candidates = [settings.data_root / 'operator-policy.json']
+        for name in sorted(ROOTS):
+            base = settings.data_root / name
+            _safe_path(base)
+            if base.exists():
+                for parent, dirs, names in os.walk(base, followlinks=False):
+                    for child in dirs + names:
+                        _safe_path(Path(parent) / child)
+                    candidates.extend(Path(parent) / name for name in names)
+        selected, estimated = [], 0
+        for path in candidates:
+            name = path.relative_to(settings.data_root).as_posix()
+            if excluded(name):
+                continue
+            allowed(name)
+            _safe_path(path)
+            source = backup if path == settings.state_db else path
+            if not source.is_file() or source.stat().st_size > MAX_FILE:
+                raise StateBundleError('state_file_oversize_or_special')
+            estimated += source.stat().st_size
+            selected.append((name, source))
+            if estimated > MAX_TOTAL or len(selected) > MAX_FILES:
+                raise StateBundleError('state_bundle_oversize')
+        for number, (name, source) in enumerate(selected):
+            scan_secret_payload(name.encode(), 'state-path', secrets)
+            target = directory / f'input-{number}'
+            entry = _stage_source(source, target, name, secrets)
+            files[name] = entry
+            total += entry['size']
+            if total > MAX_TOTAL:
+                raise StateBundleError('state_bundle_oversize')
+            if entry['sha256'] in sources:
+                target.unlink()
+            else:
+                sources[entry['sha256']] = target
+    return files, sources
 
 
 def push(settings, *, initial=False, repack=False, api=None):
@@ -645,86 +843,47 @@ def push(settings, *, initial=False, repack=False, api=None):
         _start_transfer(settings, writer, head, tree, mode)
         previous = validate_index(_read(writer, settings, head, INDEX)) if INDEX in tree else None
         secrets = tuple(writer.secret_values())
-        files, payloads = {}, {}
-        total = 0
-        # Writer lock spans the backup and evidence scan for a coherent bundle.
-        with StateStore(settings.state_db) as store:
-            with tempfile.TemporaryDirectory(prefix='state-backup-', dir=settings.data_root.parent) as directory:
-                backup = Path(directory) / 'ledger.sqlite3'
-                destination = sqlite3.connect(backup)
-                try:
-                    store._connection.backup(destination)
-                    if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                        raise StateBundleError('state_ledger_corrupt')
-                finally:
-                    destination.close()
-                candidates = [settings.data_root / 'operator-policy.json']
-                for name in sorted(ROOTS):
-                    base = settings.data_root / name
-                    _safe_path(base)
-                    if base.exists():
-                        for parent, dirs, names in os.walk(base, followlinks=False):
-                            for child in dirs + names:
-                                _safe_path(Path(parent) / child)
-                            candidates.extend(Path(parent) / name for name in names)
-                sources, estimated = [], 0
-                for path in candidates:
-                    name = path.relative_to(settings.data_root).as_posix()
-                    if excluded(name):
-                        continue
-                    allowed(name)
-                    _safe_path(path)
-                    source = backup if path == settings.state_db else path
-                    if not source.is_file() or source.stat().st_size > MAX_FILE:
-                        raise StateBundleError('state_file_oversize_or_special')
-                    estimated += source.stat().st_size
-                    if estimated > MAX_MEMORY_INPUT:
-                        raise StateBundleError('state_push_memory_budget')
-                    sources.append((name, source))
-                for name, source in sources:
-                    payload = source.read_bytes()
-                    if total + len(payload) > MAX_MEMORY_INPUT:
-                        raise StateBundleError('state_push_memory_budget')
-                    scan_secret_payload(name.encode(), 'state-path', secrets)
-                    scan_secret_payload(payload, name, secrets, schema_version=None)
-                    sha = digest(payload)
-                    files[name] = {'sha256': sha, 'size': len(payload)}
-                    payloads[sha] = payload
-                    total += len(payload)
-                    if len(files) > MAX_FILES or total > MAX_TOTAL:
-                        raise StateBundleError('state_bundle_oversize')
-        index, uploads = _pack_index(files, payloads, None if repack else previous)
-        encoded_index = encode_index(index)
-        scan_secret_payload(encoded_index, INDEX, secrets)
-        tree = set(tree)
-        if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
-            raise StateBundleError('state_remote_file_limit_gc_required')
-        operations = []
-        trusted = _trusted_ranges(settings, writer, head, previous)
-        verified_packs = _referenced(previous) if trusted else set()
-        for name, entry in sorted(index['packs'].items()):
-            if name in tree:
-                verified = name in verified_packs
-                _remote_blob_matches(writer, settings, head, name, entry, verified=verified)
-            elif name in uploads:
-                operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
-            else:
-                raise StateBundleError('state_pack_missing')
-        _verify_reused_ranges(writer, settings, head, index, payloads, uploads, trusted=trusted)
-        payloads.clear()
-        for start in range(0, len(operations), MAX_OPERATIONS):
-            batch = operations[start:start + MAX_OPERATIONS]
-            head = _commit(settings, writer, head, batch, mode)
-            # New uploads require full pinned byte verification, not LFS claims.
-            for operation in batch:
-                _checked(_read(writer, settings, head, operation.path_in_repo),
-                         index['packs'][operation.path_in_repo])
-        if previous != index:
-            head = _commit(settings, writer, head, [CommitOperationAdd(
-                path_in_repo=INDEX, path_or_fileobj=encoded_index)], mode)
-        _finish_transfer(settings, writer, head, index)
-        return {'state': 'saved', 'commit_sha': head, 'files': len(files),
-                'packs': len(index['packs']), 'warnings': _warnings(index)}
+        transfer = settings.cache_dir / 'state-transfer'
+        _safe_path(transfer)
+        transfer.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='push-', dir=transfer) as temporary:
+            directory = Path(temporary)
+            files, sources = _snapshot_sources(settings, directory, secrets)
+            index, uploads = _pack_index(files, sources, None if repack else previous, directory=directory)
+            encoded_index = encode_index(index)
+            scan_secret_payload(encoded_index, INDEX, secrets)
+            index_path = directory / INDEX
+            index_path.write_bytes(encoded_index)
+            tree = set(tree)
+            if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
+                raise StateBundleError('state_remote_file_limit_gc_required')
+            operations = []
+            trusted = _trusted_ranges(settings, writer, head, previous)
+            verified_packs = _referenced(previous) if trusted else set()
+            for name, entry in sorted(index['packs'].items()):
+                if name in tree:
+                    _remote_blob_matches(writer, settings, head, name, entry, verified=name in verified_packs)
+                elif name in uploads:
+                    operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
+                else:
+                    raise StateBundleError('state_pack_missing')
+            _verify_reused_ranges(writer, settings, head, index, sources, uploads, trusted=trusted)
+            # Frozen inputs are no longer needed; packs live through the commit calls.
+            for source in sources.values():
+                source.unlink()
+            for start in range(0, len(operations), MAX_OPERATIONS):
+                batch = operations[start:start + MAX_OPERATIONS]
+                head = _commit(settings, writer, head, batch, mode)
+                for operation in batch:
+                    with _remote_stream(writer, settings, head, operation.path_in_repo,
+                                        index['packs'][operation.path_in_repo]):
+                        pass
+            if previous != index:
+                head = _commit(settings, writer, head, [CommitOperationAdd(
+                    path_in_repo=INDEX, path_or_fileobj=index_path)], mode)
+            _finish_transfer(settings, writer, head, index)
+            return {'state': 'saved', 'commit_sha': head, 'files': len(files),
+                    'packs': len(index['packs']), 'warnings': _warnings(index)}
 
 
 def _referenced(index):

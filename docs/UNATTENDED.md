@@ -140,13 +140,51 @@ not the 417-day file-count horizon. Actual path lengths/dedup change this estima
 At **80% index usage**, push and pull return `warnings: ["state_index_near_limit"]`
 (about 45,210 files / 188 days / 6.2 months for this fixture). Plan archival then.
 
-Push additionally enforces a **512 MiB conservative input-memory preflight**, before
-payload scans or commits, returning `state_push_memory_budget` rather than risking
-an unbounded allocation. Payload+packing buffers are then about 1 GiB maximum,
-plus up to 256 MiB verification bytes and scanner/SDK/metadata overhead. This is
-not an RSS guarantee. The on-disk format and pull retain the 2 GiB bound, but
-pushing beyond 512 MiB requires separately reviewed streaming/budget work. Do not
-silently raise this guard on an unattended runner. A limit never prunes evidence.
+**The old 512 MiB aggregate push guard is removed.** Push supports the full
+2 GiB logical-state limit using disk-backed streaming, rather than holding all
+payloads and packs in memory. It freezes a coherent SQLite/file snapshot under
+the ledger lock into `cache/state-transfer/push-*`, scans raw bytes with overlapping
+1 MiB windows, and checks Parquet schema/expansion/decoded secrets one file and
+batch at a time. Packs are hashed while streaming to files and uploaded by path.
+Reused ranges and new remote pack downloads are also verified as bounded streams.
+Temporary snapshots/packs are cleaned on success or failure, and verified pack
+cache downloads are disposable. This does not promise an exact process RSS bound:
+index/path metadata, SDK buffers and Arrow's bounded decode batches add overhead.
+
+Reserve temporary disk headroom of about **two logical-state copies** (up to
+4 GiB for frozen inputs + new packs), a SQLite backup up to 256 MiB, one pack
+verification download up to 256 MiB, and index/SDK metadata, beyond existing data.
+Frozen inputs are removed before upload and pack cache downloads after use. Disk
+exhaustion fails safely without switching the index to missing content. A limit
+never prunes evidence. The operator's reported ~124 MB after four batches is
+already too close to a 512 MiB ceiling for unattended growth; it is not a reason
+to remove recovery evidence or weaken the 2 GiB/index warning gates.
+
+### What accumulation content must survive
+
+The current bundle includes all allowed `accumulation/` files. This streaming
+change adds **no new exclusions**. Keep a verified offline backup and use the
+following recovery contracts, not directory size alone, when planning retention:
+
+| Content | Retain / rationale |
+|---|---|
+| `accumulation/data/observations/<id>/raw/page-*.xml` | Required sanitized original evidence. `_verify_result` replays completed attempts from these exact page hashes, including pending jobs. Public market snapshots do not contain raw pages and cannot reconstruct them. |
+| Parquet beneath `accumulation/data/observations/<id>/` | Required immutable normalized evidence bound to attempt/partition hashes; pending builds and replay compare these bytes with raw normalization. Historical ownership/audit references can outlive ACTIVE. Do not remove merely because a newer observation is selected. |
+| `accumulation/frozen/<job>/README.md` and coverage shards | Required generated metadata for built-but-unpublished jobs. `_reconstruct` / `_frozen_bytes` select the exact manifest-bound hashes when rebuilding snapshots. A generic current README or regenerated coverage is not a substitute. Keep older metadata until reviewed ledger-aware retention proves it unnecessary. |
+| Legacy `accumulation/raw/`, root README/coverage metadata or other legacy layouts | Keep by default. `_frozen_bytes` explicitly searches the accumulation root as a fallback; unknown paths must not be labeled disposable solely from their names. |
+| Random `TemporaryDirectory` children left by `_save_result` after a hard crash | Normally transient Parquet writer scratch. `_save_result` copies final bytes to immutable observation paths before binding them in attempt evidence; healthy temporary directories are already removed. A future exclusion is reasonable only after identifying owned scratch paths and proving no attempt/manifest/frozen reference points there. No broad `tmp*` exclusion is added here. |
+
+Derived complete trees under **`snapshots/`**, and disposable **`cache/`** content,
+are already outside the bundle and rebuilt/verified from pinned published data or
+frozen pending evidence. If redundant staging/cache copies are currently placed
+inside `accumulation/`, propose moving future scratch into a dedicated cache-owned
+namespace with an explicit ownership marker and ledger/manifest-reference check
+before excluding it. Do not infer that arbitrary existing subdirectories are caches.
+Likewise **`staging/`** is still bundled conservatively: some publication/recovery
+paths may need candidate bytes. **`state/publication-spool/`** is durable journal
+and replay evidence, not disposable cache. Any narrower allowlist needs separate
+recovery tests (pending, built, published-not-active, rollback and historical owners)
+and operator-approved retention; streaming alone does not establish that safety.
 
 Pull requires an empty data root. An isolated temporary root verifies every index
 path/hash/size, duplicate keys, traversal and links, then SQLite integrity and

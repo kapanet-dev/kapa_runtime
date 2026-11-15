@@ -48,7 +48,8 @@ class MultiRepoApi:
             if isinstance(op, CommitOperationDelete):
                 files.pop(op.path_in_repo, None)
             else:
-                files[op.path_in_repo] = op.path_or_fileobj
+                payload = op.path_or_fileobj
+                files[op.path_in_repo] = Path(payload).read_bytes() if isinstance(payload, (str, Path)) else payload
         sha = format(len(self.commits) + 1, '040x')
         repo.update(files=files, sha=sha)
         self.history[(repo_id, sha)] = dict(files)
