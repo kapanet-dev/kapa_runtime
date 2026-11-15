@@ -761,7 +761,8 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
         historical_evidence.update(immutable_evidence)
     # Layout retirement is distinct from observation withdrawal. Its durable,
     # publication-bound mapping prevents historical v2 owners reviving old paths.
-    if store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone():
+    if (getattr(store, '_connection', None) is not None and
+            store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone()):
         for retired in store._connection.execute('SELECT path,release_id FROM layout_s_retirements WHERE repo_id=?', (repo_id,)):
             migration = _trusted_published_manifest(settings, store, retired[1])
             _require(migration.get('release_kind') == 'migration', 'layout_s_retirement_untrusted')
