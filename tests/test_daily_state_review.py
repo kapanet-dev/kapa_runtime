@@ -40,7 +40,7 @@ def test_interruption_stops_before_reraise(state, monkeypatch, interruption):
     assert daily.daily_run(settings)['exit_code'] == 4
 
 
-@pytest.mark.parametrize('job_state', ['preparing', 'running', 'paused', 'built'])
+@pytest.mark.parametrize('job_state', ['preparing', 'running', 'paused', 'built', 'operator-review'])
 def test_stranded_job_preserves_policy(state, monkeypatch, job_state):
     settings, _ = state
     with StateStore(settings.state_db) as store:

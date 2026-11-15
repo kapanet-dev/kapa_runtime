@@ -313,13 +313,17 @@ class StateStore:
         self._connection.execute("INSERT INTO observations(observation_id,run_id,data) VALUES (?,?,?)",
                                  (observation.observation_id, observation.run_id, _dump(observation)))
 
-    def transition_release(self, release_id, to_state, guard_evidence: dict):
+    def transition_release(self, release_id, to_state, guard_evidence: dict, *, _transaction=False):
         _dump(release_id)
         to_state = ReleaseState(to_state)
         if not isinstance(guard_evidence, dict):
             raise ValueError("guard evidence must be a dict")
         encoded = _dump(guard_evidence)
-        self._connection.execute("BEGIN IMMEDIATE")
+        if _transaction:
+            if not self._connection.in_transaction:
+                raise ValueError('caller transaction required')
+        else:
+            self._connection.execute('BEGIN IMMEDIATE')
         try:
             existing = self.get_release(release_id)
             if existing is None:
@@ -344,9 +348,11 @@ class StateStore:
                 ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,
                 guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at""",
                 (release_id, to_state.value, _dump(history), now))
-            self._connection.execute("COMMIT")
+            if not _transaction:
+                self._connection.execute('COMMIT')
         except BaseException:
-            self._connection.execute("ROLLBACK")
+            if not _transaction:
+                self._connection.execute('ROLLBACK')
             raise
         return self.get_release(release_id)
 

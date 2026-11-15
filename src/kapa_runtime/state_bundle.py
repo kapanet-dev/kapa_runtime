@@ -515,9 +515,11 @@ def _reconstruct(settings, api):
         for rid in sorted(needed):
             published(rid)
 
-        # Built jobs bind the unpublished manifest; a committed publication can
-        # still have a built job until journal finalization, and was restored above.
-        for row in store._connection.execute("SELECT job_id,data FROM collection_jobs WHERE state='built'"):
+        # Pending jobs bind the unpublished manifest, including terminal review
+        # jobs whose explicit resume must retain the exact frozen snapshot. A
+        # committed publication may remain built until journal finalization.
+        for row in store._connection.execute(
+                "SELECT job_id,data FROM collection_jobs WHERE state IN ('built','operator-review')"):
             rid, data = p._id(row[0]), json.loads(row[1])
             if rid in rebuilt:
                 continue

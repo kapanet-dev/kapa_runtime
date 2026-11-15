@@ -82,6 +82,8 @@ def corrupt_public_cleanup(api):
 def test_definitive_integrity_restore_cap_has_distinct_stop(migration, monkeypatch):
     settings, api = migration
     monkeypatch.setattr(s, 'MAX_OPS', 5)
+    from kapa_runtime.releases import s_recovery
+    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     corrupt_public_cleanup(api)
     for _ in range(2):
         with pytest.raises(a.p.PipelineError, match='^layout_s_restore_budget_exceeded$'):
@@ -93,7 +95,9 @@ def test_definitive_integrity_restore_cap_has_distinct_stop(migration, monkeypat
         assert store.pending_promotions() == ['to-s']
 
 
-def test_retire_verified_rollback_then_new_id_reuses_same_original_tags(migration):
+def test_retire_verified_rollback_then_new_id_reuses_same_original_tags(migration, monkeypatch):
+    from kapa_runtime.releases import s_recovery
+    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
     corrupt_public_cleanup(api)
     with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
@@ -121,7 +125,9 @@ def test_retire_cli_requires_explicit_apply(setup, monkeypatch, capsys, flags, a
     assert json.loads(capsys.readouterr().out)['state'] == 'planned'
 
 
-def test_retire_refuses_changed_original_tag(migration):
+def test_retire_refuses_changed_original_tag(migration, monkeypatch):
+    from kapa_runtime.releases import s_recovery
+    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
     corrupt_public_cleanup(api)
     with pytest.raises(a.p.PipelineError):
