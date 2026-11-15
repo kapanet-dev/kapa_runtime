@@ -122,8 +122,9 @@ def main(argv=None) -> int:
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
         if name == "state":
-            command.add_argument("state_action", choices=("pull", "push"))
+            command.add_argument("state_action", choices=("pull", "push", "gc"))
             command.add_argument("--initial", action="store_true")
+            command.add_argument("--repack", action="store_true")
         if name == "daily-run":
             command.add_argument("--fixture-revision")
         if name in ("build", "publish", "activate", "attest-legacy", "bootstrap-cumulative"):
@@ -180,11 +181,14 @@ def main(argv=None) -> int:
                 from . import state_bundle
                 action = args.pop("state_action")
                 initial = args.pop("initial")
-                if action == "pull" and initial:
+                repack = args.pop("repack")
+                if action != "push" and initial:
                     raise pipeline.PipelineError("initial_only_on_push")
+                if action != "push" and repack:
+                    raise pipeline.PipelineError("repack_only_on_push")
                 with redirect_stdout(sys.stderr):
-                    output = (state_bundle.push(settings, initial=initial) if action == "push"
-                              else state_bundle.pull(settings))
+                    output = (state_bundle.push(settings, initial=initial, repack=repack) if action == "push"
+                              else getattr(state_bundle, action)(settings))
             elif name in ("daily-run", "clear-stop"):
                 from . import daily
                 with redirect_stdout(sys.stderr):
