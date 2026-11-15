@@ -39,9 +39,18 @@ Write only `kapa-state/2`, read both v1 and v2. The v1 index remains unchanged:
 `files[path] = {sha256, size}`, with blobs at `blobs/<sha256>` and a digest of
 `files`. V2 retains that file map and adds:
 
-- `blobs[blob_sha256] = {pack, offset, length, sha256}`;
-- `packs[pack_path] = {sha256, size}`;
-- `digest = SHA256(canonical JSON({files, blobs, packs}))`.
+- `blobs[blob_sha256] = {pack, offset, length}`, where `pack` is a zero-based
+  integer ordinal (not a boolean) into the pack list; the key already is the
+  blob hash, so there is no redundant `sha256` field;
+- `packs = [{sha256, size}, ...]`, ordered by canonical pack path; derive each
+  path from its hash rather than repeating long paths per blob;
+- `digest = SHA256(canonical JSON({files, blobs, packs}))` of the wire maps/list.
+
+Readers also accept the pre-review expanded v2 map (`packs[path]`, blob entries
+with repeated path/hash), verifying its original digest before normalization.
+Only the compact layout is written. Upgrading old v2 readers is required too;
+this is a pre-rollout format refinement, not a claim that old binaries can read
+new heads.
 
 Packs are raw concatenations, without archive headers, decompression or embedded
 filenames. Their paths are `blobs/ab/cd/<pack_sha256>.pack`, with prefixes taken
@@ -50,9 +59,24 @@ continuation files, go into packs. Each distinct blob is stored once per index;
 multiple file paths can reference it. Sort new blob hashes to make pack contents,
 offsets and boundaries deterministic. Target 64 MiB per pack; a single larger
 file gets its own pack, never exceeding the existing 256 MiB per-file cap.
-Normally a daily run adds one pack; a large run can add several. Reuse packs from
-the current index for unchanged blobs rather than repacking all historical raw
-and Parquet bytes each day. Mutable files can leave unused ranges in live packs.
+Pack immutable observation evidence (`accumulation/data/observations/` and
+`accumulation/raw/`) separately from **all other paths**, conservatively mutable:
+ledger, policy, daily files, manifests, staging and frozen metadata. A hash shared
+by both classes belongs to the mutable class. Normally a daily run adds one
+evidence pack and one mutable pack; a large run can add several. Reuse unchanged
+evidence packs instead of repacking history. At one evidence + one mutable pack
+per day, gross additions are 730/3,650/7,300 packs over 1/5/10 years; the table's
+one-pack column is per stream, not the revised total. Old unreferenced mutable
+packs remain in the repository until explicit GC.
+
+Automatically repack a mutable pack's remaining live bytes when its dead-byte
+fraction reaches **25%**, or when retaining sparse mutable packs would exceed
+the physical 2 GiB cap. Thus retained mutable-pack dead bytes are less than one
+third of live mutable bytes. Legacy mixed packs are split once. All repacking
+uses only already-scanned local bytes, respects every size/index/operation cap,
+and publishes the index last; failures keep the old index. This is automatic
+**compaction, not deletion**. Immutable sparse packs still need explicit repack
+if evidence was removed under a separately approved archival policy.
 
 Pull pins the index and every pack to one commit, validates the complete mapping
 (including types, canonical paths, digest, duplicate keys, casefold collisions,
@@ -60,13 +84,18 @@ bounds and non-overlapping ranges), checks each pack's size/hash, and checks
 **every restored blob's own size/hash**. A valid pack hash alone never validates
 an offset or file. Push binds reused ranges to local bytes too: a fully occupied
 pack is reconstructed by incremental hashing of local ranges and compared with
-its content address; sparse packs require a full pinned download and comparison
-of every live range. Pinned LFS metadata still proves the remote pack identity
-under ADR-0011, with full-download fallback. Sparse-pack verification can therefore
-cost more network I/O until explicitly compacted. SQLite backup/integrity checks,
-secret scanning on the original file types before packing, private visibility,
-STOP/pending, path/link checks and
-`-journal`/`-wal`/`-shm` exclusions are unchanged.
+its content address. Pull and successful push record **repo, exact head and
+verified index digest** in the local receipt. When all three match, the range map
+is already proven, so sparse reuse needs no additional range download; each local
+file is still freshly hashed/scanned. Legacy receipts, changed digest/head and
+unproven checkpoint resumes take the full pinned range-verification fallback.
+Pinned LFS metadata still proves remote pack identity under ADR-0011; absent or
+ambiguous metadata requires a full download even with a matching receipt. With
+LFS proof, ordinary daily push payload downloads stay O(new packs), not O(history),
+while metadata requests and local hashing remain O(history). New uploads always
+require full pinned downloads. SQLite backup/integrity checks, original-file
+secret scanning, private visibility, STOP/pending and path/link checks remain.
+Lock names and `-journal`/`-wal`/`-shm` exclusions now compare with `casefold()`.
 
 ### Bounded commits and retry
 
@@ -76,8 +105,10 @@ in a separate **last** commit, only after all referenced packs exist and have
 been verified. No push deletes old content. Every intermediate head therefore
 still has the previous complete index (or no index during initial setup).
 
-After each acknowledged commit, check head and atomically advance a local
-transfer checkpoint. The checkpoint is outside bundled roots and tracks the
+After each acknowledged commit, validate the returned full OID and immediately
+atomically advance the local transfer checkpoint **before** the post-commit head
+check. A concurrent writer still causes refusal, but cannot erase the acknowledged
+OID from recovery evidence. The checkpoint is outside bundled roots and tracks the
 repo, confirmed head and operation mode. Retry the same push on the same local
 root: deterministic pack names and pinned size/hash comparisons skip completed
 uploads, then the index is committed last. Initial pushes can resume only their
@@ -105,12 +136,31 @@ upgrade all writers/readers together. An operator can compact v2 with
 
 Keep the 256 MiB logical file cap, **2 GiB logical bytes**, **100,000 logical
 files**, and **16 MiB encoded index**. Also bound the sum of referenced pack sizes
-to 2 GiB, so sparse packs cannot cause unbounded download amplification. A sparse
-state near this bound must be explicitly repacked. Packing removes the one-HF-
-file-per-observation growth, **not** local file-count/index/ledger growth; the
-100,000-file or 16 MiB index limit may still require reviewed archival near or
-before the 13.7-month projection. No evidence is pruned to meet a limit. Account
-for both local payloads and packing buffers in memory and temporary disk budgets.
+to 2 GiB, so sparse packs cannot cause unbounded download amplification. Mutable
+ranges compact automatically as above; immutable sparse state may still require
+explicit repack. Packing removes remote per-observation file growth, **not**
+logical file/index/ledger growth. No evidence is pruned to meet a limit.
+
+The review's reproducible 1,002-file synthetic long-path inventory measures
+**193.94 B/file (v1), 454.88 B/file (expanded v2), 296.87 B/file (compact v2)**.
+At 16 MiB that is about **36,883 files / 154 days / 5.1 months** for expanded v2,
+and **56,513 files / 235.5 days / 7.7 months** for compact v2 at 240 files/day.
+Compact v2 is about 34.7% smaller, but still reaches the index cap before the
+100,000-file ceiling. Results vary with path/offset/ordinal lengths and dedup.
+Push/pull return the value-free warning code `state_index_near_limit` at **80%**
+of encoded index capacity (this fixture: about 45,210 files / 188 days / 6.2 months).
+Plan archival at the warning, not at the misleading 13.7-month file-count horizon.
+
+For P3-1 we choose the explicitly permitted **memory preflight**, not streaming:
+push refuses `state_push_memory_budget` when the conservative sum of input file
+sizes exceeds **512 MiB**, before reading/scanning file payloads or committing.
+This separately bounds payload + new pack buffers to about 1 GiB, plus one
+256 MiB verification read and metadata/SDK/decoded-scanner overhead. It is not a
+whole-process RSS guarantee. Recheck actual bytes while scanning; free input
+payload references after packing/range verification. The persisted 2 GiB format
+and pull limits remain, but this implementation intentionally cannot push more
+than 512 MiB without reviewed streaming support or a reviewed budget change.
+This availability trade-off is explicit; do not silently raise it on a runner.
 
 Check the complete current remote tree against the 100,000-file ceiling before
 adding packs; interrupted uploads and old layouts count too. GC can reduce an
