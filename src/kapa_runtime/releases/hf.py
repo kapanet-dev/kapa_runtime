@@ -28,7 +28,9 @@ class PublishError(ValueError):
     REASONS = frozenset({"hub_metadata_invalid", "hub_auth", "hub_not_found",
                          "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown",
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
-                         "layout_s_tag_unverified", "layout_s_verification_incomplete"})
+                         "layout_s_tag_unverified", "layout_s_verification_incomplete",
+                         "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
+                         "layout_s_foreign_head", "layout_s_forward_repair_unavailable"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -36,7 +38,12 @@ class PublishError(ValueError):
 
 
 class InventoryMismatch(PublishError):
-    """Definitive mismatch with frozen expected bytes, not a transport failure."""
+    """A difference confirmed by independent pinned reads, never an inspect error."""
+
+    def __init__(self, message, *, repo_id=None, commit_sha=None, confirmed=False):
+        super().__init__(message)
+        self.repo_id, self.commit_sha = repo_id, commit_sha
+        self.confirmed = confirmed
 
 
 def _error_reason(exc):
@@ -286,14 +293,64 @@ def _verified_promotion(repo_id, staging, report, manifest, payloads):
     return _VerifiedPromotion(_PROMOTION_SEAL, repo_id, payloads)
 
 
-def _verified_s_overlay(public, staging, report, manifest, selected, overlay, baseline, parent, cache):
-    """Private-verified S plus ONLY the exact pinned destination's legacy bytes."""
+class _VerifiedSBaseline:
+    def __init__(self, seal, repo, revision, payloads):
+        if seal is not _PROMOTION_SEAL:
+            raise PublishError('Verified baseline authority required')
+        self.repo, self.revision = repo, revision
+        self.hashes = {n: hashlib.sha256(b).digest() for n, b in payloads.items()}
+
+    def matches(self, repo, revision, payloads):
+        return (self.repo, self.revision, self.hashes) == (repo, revision,
+            {n: hashlib.sha256(b).digest() for n, b in payloads.items()})
+
+
+def _verify_s_baseline(writer, parent, baseline, cache):
+    writer._verify_inventory(parent, baseline, cache)
+    return _VerifiedSBaseline(_PROMOTION_SEAL, writer.repo_id, parent, baseline)
+
+
+def _verified_s_overlay(public, staging, report, manifest, selected, overlay, baseline, parent, cache,
+                        *, baseline_proof=None):
+    """Private-verified S plus a baseline proven BEFORE any cleanup this invocation."""
     _verified_promotion(public.repo_id, staging, report, manifest, selected)
+    if (type(baseline_proof) is not _VerifiedSBaseline or
+            not baseline_proof.matches(public.repo_id, parent, baseline)):
+        raise PublishError('Prior baseline proof required', reason='layout_s_baseline_verification_failed')
     if any(name not in selected and (name not in baseline or baseline[name] != body)
            for name, body in overlay.items()) or any(overlay.get(n) != b for n, b in selected.items()):
         raise PublishError('S overlay differs from verified destination baseline')
-    public._verify_inventory(parent, baseline, cache)
     return _VerifiedPromotion(_PROMOTION_SEAL, public.repo_id, overlay)
+
+
+_REPAIR_SEAL = object()
+
+
+class _SRepairIntent:
+    def __init__(self, seal, repo, parent, payloads):
+        if seal is not _REPAIR_SEAL:
+            raise PublishError('Frozen S repair authority required')
+        self.repo, self.parent = repo, parent
+        self.hashes = {n: hashlib.sha256(b).digest() for n, b in payloads.items()}
+
+    def matches(self, repo, parent, payloads):
+        return (self.repo, self.parent, self.hashes) == (repo, parent,
+            {n: hashlib.sha256(b).digest() for n, b in payloads.items()})
+
+
+def _s_repair_intent(store, job, phase, writer, record, payloads):
+    from .batch import _load
+    from .spool import Spool, inventory_digest
+    journal = _load(store, job)
+    if (journal is None or journal.get('kind') != 'layout-s' or
+            journal.get(phase + '_repair') != record or record['repo'] != writer.repo_id):
+        raise PublishError('Journal-bound repair required')
+    entries = (journal['inventory'] if record['target'] == 'selected' else
+               journal['overlaps'][phase])
+    expected = Spool(store.path.parent / 'publication-spool').replay(entries, inventory_digest(entries), writer)
+    if payloads != expected:
+        raise PublishError('Repair differs from frozen inventory')
+    return _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
 
 
 class _HubWriter:
@@ -589,9 +646,12 @@ class _HubWriter:
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None, folder_deletes=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
+        if _repair is not None and (type(_repair) is not _SRepairIntent or
+                not _repair.matches(self.repo_id, expected_parent, payloads)):
+            raise PublishError('Repair authority differs from frozen intent')
         if not self.expected_private and self._restoration is None:
             if type(_promotion) is not _VerifiedPromotion or not _promotion._matches(self.repo_id, payloads):
                 raise PublishError("Public writes require private-verified promotion intent")
@@ -626,7 +686,8 @@ class _HubWriter:
         operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload)
                           for name, payload in sorted(payloads.items()))
         if delta:
-            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones, folder_deletes=folder_deletes)
+            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
+                                             folder_deletes=folder_deletes, _repair=_repair)
         self._private()
         if before_commit is not None:
             before_commit()
@@ -641,7 +702,10 @@ class _HubWriter:
         return result.oid
 
     def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None,
-                    preview_tree=None):
+                    preview_tree=None, _repair=None):
+        repair_valid = (type(_repair) is _SRepairIntent and _repair.matches(self.repo_id, parent, payloads))
+        if _repair is not None and not repair_valid:
+            raise PublishError('Frozen repair authority required')
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
@@ -667,7 +731,7 @@ class _HubWriter:
                                            unchanged=True))
                 if previous == payload:
                     continue
-                if self._restoration is None and name.startswith(('data/observations/', 'data/releases/')):
+                if self._restoration is None and not repair_valid and name.startswith(('data/observations/', 'data/releases/')):
                     raise PublishError("Immutable path conflict")
             changed_bytes += len(payload)
             operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
@@ -710,24 +774,49 @@ class _HubWriter:
         return operations, counts
 
     def _verify_inventory(self, sha, payloads, cache_dir):
+        return self._check_inventory(sha, payloads, cache_dir, inspect_content=True)
+
+    def _verify_inventory_bytes(self, sha, payloads, cache_dir):
+        """Physical comparison only; matching bytes confer no scan/policy approval."""
+        return self._check_inventory(sha, payloads, cache_dir, inspect_content=False)
+
+    def _check_inventory(self, sha, payloads, cache_dir, *, inspect_content):
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full restoration revision required")
-        remote = self.api.list_repo_files(self.repo_id, repo_type="dataset", revision=sha, token=self._read_token)
-        if not isinstance(remote, list) or len(remote) != len(payloads) or set(remote) != set(payloads):
-            raise InventoryMismatch("Restoration inventory mismatch")
+        def tree():
+            values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+            if not isinstance(values, list) or not all(isinstance(n, str) for n in values):
+                raise PublishError('Inventory read incomplete', reason='hub_metadata_invalid')
+            return tuple(sorted(relative_path(n) for n in values))
+        expected_tree = tuple(sorted(payloads))
+        remote = tree()
+        if remote != expected_tree:
+            confirmed = tree()
+            if confirmed != remote:
+                raise PublishError('Independent inventory reads disagree', reason='layout_s_read_inconsistent')
+            raise InventoryMismatch('Restoration inventory mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
         self._prefetch_metadata(sha, payloads)
         for name, expected in payloads.items():
-            self._scan_path(name)
+            relative_path(name)
+            if inspect_content:
+                self._scan_path(name)
             payload = self._download(name, sha, cache_dir, hashlib.sha256(expected).hexdigest())
-            if len(payload) != len(expected) or hashlib.sha256(payload).digest() != hashlib.sha256(expected).digest():
-                raise InventoryMismatch("Restoration hash mismatch")
-            try:
+            actual = (len(payload), hashlib.sha256(payload).digest())
+            wanted = (len(expected), hashlib.sha256(expected).digest())
+            if actual != wanted:
+                # No invocation receipt, cached LFS proof, prefetched metadata or
+                # first download location can corroborate a suspect read.
+                second = download_bytes(self.api, self.repo_id, name, revision=sha,
+                    cache_dir=Path(cache_dir) / 'independent-confirmation', token=self._read_token,
+                    _force_download=True)
+                if (len(second), hashlib.sha256(second).digest()) != actual:
+                    raise PublishError('Independent content reads disagree', reason='layout_s_read_inconsistent')
+                raise InventoryMismatch('Restoration hash mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
+            # Byte-identical inspection failures may be allocation/Arrow/scanner
+            # faults or a changed local policy. They are NOT integrity evidence.
+            if inspect_content:
                 self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
-            except PublishError as exc:
-                if exc.reason == 'local_scan':
-                    raise InventoryMismatch('Restoration content invalid') from None
-                raise
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None) -> VerificationReport:

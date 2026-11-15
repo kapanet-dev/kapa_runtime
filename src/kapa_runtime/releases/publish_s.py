@@ -9,7 +9,10 @@ import json
 
 from . import layout_s as s
 from .batch import _save, _load, _envelope, _commit
-from .hf import PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay
+from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
+                 _verify_s_baseline)
+from .s_recovery import (verification_failure, acknowledge_unknowns, repair_commit,
+                         prepare_forward_repair, operator_stop)
 from .manifest import dumps_manifest, manifest_digest, relative_path
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -132,6 +135,8 @@ def _restore(settings, store, job, journal, writer, phase, cache):
         return
     known = {record.get('sha') for name, record in journal.items()
              if isinstance(record, dict) and record.get('repo') == writer.repo_id and record.get('sha')}
+    if journal.get('recovery_heads', {}).get(phase):
+        known.add(journal['recovery_heads'][phase])
     if pending:
         p._require(pending['repo_id'] == writer.repo_id and pending['public_commit_sha'] == head and
                    pending.get('restore_digest') == inventory_digest(restore), 'layout_s_recovery_expected_head_required')
@@ -174,8 +179,8 @@ def resume_rollback(settings, store, job, journal, api):
         if pending and pending['repo_id'] != repo:
             continue  # Finish the currently journaled destination first below.
         if not pending and not journal.get(phase + '_restored_sha'):
-            records = [journal.get(phase + '_cleanup', {}), journal[phase]]
-            sha = next((r.get('sha') for r in records if r.get('sha')), None)
+            records = [journal.get(phase + '_repair', {}), journal.get(phase + '_cleanup', {}), journal[phase]]
+            sha = journal.get('recovery_heads', {}).get(phase) or next((r.get('sha') for r in records if r.get('sha')), None)
             if sha is None:
                 continue  # No acknowledged write at this destination.
             entries = journal[phase + '_restore']
@@ -262,6 +267,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')
     journal = _load(store, job_id)
+    p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
         check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id)
     guard()
@@ -330,6 +336,15 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         return spool.replay(entries, inventory_digest(entries), writer)
     stage_overlap, public_overlap = overlap_for('staging', staging), overlap_for('public', public)
     candidate_hash = hashlib.sha256(payloads['manifests/release.json']).hexdigest()
+    baseline = baseline_proof = None
+    if migration and not journal.get('public_cleanup', {}).get('attempted'):
+        # This is a parent we did not write. Verify it before ANY cleanup and
+        # keep failures outside the owned-S recovery/restore path.
+        try:
+            baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public)
+            baseline_proof = _verify_s_baseline(public, journal['public']['parent'], baseline, cache)
+        except Exception:
+            raise p.PipelineError('layout_s_baseline_verification_failed') from None
     if migration:
         for phase, writer in (('staging', staging), ('public', public)):
             # On resume, verify the original tag, not the partially advanced head.
@@ -337,12 +352,43 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             journal[phase + '_tagged'] = True
             _save(store, job_id, journal)
     def checked(writer, sha, envelope, expected, retained=()):
-        report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)
+        phase = 'staging' if writer.repo_id == staging.repo_id else 'public'
+        transient = {'hub_network', 'hub_rate_limited', 'hub_server', 'hub_auth', 'hub_not_found',
+                     'layout_s_read_inconsistent'}
+        try:
+            report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)
+        except Exception as exc:
+            if isinstance(exc, PublishError) and exc.reason in transient:
+                raise
+            writer._verify_inventory_bytes(sha, expected, cache)
+            verification_failure(store, job_id, journal, phase, sha, 'raised-' + type(exc).__name__)
+            raise PublishError('Byte-identical verification failed; resume same job',
+                               reason='layout_s_verification_incomplete') from None
         if not report.passed:
-            # Reports include transport/metadata failures. Only an independent
-            # frozen-tree comparison can classify a definitive integrity mismatch.
-            writer._verify_inventory(sha, expected, cache)
+            try:
+                writer._verify_inventory(sha, expected, cache)
+            except InventoryMismatch as exc:
+                if exc.confirmed:
+                    raise
+                writer._verify_inventory_bytes(sha, expected, cache)
+                verification_failure(store, job_id, journal, phase, sha, 'unconfirmed-mismatch')
+                raise PublishError('Unconfirmed mismatch; resume same job',
+                                   reason='layout_s_verification_incomplete') from None
+            except Exception as exc:
+                if isinstance(exc, PublishError) and exc.reason in transient:
+                    raise
+                # Inspection failure is not corruption. A separate physical-only
+                # proof can bound repeated deterministic failures without repair.
+                writer._verify_inventory_bytes(sha, expected, cache)
+                verification_failure(store, job_id, journal, phase, sha, 'inspect-' + type(exc).__name__)
+                raise PublishError('Byte-identical inspection failed; resume same job',
+                                   reason='layout_s_verification_incomplete') from None
+            category = hashlib.sha256(json.dumps(report.errors, sort_keys=True).encode()).hexdigest()
+            verification_failure(store, job_id, journal, phase, sha, 'report-' + category)
             raise PublishError('S verification incomplete; resume same job', reason='layout_s_verification_incomplete')
+        # A successful intermediate envelope must not reset a persistent final
+        # envelope failure on the same byte-identical commit. Finalization drops
+        # the journal; only explicit operator review resets retained counters.
         writer._require_head(sha)
         return report
 
@@ -355,16 +401,24 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
 
     try:
         stage_cleanup = migration and journal.get('staging_cleanup', {}).get('attempted')
+        stage_repair = journal.get('staging_repair')
         if not stage_cleanup:
-            stage_sha = _commit(store, job_id, journal, 'staging', staging, stage_overlap,
-                journal['staging']['parent'], cache, guard)
+            if stage_repair:
+                stage_sha = repair_commit(store, job_id, journal, 'staging', staging, payloads,
+                                          stage_overlap, cache, guard)
+            else:
+                stage_sha = _commit(store, job_id, journal, 'staging', staging, stage_overlap,
+                    journal['staging']['parent'], cache, guard)
             staged_overlap = _envelope(m, staging.repo_id, stage_sha, candidate_hash)
             retained = [f for f in journal['staging_retained'] if f['path'] in set(stage_overlap) - set(payloads)]
             report = checked(staging, stage_sha, staged_overlap, stage_overlap, retained)
         else:
-            stage_sha = journal['staging']['sha']
+            stage_sha = journal['staging_cleanup']['parent']
         stage_final = stage_sha
-        if migration:
+        if stage_repair and stage_repair['target'] == 'selected':
+            stage_final = repair_commit(store, job_id, journal, 'staging', staging, payloads,
+                                        stage_overlap, cache, guard)
+        elif migration:
             cleanup_record('staging', staging, stage_overlap, stage_sha)
             stage_final = _commit(store, job_id, journal, 'staging_cleanup', staging, payloads,
                 stage_sha, cache, guard)
@@ -374,21 +428,29 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             guard()
             staging._require_head(stage_final)
         public_cleanup = migration and journal.get('public_cleanup', {}).get('attempted')
+        public_repair = journal.get('public_repair')
         if not public_cleanup:
             if migration:
-                baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public)
                 intent = _verified_s_overlay(public, staging, report, staged, payloads, public_overlap,
-                    baseline, journal['public']['parent'], cache)
+                    baseline, journal['public']['parent'], cache, baseline_proof=baseline_proof)
             else:
                 intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
-            public_sha = _commit(store, job_id, journal, 'public', public, public_overlap,
-                journal['public']['parent'], cache, promotion_guard, intent=intent)
+            if public_repair:
+                public_sha = repair_commit(store, job_id, journal, 'public', public, payloads,
+                                           public_overlap, cache, promotion_guard, intent=intent)
+            else:
+                public_sha = _commit(store, job_id, journal, 'public', public, public_overlap,
+                    journal['public']['parent'], cache, promotion_guard, intent=intent)
             intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
             retained = [f for f in journal['public_retained'] if f['path'] in set(public_overlap) - set(payloads)]
             checked(public, public_sha, intermediate, public_overlap, retained)
         else:
-            public_sha = journal['public']['sha']
-        if migration:
+            public_sha = journal['public_cleanup']['parent']
+        if public_repair and public_repair['target'] == 'selected':
+            intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
+            public_sha = repair_commit(store, job_id, journal, 'public', public, payloads,
+                                       public_overlap, cache, promotion_guard, intent=intent)
+        elif migration:
             cleanup_record('public', public, public_overlap, public_sha)
             intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
             public_sha = _commit(store, job_id, journal, 'public_cleanup', public, payloads,
@@ -396,15 +458,27 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         final = _envelope(m, public.repo_id, public_sha, candidate_hash,
             dict(repo_id=staging.repo_id, commit_sha=stage_final))
         checked(public, public_sha, final, payloads)
-    except InventoryMismatch:
-        # Non-integrity errors never enter restoration, especially after cleanup.
+    except InventoryMismatch as mismatch:
+        writers = {'public': public, 'staging': staging}
+        overlaps = {'public': public_overlap, 'staging': stage_overlap}
+        acknowledge_unknowns(store, job_id, journal, writers, payloads, overlaps, cache)
+        phase = next((name for name, writer in writers.items() if writer.repo_id == mismatch.repo_id), None)
+        if not mismatch.confirmed or phase is None:
+            operator_stop(store, job_id, journal, 'unconfirmed_integrity_signal')
+        writer = writers[phase]
+        # Repair ONLY our acknowledged S commit from the exact frozen inventory.
+        # Parent/baseline failures never reach this branch. Every repair is capped.
+        if prepare_forward_repair(store, job_id, journal, phase, writer, payloads, overlaps[phase], cache):
+            return publish_s(settings, store, job_id=job_id, manifest=m, root=root,
+                             api=api, migration=migration)
         journal['rollback_requested'] = True
         _save(store, job_id, journal)
-        for phase, writer in (('public', public), ('staging', staging)):
-            if journal[phase].get('sha') or journal.get(phase + '_cleanup', {}).get('sha'):
-                _restore(settings, store, job_id, journal, writer, phase, cache)
-        store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job_id,))
-        raise p.PipelineError('layout_s_integrity_failure_restored') from None
+        try:
+            resume_rollback(settings, store, job_id, journal, api)
+        except p.PipelineError as exc:
+            if exc.error_code == 'layout_s_publication_rolled_back':
+                raise p.PipelineError('layout_s_integrity_failure_restored') from None
+            raise
     public._require_head(public_sha)
     staging._require_head(stage_final)
     journal['final_manifest'] = final
