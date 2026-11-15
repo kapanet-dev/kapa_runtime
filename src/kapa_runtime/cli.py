@@ -181,7 +181,7 @@ def main(argv=None) -> int:
                 action = args.pop("state_action")
                 initial = args.pop("initial")
                 if action == "pull" and initial:
-                    raise ValueError("initial_only_on_push")
+                    raise pipeline.PipelineError("initial_only_on_push")
                 with redirect_stdout(sys.stderr):
                     output = (state_bundle.push(settings, initial=initial) if action == "push"
                               else state_bundle.pull(settings))
