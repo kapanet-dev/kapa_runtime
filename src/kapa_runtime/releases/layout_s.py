@@ -194,14 +194,22 @@ def _write(rows, *, envelopes=None, selection=False):
             write_statistics=True, write_page_index=False, write_page_checksum=False,
             use_content_defined_chunking=False, store_schema=True, store_decimal_as_integer=False,
             use_byte_stream_split=False, use_deprecated_int96_timestamps=False) as writer:
+        def emit(table):
+            large = table.nbytes > 8 * 1024 * 1024 or any(c.nbytes > 4 * 1024 * 1024 for c in table.columns)
+            if large and table.num_rows > 1:
+                middle = table.num_rows // 2
+                emit(table.slice(0, middle))
+                emit(table.slice(middle))
+            else:
+                writer.write_table(table, row_group_size=max(1, table.num_rows))
         if selection:
-            writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+            emit(pa.Table.from_pylist(rows, schema=schema))
         else:
-            # Exactly one group for every populated requested month, never a row cap split.
+            # Groups never cross a requested-month boundary. Large months split
+            # deterministically before reaching decoded footer/column limits.
             for month in sorted({r['deal_ymd'] for r in rows}):
                 group = [r for r in rows if r['deal_ymd'] == month]
-                table = pa.Table.from_pylist(group, schema=schema)
-                writer.write_table(table, row_group_size=len(group))
+                emit(pa.Table.from_pylist(group, schema=schema))
     return sink.getvalue().to_pybytes()
 
 
@@ -265,6 +273,31 @@ def read_pack(entry, payload):
     for p, values in by_id.values():
         require(len(values) == p['rows'] and row_digest(p, values) == p['logical_digest'], 'Pack logical mismatch')
     return by_id
+
+
+def audit_pack(entry, source):
+    from ..storage.s_stream import parquet_source, rows as iter_rows, DigestRows
+    with parquet_source(source, entry['path'], entry) as reader:
+        parts = strict_json(reader.schema_arrow.metadata[b'kapa_observations'])
+        require(isinstance(parts, list) and len(parts) <= MAX_KEYS, 'Pack observation limit')
+        require(hashlib.sha256(_json(parts).encode()).hexdigest() == entry['envelopes_digest'], 'Pack envelopes mismatch')
+        indexed = {}
+        for p in parts:
+            _envelope(p)
+            require(p['observation_id'] not in indexed and p['pack_path'] == entry['path'] and
+                    p['producer_release_id'] == entry['producer_release_id'], 'Pack single producer required')
+            indexed[p['observation_id']] = p
+        with DigestRows() as proof:
+            count = 0
+            for row in iter_rows(reader):
+                require(row['observation_id'] in indexed, 'Unbound pack row')
+                p = indexed[row['observation_id']]
+                _validate_row(row, p)
+                proof.add(p['observation_id'], canonical_row(row))
+                count += 1
+            require(count == entry['rows'], 'Pack row count mismatch')
+            proof.verify(parts)
+        return indexed
 
 
 def validate_root(m):
@@ -343,6 +376,10 @@ def resolve(m, loader):
     seen_obs, seen_keys = set(), set()
     for ref in m['selection_files']:
         payload = loader(ref['path'])
+        if not isinstance(payload, bytes):
+            from ..storage.s_stream import checked_source
+            with checked_source(payload, maximum=MAX_SELECTION) as (stream, size):
+                payload = stream.read(MAX_SELECTION + 1)
         require(isinstance(payload, bytes) and len(payload) == ref['size'] and
                 len(payload) <= MAX_SELECTION and hashlib.sha256(payload).hexdigest() == ref['sha256'], 'Selection bytes mismatch')
         reader, values = _rows(payload, ref['path'])
@@ -399,13 +436,26 @@ def _bucket(row):
     return hashlib.sha256((row['lawd_code'] + '\0' + row['fingerprint']).encode()).hexdigest()
 
 
+def _current_oversize(payload, values):
+    metadata = pq.read_metadata(pa.BufferReader(payload))
+    return (len(payload) > MAX_CURRENT or metadata.num_rows > 2_000_000 or
+            sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups)) > 256 * 1024 * 1024 or
+            sum(len(canonical_row(row)) for row in values) > MAX_CURRENT_LOGICAL)
+
+
 def _route(row, leaves):
     value = _bucket(row)[:2]
     return max(leaf for leaf in leaves if leaf <= value)
 
 
 def build(template, selected, declared, pack_refs, pack_payloads, *, routing=None, withdrawn=()):
-    """Build projections from verified packs. Every pack is decoded once, not per K."""
+    """Build projections from verified packs, spilling across current base groups."""
+    from ..storage.s_stream import CurrentGroups
+    with CurrentGroups() as groups:
+        return _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups)
+
+
+def _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups):
     selected = sorted(copy.deepcopy(selected), key=key)
     blocked = set(withdrawn)
     require(not blocked & {p['observation_id'] for p in selected}, 'Tombstone resurrection refused')
@@ -413,8 +463,6 @@ def build(template, selected, declared, pack_refs, pack_payloads, *, routing=Non
     require(len(selected_ids) == len(selected), 'Duplicate selected observation')
     seen = set()
     found = set()
-    rows = []
-    logical_bytes = 0
     for ref in pack_refs:
         values = read_pack(ref, pack_payloads[ref['path']])
         require(not blocked & values.keys(), 'Withdrawn observation in retained pack')
@@ -426,22 +474,18 @@ def build(template, selected, declared, pack_refs, pack_payloads, *, routing=Non
             # A published producer's self-origin is bound by the consuming root/ledger.
             require({**expected, 'origin_digest': p['origin_digest']} == p, 'Selected origin envelope mismatch')
             found.add(oid)
-            logical_bytes += sum(len(canonical_row(row)) for row in observation_rows)
-            require(logical_bytes <= MAX_CURRENT_LOGICAL, 'Current logical payload limit')
-            rows.extend(observation_rows)
+            for row in observation_rows:
+                groups.add(_base(row), row)
         del values  # Do not retain historical transaction rows across packs.
     require(found == set(selected_ids), 'Selected producer observation unavailable')
-    groups = defaultdict(list)
-    for row in rows:
-        groups[_base(row)].append(row)
     refs, payloads = [], dict(pack_payloads)
     routing = copy.deepcopy(routing or {})
-    for base, values in sorted(groups.items()):
+    for base, values in groups.items():
         values.sort(key=_sort)
         leaves = list(routing.get(base, []))
         if not leaves:
             body = _write(values)
-            if len(body) <= MAX_CURRENT:
+            if not _current_oversize(body, values):
                 name = base + '.parquet'
                 _rows(body, name)
                 payloads[name] = body
@@ -453,7 +497,7 @@ def build(template, selected, declared, pack_refs, pack_payloads, *, routing=Non
             for row in values:
                 buckets[_route(row, leaves)].append(row)
             encoded = {leaf: _write(items) for leaf, items in buckets.items()}
-            oversized = [leaf for leaf, body in encoded.items() if len(body) > MAX_CURRENT]
+            oversized = [leaf for leaf, body in encoded.items() if _current_oversize(body, buckets[leaf])]
             if not oversized:
                 break
             for leaf in oversized:
@@ -497,49 +541,84 @@ def build(template, selected, declared, pack_refs, pack_payloads, *, routing=Non
     return m, payloads
 
 
-def verify(m, loader, *, archive=False):
-    """Complete current proof; archive audit is explicit publication responsibility."""
+def current_base(part):
+    return (f"data/current/{part['service_id'].removeprefix('molit-apartment-')}/"
+            f"sido={part['lawd_code'][:2]}/year={part['deal_ymd'][:4]}")
+
+
+def current_closure(m, paths):
+    """A bucketed observation needs all buckets of its service/sido/year."""
+    known = {r['path'] for r in m['current_files']}
+    require(set(paths) <= known, 'Unbound S verification path')
+    bases = {n.split('/bucket=')[0].removesuffix('.parquet') for n in paths}
+    return [r for r in m['current_files'] if
+            r['path'].split('/bucket=')[0].removesuffix('.parquet') in bases], bases
+
+
+def verify(m, loader, *, archive=False, current_paths=None):
+    """Stream exact current proofs; an explicit query closure never scans other files."""
+    from ..storage.s_stream import parquet_source, rows as iter_rows, DigestRows
     resolved = resolve(m, loader)
     parts = resolved['selected_partitions']
-    indexed = {p['observation_id']: (p, []) for p in parts}
-    logical_bytes = 0
-    for ref in m['current_files']:
-        payload = loader(ref['path'])
-        require(hashlib.sha256(payload).hexdigest() == ref['sha256'] and len(payload) == ref['size'], 'Current bytes mismatch')
-        reader, rows = _rows(payload, ref['path'])
-        require(len(rows) == ref['rows'], 'Current row count mismatch')
-        require(rows == sorted(rows, key=_sort), 'Current sort mismatch')
-        months = []
-        for i in range(reader.num_row_groups):
-            # Payload already bounded. Read only the requested-month column here.
-            month_values = reader.read_row_group(i, columns=['deal_ymd']).column(0).to_pylist()
-            require(bool(month_values) and len(set(month_values)) == 1, 'Monthly row group required')
-            months.append(month_values[0])
-        require(months == sorted(set(months)), 'Exactly monthly row groups required')
-        for row in rows:
-            require(row['observation_id'] in indexed, 'Extra current observation')
-            p, values = indexed[row['observation_id']]
-            _validate_row(row, p)
-            base = _base(row)
-            expected = base + '.parquet'
-            if base in m['routing']:
-                expected = base + '/bucket=' + _route(row, m['routing'][base]) + '.parquet'
-            require(ref['path'] == expected, 'Current placement mismatch')
-            logical_bytes += len(canonical_row(row))
-            require(logical_bytes <= MAX_CURRENT_LOGICAL, 'Current logical payload limit')
-            values.append(row)
-    for p, rows in indexed.values():
-        require(len(rows) == p['rows'] and row_digest(p, rows) == p['logical_digest'], 'Current logical digest mismatch')
+    refs = m['current_files']
+    if current_paths is not None:
+        require(not archive, 'Partial archive verification forbidden')
+        refs, bases = current_closure(m, current_paths)
+        parts = [p for p in parts if current_base(p) in bases]
+    indexed = {p['observation_id']: p for p in parts}
+    if not refs and not archive:
+        for part in parts:
+            require(part['rows'] == 0 and row_digest(part, []) == part['logical_digest'],
+                    'Current logical digest mismatch')
+        return resolved
+    with DigestRows() as proof:
+        for ref in refs:
+            with parquet_source(loader(ref['path']), ref['path'], ref) as reader:
+                count = 0
+                previous = None
+                # Footer extrema prove each row group is month-aligned without
+                # allocating the complete month column; decoded rows check values.
+                months = []
+                index = reader.schema_arrow.get_field_index('deal_ymd')
+                for i in range(reader.num_row_groups):
+                    column = reader.metadata.row_group(i).column(index)
+                    stats = column.statistics
+                    require(stats is not None and stats.has_min_max and stats.min == stats.max and
+                            stats.null_count == 0, 'Monthly row group required')
+                    months.append(stats.min)
+                require(months == sorted(months), 'Month-aligned row groups required')
+                logical_bytes = 0
+                for group, month in enumerate(months):
+                    for row in iter_rows(reader, row_groups=[group]):
+                        count += 1
+                        require(row['deal_ymd'] == month, 'Monthly row group required')
+                        order = _sort(row)
+                        require(previous is None or previous <= order, 'Current sort mismatch')
+                        previous = order
+                        require(row['observation_id'] in indexed, 'Extra current observation')
+                        p = indexed[row['observation_id']]
+                        _validate_row(row, p)
+                        base = _base(row)
+                        expected = base + '.parquet'
+                        if base in m['routing']:
+                            expected = base + '/bucket=' + _route(row, m['routing'][base]) + '.parquet'
+                        require(ref['path'] == expected, 'Current placement mismatch')
+                        raw = canonical_row(row)
+                        logical_bytes += len(raw)
+                        require(logical_bytes <= MAX_CURRENT_LOGICAL, 'S per-file decoded payload limit')
+                        proof.add(p['observation_id'], raw)
+                require(count == ref['rows'], 'Current row count mismatch')
+        proof.verify(parts)
     if archive:
         original = {}
         envelope_bytes = 0
         for ref in m['release_packs']:
-            values = read_pack(ref, loader(ref['path']))
+            values = audit_pack(ref, loader(ref['path']))
             require(not original.keys() & values.keys(), 'Observation has multiple producers')
             require(not set(values) & set(m['withdrawn_observations']), 'Tombstone resurrection refused')
-            envelope_bytes += sum(len(_json(p).encode()) for p, _ in values.values())
+            envelope_bytes += sum(len(_json(p).encode()) for p in values.values())
             require(envelope_bytes <= MAX_AUDIT_ENVELOPES, 'Archive envelope audit limit')
-            original.update({oid: p for oid, (p, _) in values.items()})
+            original.update(values)
             del values
         for p in parts:
             require(p['observation_id'] in original and
