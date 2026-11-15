@@ -24,6 +24,16 @@ HF. A hostile Hub lying consistently about both object metadata and content, a
 SHA-256 collision, or a compromised trusted local process is outside that model.
 Missing or contradictory proof must never authorize a cache hit.
 
+**Unchanged-file shortcuts explicitly trust HF's pinned `lfs.sha256` claim.** It
+has not been confirmed whether HF independently validates client-asserted SHA-256
+for Xet-backed uploads. Therefore a stolen/compromised HF write token capable of
+publishing false object-identity claims is **outside this mode's guarantee**, as
+is a malicious authorized remote writer. Authenticated metadata alone is not an
+independent proof against such a writer. Do not use this shortcut under a threat
+model requiring that guarantee without separately verified HF object-binding
+assurances or full downloads. The bounded samples below are diagnostic probes,
+not a remedy for this trust assumption.
+
 ## Decision
 
 1. Keep complete tree enumeration, full commit SHAs, expected visibility,
@@ -35,13 +45,21 @@ Missing or contradictory proof must never authorize a cache hit.
    force-downloaded and SHA-256 checked at **each destination's returned commit**,
    even when identical bytes were just verified in private staging. Neither
    cross-repo byte equality nor an earlier commit receipt substitutes for this.
+   Download-verified receipts are tracked separately from LFS-proven receipts;
+   `unchanged=False` requires the former, even when a no-op commit returns the
+   parent SHA. Freezing an already-verified baseline deliberately uses the
+   unchanged path rather than promoting its LFS receipt into a download receipt.
 3. For an unchanged path with trusted expected bytes, expanded file metadata at
    the exact commit may prove an LFS SHA-256 identical to the expected digest.
    Selected-file verification additionally requires matching prior ledger file
    hash, rows and schema; retained paths already carry their trusted owner entry.
    Delta planning compares the full frozen payload against pinned parent metadata.
    Activation's current-head check uses the trusted published partition evidence.
-   Git SHA-1 blob oids are **not** treated as SHA-256 equivalents.
+   Git SHA-1 blob oids are **not** treated as SHA-256 equivalents. Conflicting
+   historical entries for a current path disable only that path's unchanged
+   shortcut; its current manifest remains authoritative and full verification
+   preserves the original outcomes/error codes. Retained ownership conflicts
+   still refuse as before.
 4. Proof alone is not enough: cached bytes must exist as a bounded no-follow
    regular content-addressed file and pass size and SHA-256 verification on every
    use. Cache lookup never trusts persisted receipts, row counts or scan claims.
@@ -65,6 +83,21 @@ Missing or contradictory proof must never authorize a cache hit.
    durable `publication-spool`. Failed cache writes do not fail otherwise valid
    verification; corrupt blobs are not overwritten or adopted. An operator may
    clear this cache with writers stopped; the next invocation uses full downloads.
+8. Each `verify` additionally forces full pinned downloads of up to K eligible
+   unchanged files, bypassing even valid cached download receipts. The trusted
+   Python configuration is `_HubWriter(..., unchanged_sample_size=K)`, default
+   **K=2**, integer range **0..32** (0 explicitly disables probes). It is not an
+   untrusted query/MCP parameter and adds no credential/config-file access.
+   Eligibility uses the same ledger hash/rows/schema checks as the shortcut,
+   including retained files. Candidates are deterministically ranked by
+   SHA-256(repo_id + NUL + commit_sha + NUL + path), so the same commit/paths pick
+   the same sample independent of evidence ordering. Changing commits rotates
+   the ranking. The sampled bytes must match expected SHA-256; failures produce
+   the existing `hash_mismatch`, `retained_file_mismatch`, or ordinary download
+   failure code and keep the existing quarantine/recovery behavior. This bounds
+   extra transfer to min(K, unchanged candidates) files per verify, each still
+   subject to the 256 MiB per-file cap. It does not promise detection outside
+   the sample or protect against a targeted writer who knows the sample.
 
 ## What is still fully verified
 
@@ -119,12 +152,21 @@ limit changes. `tests/test_batch_publish.py` exercises cached publication follow
 by a fresh activation, requires every changed path to have been downloaded at
 both destination commits, and verifies missing-proof fallback.
 
-The required full suite ran on Python 3.12.13 with
+The original, pre-review cache implementation's full suite ran on Python 3.12.13 with
 `uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider -q`:
 **1,037 passed, 19 skipped**. Shared fake-provider clocks were pinned to the
 synthetic planning date to remove unrelated future-observation fixture failures.
 The standalone profile CLI also passed an N=3 smoke after disabling Git lazy fetch
 and all Git network protocols for baseline source reads.
+
+The independent-review follow-up adds `tests/test_verification_review.py`:
+receipt provenance (including no-op commits), conflicting current ownership
+fallback, Windows blob/root junctions, honest-LFS/changed-target head checks,
+bounded/configurable deterministic sampling, repeated mandatory probes, and
+false LFS claims for both selected and retained files. Its targeted Windows run
+passed **18 tests with no skips**, including both junction cases. The required
+full follow-up suite, using the same command above on Python 3.12.13 with offline
+dependency resolution, passed **1,102 tests with 19 skips**.
 
 `tests/test_verification_profile.py` instruments production kernels with the
 existing revision-aware fake Hub for N=100/500/2000 distinct one-row Parquet files
@@ -146,6 +188,15 @@ uv run --locked --extra test python -I -B tools/profile_verification.py --baseli
 ```
 
 ## Offline phase profile
+
+The tables below are the original **sampling-disabled (K=0)** cache-kernel
+measurements, retained as historical evidence. The profile fixture explicitly
+sets K=0 to keep these operation-count assertions isolated. Production now
+uses K=2: add up to two forced downloads to each `verify` phase below (baseline,
+staging, public, and activation pinned), but not to delta planning/freezing/head
+checks. Actual extra hashing includes sampled file bytes and deterministic
+ranking inputs; these old hash byte totals are not presented as measurements
+of the sampled default.
 
 N is the resulting **data-file** inventory, with N-2 unchanged files and two
 new files. Every file has distinct synthetic bytes and one decoded row. The
