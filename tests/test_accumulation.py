@@ -22,8 +22,19 @@ NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')
 ZERO = b'<response><header><resultCode>000</resultCode></header><body><items/><totalCount>0</totalCount><pageNo>1</pageNo><numOfRows>1000</numOfRows></body></response>'
 
 
+def freeze_adapter_clock(monkeypatch):
+    # Collection and the injected planning clock must share the same date, even
+    # when these fixtures run months after their reviewed example day.
+    class FixtureDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz is not None else NOW.replace(tzinfo=None)
+    monkeypatch.setattr(a.adapter, 'datetime', FixtureDateTime)
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
+    freeze_adapter_clock(monkeypatch)
     settings = RuntimeSettings(tmp_path, tmp_path / 'runtime', required_repos=())
     settings.manifests_dir.mkdir(parents=True)
     parent = root()
@@ -75,6 +86,10 @@ def test_multi_pair_build(setup):
         assert store._connection.execute('PRAGMA user_version').fetchone()[0] == 4
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='complete'").fetchone()[0] == 4
         assert store.reserved_requests(a.SERVICES[0], '2026-11-12') == 6
+        observations = [json.loads(row[0]) for row in store._connection.execute('SELECT data FROM observations')]
+        assert observations
+        assert all(datetime.fromisoformat(obs['started_at']) == NOW and
+                   datetime.fromisoformat(obs['fetched_at']) == NOW for obs in observations)
     assert json.loads(setup.active_manifest.read_text())['release_id'] == 'A'
     assert a.collect_batch(setup, job_id='batch', client=None, clock=lambda: NOW)['state'] == 'validated'
 
