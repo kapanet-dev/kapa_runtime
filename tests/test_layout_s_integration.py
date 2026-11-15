@@ -16,6 +16,43 @@ from kapa_runtime.storage.state import StateStore
 from test_layout_s import migration, setup
 
 
+def test_s_mcp_adapter_envelope_and_no_matching_coverage(migration, monkeypatch):
+    # Exercise the real tool functions without requiring the optional transport SDK.
+    # Existing official-SDK protocol tests retain their separate optional dependency.
+    import importlib.util
+    from pathlib import Path
+    from types import ModuleType
+    settings, api = migration
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
+    class Server:
+        def __init__(self, *args, **kwargs):
+            self.tools = {}
+        def tool(self, **kwargs):
+            def register(fn):
+                self.tools[fn.__name__] = fn
+                return fn
+            return register
+    sdk = ModuleType('mcp.server.mcpserver')
+    sdk.MCPServer = Server
+    types = ModuleType('mcp.types')
+    types.ToolAnnotations = lambda **kwargs: kwargs
+    monkeypatch.setitem(sys.modules, 'mcp.server.mcpserver', sdk)
+    monkeypatch.setitem(sys.modules, 'mcp.types', types)
+    path = Path(a.__file__).parent / 'mcp' / 'server.py'
+    spec = importlib.util.spec_from_file_location('kapa_runtime.mcp._s_adapter_test', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    server = module.create_server(settings)
+    searched = server.tools['search_transactions']({})
+    assert searched['status'] == 'no_data' and set(searched['data']) == {'rows', 'total'}
+    assert searched['coverage']['release']['scope'] == 'digest-bound-exact-sets'
+    assert searched['verification']['scope'] == 'full-current-inventory-pre-post'
+    covered = server.tools['get_data_coverage']({'lawd_code': '99999'})
+    assert covered['status'] == 'no_data' and covered['data']['total'] == 0
+    assert covered['legal_verified'] is False
+
+
 def test_migration_explicitly_retires_legacy_quality_metadata(migration):
     import hashlib
     settings, api = migration
