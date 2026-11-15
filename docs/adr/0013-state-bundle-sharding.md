@@ -89,10 +89,17 @@ verified index digest** in the local receipt. When all three match, the range ma
 is already proven, so sparse reuse needs no additional range download; each local
 file is still freshly hashed/scanned. Legacy receipts, changed digest/head and
 unproven checkpoint resumes take the full pinned range-verification fallback.
-Pinned LFS metadata still proves remote pack identity under ADR-0011; absent or
-ambiguous metadata requires a full download even with a matching receipt. With
-LFS proof, ordinary daily push payload downloads stay O(new packs), not O(history),
-while metadata requests and local hashing remain O(history). New uploads always
+Pinned LFS metadata still proves remote pack identity under ADR-0011. For ordinary
+non-LFS git objects, a matching verified bundle receipt supplies exact-head
+identity proof, provided pinned metadata has the expected size and a full git
+blob OID. The git SHA-1 is never substituted for a SHA-256; the prior index-bound
+verification plus immutable commit identity supplies the proof. Contradictory
+size/LFS claims refuse even with a receipt; malformed/ambiguous metadata and
+unbound legacy receipts take full-download fallback. This explicitly trusts the
+local receipt and HF commit immutability, not a hostile server changing bytes
+behind an unchanged SHA. Ordinary daily push payload downloads therefore stay
+O(new packs) for both LFS and ordinary git storage, not O(history), while metadata
+requests and local hashing remain O(history). New uploads always
 require full pinned downloads. SQLite backup/integrity checks, original-file
 secret scanning, private visibility, STOP/pending and path/link checks remain.
 Lock names and `-journal`/`-wal`/`-shm` exclusions now compare with `casefold()`.

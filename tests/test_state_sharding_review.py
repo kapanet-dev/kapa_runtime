@@ -26,9 +26,11 @@ def current(api):
     return b.validate_index(api.repos['owner/state']['files'][b.INDEX])
 
 
-def test_twelve_days_constant_downloads_and_bounded_dead_bytes(state, monkeypatch):
+@pytest.mark.parametrize('lfs', [False, True])
+def test_twelve_days_constant_downloads_and_bounded_dead_bytes(state, monkeypatch, lfs):
     settings, api = state
-    lfs_metadata(api, monkeypatch)
+    if lfs:
+        lfs_metadata(api, monkeypatch)
     b.push(settings, initial=True, api=api)
     settings = copy_settings(settings, 'runner')
     b.pull(settings, api=api)

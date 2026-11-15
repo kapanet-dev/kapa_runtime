@@ -435,8 +435,8 @@ def pull(settings, *, api=None):
                 'warnings': ['state_index_near_limit'] if len(index_payload) * 5 >= MAX_INDEX * 4 else []}
 
 
-def _remote_blob_matches(writer, settings, head, name, expected):
-    """Trust only complete pinned LFS identity metadata; git blob IDs are SHA-1."""
+def _remote_blob_matches(writer, settings, head, name, expected, *, verified=False):
+    """Use pinned LFS or an exact-head verified bundle receipt, never SHA-1 as SHA-256."""
     entries = writer.api.get_paths_info(writer.repo_id, [name], repo_type='dataset',
         revision=head, expand=True, token=writer._read_token)
     if len(entries) == 1 and getattr(entries[0], 'path', None) == name:
@@ -445,6 +445,15 @@ def _remote_blob_matches(writer, settings, head, name, expected):
         lfs = getattr(info, 'lfs', None)
         sha = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
         lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+        if type(size) is int and size >= 0 and size != expected['size']:
+            raise StateBundleError('state_remote_blob_corrupt')
+        if (verified and lfs is None and type(size) is int and size == expected['size']
+                and isinstance(getattr(info, 'blob_id', None), str)
+                and re.fullmatch('[0-9a-f]{40}', info.blob_id)):
+            # The local receipt binds the fully verified pack inventory to this
+            # immutable repo/head/index. SHA-1 only identifies ordinary git
+            # metadata here; it is NOT compared to or substituted for SHA-256.
+            return True
         if (isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha)
                 and type(size) is int and size >= 0
                 and (lfs_size is None or (type(lfs_size) is int and lfs_size == size))):
@@ -614,7 +623,7 @@ def _verify_reused_ranges(writer, settings, head, index, payloads, uploads, *, t
         if trusted:
             # The exact receipt-bound index was verified on pull/prior push;
             # local payload hashes were freshly scanned above. Remote pack
-            # identity still requires pinned LFS proof or download fallback.
+            # metadata was checked against pinned LFS or exact-head receipt proof.
             continue
         # Sparse live packs contain discarded ranges absent from local state.
         # Hash the complete pinned object, then compare each reused live range.
@@ -691,15 +700,17 @@ def push(settings, *, initial=False, repack=False, api=None):
         if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
             raise StateBundleError('state_remote_file_limit_gc_required')
         operations = []
+        trusted = _trusted_ranges(settings, writer, head, previous)
+        verified_packs = _referenced(previous) if trusted else set()
         for name, entry in sorted(index['packs'].items()):
             if name in tree:
-                _remote_blob_matches(writer, settings, head, name, entry)
+                verified = name in verified_packs
+                _remote_blob_matches(writer, settings, head, name, entry, verified=verified)
             elif name in uploads:
                 operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
             else:
                 raise StateBundleError('state_pack_missing')
-        _verify_reused_ranges(writer, settings, head, index, payloads, uploads,
-                              trusted=_trusted_ranges(settings, writer, head, previous))
+        _verify_reused_ranges(writer, settings, head, index, payloads, uploads, trusted=trusted)
         payloads.clear()
         for start in range(0, len(operations), MAX_OPERATIONS):
             batch = operations[start:start + MAX_OPERATIONS]
