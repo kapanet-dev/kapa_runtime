@@ -88,11 +88,17 @@ def _read_file(path: Path) -> tuple[str | None, str | None]:
     return value, error
 
 
+def _env_name(alias: str, settings: RuntimeSettings) -> str | None:
+    # An explicit env map is a closed allowlist, including legacy HF fallback.
+    return (settings.credential_env.get(alias) if settings.credential_env
+            else ENV_NAMES.get(alias))
+
+
 def _effective_alias(alias: str, settings: RuntimeSettings, env: Mapping[str, str]) -> str:
     # Defined-but-empty role credentials must fail closed. Only legacy fallback
     # is allowed: a new write token must never become the default read token.
     if (alias in ("hugging_face_write", "hugging_face_read")
-            and settings.credential_env.get(alias, ENV_NAMES[alias]) not in env
+            and (not _env_name(alias, settings) or _env_name(alias, settings) not in env)
             and alias not in settings.credential_env and alias not in settings.credential_files):
         return "hugging_face"
     return alias
@@ -102,8 +108,8 @@ def load_secret(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = 
     if alias not in ENV_NAMES:
         raise CredentialError("unknown_alias")
     alias = _effective_alias(alias, settings, env)
-    name = settings.credential_env.get(alias, ENV_NAMES[alias])
-    if name in env:
+    name = _env_name(alias, settings)
+    if name is not None and name in env:
         value, error = _parse(env[name])
     elif alias in settings.credential_files:
         value, error = _read_file(settings.credential_files[alias])
@@ -118,8 +124,8 @@ def load_secret(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = 
 
 def diagnose(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.environ) -> dict:
     effective = _effective_alias(alias, settings, env)
-    name = settings.credential_env.get(effective, ENV_NAMES.get(effective))
-    source = "env" if name in env else "file" if effective in settings.credential_files else "missing"
+    name = _env_name(effective, settings)
+    source = "env" if name is not None and name in env else "file" if effective in settings.credential_files else "missing"
     code = None
     try:
         load_secret(alias, settings, env)

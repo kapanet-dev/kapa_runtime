@@ -15,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.11.14'
           enable-cache: false
@@ -39,30 +39,48 @@ jobs:
       run:
         working-directory: runtime
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Require main workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          EXPECTED_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/accumulate.yml@refs/heads/main
+        run: test "$WORKFLOW_REF" = "$EXPECTED_WORKFLOW_REF"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: runtime
           persist-credentials: false
       - name: Read committed sibling pins
         id: pins
         run: |
-          python -I -c 'import json,os; p=json.load(open("tools/collector-pins.json")); f=open(os.environ["GITHUB_OUTPUT"],"a"); [f.write(k+"="+p[k]+"\n") for k in ("kapa_knowledge","kapa_skills")]'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          python -I - <<'PY'
+          import json, os, re
+          with open("tools/collector-pins.json") as source:
+              pins = json.load(source)
+          names = ("kapa_knowledge", "kapa_skills")
+          if (not isinstance(pins, dict) or not set(names) <= pins.keys()
+                  or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{40}", v)
+                             for v in pins.values())):
+              raise SystemExit("invalid_collector_pins")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for name in names:
+                  output.write(name + "=" + pins[name] + "\n")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: pacappkor/kapa_knowledge
           ref: ${{ steps.pins.outputs.kapa_knowledge }}
           path: kapa_knowledge
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: pacappkor/kapa_skills
           ref: ${{ steps.pins.outputs.kapa_skills }}
           path: kapa_skills
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.11.14'
           enable-cache: false
