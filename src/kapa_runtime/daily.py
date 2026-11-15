@@ -55,7 +55,7 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                         store.migrate_jobs()
                         stranded = store._connection.execute(
                             "SELECT 1 FROM collection_jobs WHERE state IN "
-                            "('preparing','running','paused','built') LIMIT 1").fetchone()
+                            "('preparing','running','paused','built','operator-review') LIMIT 1").fetchone()
                         p._require(not stranded, 'resume_existing_job_required')
                     policy['fixture_evidence'] = evidence
                     p._json_write(settings.data_root / 'operator-policy.json', policy)

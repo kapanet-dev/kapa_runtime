@@ -108,10 +108,12 @@ def search_active(settings, filters, *, limit=100, cursor=None, coverage_only=Fa
         raise ActiveSnapshotError("active_snapshot_unverified") from None
     except Exception:
         # A read may fail before post-verification (including Arrow/DuckDB IO).
-        # Recheck integrity before treating the original error as invalid input.
+        # Recheck the same S file closure before treating a scanner failure as
+        # invalid input; never widen an error-path proof to unrelated files.
         try:
             verify_local(root, manifest, inventory=query.inventory,
-                     entries=[] if query.inventory is not None and query.inventory.is_s else None)
+                     entries=(getattr(query, 'integrity_entries', None) or [])
+                     if query.inventory is not None and query.inventory.is_s else None)
         except Exception:
             raise ActiveSnapshotError("active_snapshot_unverified") from None
         raise
