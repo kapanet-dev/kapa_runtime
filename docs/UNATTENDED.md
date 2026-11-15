@@ -19,6 +19,15 @@ stop for reviewed recovery; unattended runs never grant maintenance rewrite or c
 exceptions. Legacy v2 pending jobs must be finished before migration, not silently
 converted while a writer is running.
 
+S cleanup recovery is forward-only for transport/rate-limit/download/metadata
+failures: keep the same job ID and retry pinned S verification. A daily STOP may
+still require the normal supervised clear-stop procedure; do not retire a sound
+S tree to bypass it. Definitive integrity rollback exceeding its budget reports
+`layout_s_restore_budget_exceeded` with both journals intact. Only after a fully
+verified v2 restoration may the operator use `retire-layout-s-migration` preview /
+explicit apply to archive the failed job and permit a new ID; original `v2-final`
+heads are verified and reused, never moved. See RUNBOOK for tag receipt semantics.
+
 ## One-time operator setup
 
 1. Stop and disable local scheduling. Finish pending local work on its original
