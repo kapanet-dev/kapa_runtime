@@ -725,8 +725,17 @@ approved migration rather than creating another legacy release.
    emits one `deletedFolder` item; no per-file expansion is assumed. A budget,
    mapping, missing-origin, tag, head or visibility refusal is not an exception.
    Stop and obtain a separately reviewed owner-approved plan rather than increasing
-   limits or creating another dataset. Preview may populate disposable caches and
-   initialize local ledger tables, but creates no release, tag or remote commit.
+   limits or creating another dataset. Preview has **local writes**: StateStore
+   creates/removes its writer lock, may initialize SQLite/schema 4 and job/snapshot
+   tables (`migrate_jobs`), creates `batch_publications` if absent, and may insert
+   the first `repository_evidence` attributes hash/absence binding through
+   `bind_repository_attributes` (never change an existing conflicting binding).
+   SQLite transaction/journal/WAL bookkeeping may occur. It also creates temporary
+   candidate/proof files, cache downloads, the spool directory and, when verifying a
+   retired-tag binding, hash-addressed baseline proof blobs. Temporary candidates
+   and proof databases are removed; caches and durable baseline bindings can remain.
+   It does **not** create a collection job/release/publication intent, alter ACTIVE,
+   edit policy, collect data, create/move a tag or send a remote commit.
 4. Only after reviewing that preview and obtaining the required execution approval:
 
    ```sh
@@ -740,11 +749,29 @@ approved migration rather than creating another legacy release.
    verification. Original producer packs, zero envelopes, previous links, coverage,
    physical hashes and logical multisets are checked. No ACTIVE pointer changes.
    The frozen spool/journal survives interrupts: rerun the **same ID with --apply**.
-   Never adopt a moved head or switch IDs to bypass recovery. A failed verification
-   requests exact bounded restoration of both repositories; interrupted restoration
-   resumes only from its acknowledged journal head. A restoration that cannot fit
-   the same per-commit cap stops with its journal intact for owner review. It never
-   silently sends an oversized restore. A completed rollback leaves the job blocked.
+   Never adopt a moved head or switch IDs to bypass recovery. Once cleanup has been
+   attempted, transport/rate-limit/download/metadata failures leave a resumable job:
+   rerun the same ID to finish verification **forward** at the exact S head, adopted
+   only by matching the frozen full inventory. They do not request v2 restoration.
+   Only a definitive frozen inventory/hash/content mismatch requests bounded exact
+   restoration. Interrupted restoration resumes from its acknowledged journal head.
+   If it cannot fit the cap, `layout_s_restore_budget_exceeded` preserves the
+   publication/restoration journals for an explicit owner-reviewed recovery plan;
+   do not confuse it with `layout_s_commit_cap` or bypass it with a new ID.
+   A completed integrity rollback leaves the job blocked. To deliberately retire
+   that failed migration after investigating and verifying both v2 baselines:
+
+   ```sh
+   uv run --locked kapa-runtime retire-layout-s-migration --config runtime.json --release-id layout-s-cutover --dry-run
+   uv run --locked kapa-runtime retire-layout-s-migration --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   This operator-only command refuses pending restoration, changed baseline bytes,
+   or conflicting/missing `v2-final` targets. It archives the journal and quarantines
+   the failed release; no evidence/spool/snapshot is deleted. A new migration ID can
+   then start. The same original tagged heads are verified and reused, never moved.
+   A restored default head has a new OID; an explicit retirement receipt binds it to
+   the byte-identical original tagged v2 tree, which is rechecked before reuse.
 5. Inspect both pinned trees and `v2-final` reads. Confirm there is no
    `data/observations/` or obsolete hash-shard tree at head, current-only explicit
    README `data_files`, one immutable pack per original producer, and sparse-year /
@@ -775,10 +802,22 @@ approved migration rather than creating another legacy release.
    collected evidence instead of relabeling, recollecting or splitting a producer.
 
 S uses separate fixed data/selection contracts and bounded expansion checks. The
-current verifier additionally refuses above 256 MiB of canonical current row
-payload; archive audit refuses above 256 MiB of canonical observation envelopes.
-These are conservative safety gates, not process-RSS guarantees or authorization to
-raise caps for national coverage. Selection remains limited to 64 MiB stored and
+transaction verifier limits canonical payload **per file** to 256 MiB, not across
+national current data. Large months split deterministically into month-aligned
+row groups below decoded group/column bounds; CDC remains off. Current buckets
+also split before encoded or decoded per-file limits. Proof scans stream bounded
+batches, with exact canonical multiset sorting in disposable disk-backed SQLite;
+reserve temporary disk proportional to the selected logical proof input. Current
+construction spills across service/sido/year bases. Archive audit retains a
+256-MiB aggregate bound for canonical observation metadata, not transaction rows.
+S queries verify only needed service/sido/year files (all buckets in each closure)
+pre/post and all selection metadata; they report `query-current-files-pre-post`.
+Coverage-only calls report `selection-metadata-pre-post`, with no transaction-row
+verification claim. Unread data-file corruption is not checked; broad publication
+and maintenance still verify the entire current/archive inventory. V2 read policy
+is unchanged. Query proof scratch is removed and never changes snapshot/ledger or
+credentials. These bounds and the synthetic RSS regression do not authorize cap
+raises or establish production throughput for national coverage. Selection remains limited to 64 MiB stored and
 canonical decoded payload per sido, 256 MiB aggregate metadata, 250,000 keys and
 16,384 explicit physical refs. Overflow uses persisted SHA-256 business-identity
 first-byte intervals; normal files retain the short unbucketed path. Empty interval

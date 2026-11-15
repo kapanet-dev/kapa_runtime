@@ -81,7 +81,9 @@ manifests/release.json
    year)`, sorted by `(deal_ymd, lawd_code, contract_date NULLS LAST, fingerprint,
    record_version_id, canonical row bytes)`, preserving duplicate multiplicity.
    Requested month, not nullable contract date, determines year/month placement.
-   Exactly one row group per populated month within each pack/bucket. Zero-only
+   Month-aligned row groups within each pack/bucket. Following the owner's review
+   correction on 2026-11-16, large months split deterministically into bounded groups;
+   no group spans months. Small months normally retain one group. Zero-only
    months have selection metadata, not sentinel transaction rows. Empty years may
    omit data; capacity counts conservatively reserve them.
 2. **Immutable, write-once release pack:** `data/releases/YYYY/<release_id>.parquet`
@@ -154,8 +156,12 @@ Validate current as the exact logical multiset selected from trusted release
 packs: no missing/extra observations, wrong K/service/producer, duplicated scans,
 altered rows or multiplicity, or silently dropped neighboring months. Per-K row
 counts/digests and the complete current-view digest must agree with selection and
-release-pack evidence. Validate every current file, not only query-pruned files.
-A pack is scanned once; per-observation predicates/joins must not replicate it for
+release-pack evidence. Publication and maintenance validate every current file. Under the owner's
+2026-11-16 query-scope correction, read-only S requests instead verify the explicit
+service/sido/year file closure needed by the query (including every bucket of a
+referenced observation), before and after reading. All selection metadata remains
+hash-bound and checked; unread data-file corruption is not claimed detected.
+V2 retains its full-current-inventory policy. A pack is scanned once; per-observation predicates/joins must not replicate it for
 every referencing K. Zero is an envelope/index row with zero payload rows, not an
 absent/uncollected result. Disappearance on re-observation is not cancellation.
 
@@ -589,12 +595,14 @@ Known implementation restrictions relative to the full decision:
   published packs or alter a frozen intent. That protocol is not implemented here;
   do not claim all overflow/deferral gates passed or enable unattended operation
   based solely on prediction. A single oversized pair likewise stops explicitly.
-- Current validation additionally caps aggregate canonical row payload at 256 MiB,
-  and historical audits cap aggregate canonical observation envelopes at 256 MiB.
-  These conservative safety gates supplement, not replace, per-file/footer/batch,
-  selection, reference and key caps. They are not measured process-RSS bounds or a
-  claim that all nationwide scenarios fit. Historical rows are discarded after
-  each pack audit, but publication still freezes the complete physical inventory.
+- Canonical transaction payload is capped at 256 MiB **per physical file**, not
+  across the current view. Row-group/footer and per-column expansion limits remain.
+  Current and archive proof scans use checked file streams and bounded Arrow batches;
+  exact canonical multiset ordering spills to temporary SQLite (2 MiB page cache),
+  preserving the original logical digest contract without snapshot-sized row lists.
+  Current construction spills across service/sido/year bases too. Historical audits
+  still cap aggregate canonical observation **metadata** at 256 MiB. Publication's
+  frozen physical inventory remains a separate storage/resource cost.
 - Newly recorded withdrawals block ordinary publishing until an explicitly reviewed
   maintenance rewrite exists. The exceptional pack-rewrite authority/command is not
   exposed by ordinary daily publication or migration. Ambiguous legacy mappings,
@@ -616,3 +624,44 @@ resolve to existing publication digests when inherited. These offline fakes do n
 grant permission for real collection, migration, tags, publication or scheduling.
 The RUNBOOK's S cutover section is the operator procedure; independent review and
 separately authorized real-data/Hub smoke remain required.
+
+### Independent-review corrections (2026-11-16)
+
+Transport errors, rate limiting and incomplete downloads/metadata never constitute
+proof of corruption. After a cleanup is attempted, resume the same frozen S tree
+forward: acknowledge/adopt a commit only after exact pinned inventory verification,
+then retry the remaining checks. A non-integrity error leaves the job resumable.
+Only a definitive comparison against frozen expected bytes/inventory can request
+restoration. If that exceptional restore exceeds a cap, stop with
+`layout_s_restore_budget_exceeded` and preserve both journals, rather than treating
+it as an ordinary forward-publication cap or retrying a destructive rollback on
+transient failure. This policy also applies to private staging.
+
+`retire-layout-s-migration` is a separate operator-only preview/apply command. It
+can retire a blocked/rolled-back migration only after both current destinations
+are verified byte-for-byte as the frozen v2 baseline and no restoration journal is
+pending. It preserves the old journal as immutable audit evidence and quarantines
+the failed release; no observation, snapshot or spool blob is deleted. New IDs can
+then be planned. Existing `v2-final` tags must still resolve to the exact original
+recorded tagged heads. A conflicting/missing tag refuses; tags are never moved.
+Because a restoration commit has a new OID, retirement may record an explicit
+local binding between that fully verified restored head and the **same original**
+byte-identical tagged tree. A later migration re-verifies both trees before reusing
+that original tag; it does not silently bless a different tag head.
+
+Migration previews use the real delta planner for both the add tree and hypothetical
+cleanup tree, including complete folder-descendant authorization. Overlap trees are
+per destination: staging-only legacy files are not copied into public or vice versa.
+An independent migration assertion compares declared/observed/zero/not-collected
+membership, completeness, original observation/run/time/evidence/producer provenance
+and previous links after resolving the original publication bindings.
+
+S read-only responses now report `query-current-files-pre-post` or
+`selection-metadata-pre-post`, not full-current-inventory verification. File proofs
+include all rows and observation digests in each requested service/sido/year bucket
+closure; unqueried current files and release archives are not read. Temporary proof
+SQLite files are disposable and removed on success/failure; no query mutates the
+ledger, snapshot, credentials or durable cache. A synthetic >256-MiB canonical
+current-view fixture measures peak process-RSS growth in a separate verifier
+process; this is a bounded-file regression, not a production nationwide throughput
+or hostile concurrent-writer guarantee. See RUNBOOK for exact local preview writes.
