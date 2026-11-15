@@ -94,7 +94,7 @@ def _expand_index(index):
             raise StateBundleError('state_pack_index_invalid')
         names.append(name)
         packs[name] = entry
-    if not isinstance(index['blobs'], dict):
+    if names != sorted(names) or not isinstance(index['blobs'], dict):
         raise StateBundleError('state_pack_index_invalid')
     blobs = {}
     for sha, ref in index['blobs'].items():
@@ -143,8 +143,18 @@ def _writer(settings, api):
 
 
 def _read(writer, settings, sha, name):
-    return download_bytes(writer.api, writer.repo_id, name, revision=sha,
-                          cache_dir=settings.cache_dir / 'state-transfer', token=writer._read_token)
+    """Read only bounded index bytes; never allocate the generic 256 MiB buffer."""
+    if name != INDEX:
+        raise StateBundleError('state_index_invalid')
+    entries = writer.api.get_paths_info(writer.repo_id, [name], repo_type='dataset',
+        revision=sha, expand=True, token=writer._read_token)
+    if len(entries) != 1 or getattr(entries[0], 'path', None) != name:
+        raise StateBundleError('state_index_invalid')
+    size = getattr(entries[0], 'size', None)
+    if type(size) is not int or not 0 <= size <= MAX_INDEX:
+        raise StateBundleError('state_index_oversize')
+    with _remote_stream(writer, settings, sha, name, {'size': size, 'sha256': None}) as stream:
+        return stream.read(size + 1)
 
 
 @contextmanager
@@ -217,7 +227,10 @@ def _remote_stream(writer, settings, head, name, expected, *, error_code='state_
                 if count > size:
                     raise StateBundleError(error_code)
                 hasher.update(chunk)
-            if count != size or hasher.hexdigest() != expected['sha256']:
+            # An index has no prior content address on first pull; its own
+            # canonical digest is checked by validate_index after this read.
+            if (count != size or (expected['sha256'] is None and name != INDEX)
+                    or (expected['sha256'] is not None and hasher.hexdigest() != expected['sha256'])):
                 raise StateBundleError(error_code)
             stream.seek(0)
             yield stream
@@ -258,12 +271,16 @@ def _scan_parquet(path, secrets):
         raise hub.PublishError('Parquet secret inspection failed', reason='local_scan') from None
 
 
-def _stage_source(source, target, name, secrets):
-    """Freeze and scan one file; retain only its path, size and hash in memory."""
+def _scan_overlap(secrets):
     # Every supported scan pattern is <=3*UTF8-secret length (+base64 padding).
     # One percent-decoding view expands its possible wire span by at most 3.
     # Overlap also covers split %xx and UTF-16/base64/hex encodings.
-    overlap = max((9 * len(secret.reveal().encode('utf-8')) + 16 for secret in secrets), default=16)
+    return max((9 * len(secret.reveal().encode('utf-8')) + 16 for secret in secrets), default=16)
+
+
+def _stage_source(source, target, name, secrets):
+    """Freeze and scan one file; retain only its path, size and hash in memory."""
+    overlap = _scan_overlap(secrets)
     block = max(IO_BUFFER, overlap)
     tail, size, hasher = b'', 0, hashlib.sha256()
     with _local_stream(source) as stream, target.open('xb') as output:
@@ -366,20 +383,46 @@ def _checked(payload, entry):
     return payload
 
 
-def _contents(writer, settings, head, index):
-    """Read one pack at a time; verify the outer object and every inner blob."""
-    if index['format'] == 'kapa-state/1':
-        for name, entry in index['files'].items():
-            yield name, _checked(_read(writer, settings, head, 'blobs/' + entry['sha256']), entry)
-        return
+def _checked_range(stream, entry, target=None):
+    """Stream one indexed range to an optional file; always verify its own hash."""
+    remaining, hasher = entry['size'], hashlib.sha256()
+    while remaining:
+        chunk = stream.read(min(IO_BUFFER, remaining))
+        if not chunk:
+            raise StateBundleError('state_content_corrupt')
+        remaining -= len(chunk)
+        hasher.update(chunk)
+        if target is not None:
+            target.write(chunk)
+    if hasher.hexdigest() != entry['sha256']:
+        raise StateBundleError('state_content_corrupt')
+
+
+def _contents(writer, settings, head, index, *, destination=None):
+    """Stream verified files into an isolated pull root, or discard for GC."""
     members = {}
     for name, entry in index['files'].items():
-        ref = index['blobs'][entry['sha256']]
-        members.setdefault(ref['pack'], []).append((name, entry, ref))
-    for pack, entries in members.items():
-        payload = _checked(_read(writer, settings, head, pack), index['packs'][pack])
-        for name, entry, ref in entries:
-            yield name, _checked(payload[ref['offset']:ref['offset'] + ref['length']], entry)
+        if index['format'] == 'kapa-state/1':
+            pack, offset, pack_entry = 'blobs/' + entry['sha256'], 0, entry
+        else:
+            ref = index['blobs'][entry['sha256']]
+            pack, offset = ref['pack'], ref['offset']
+            pack_entry = index['packs'][pack]
+        members.setdefault(pack, (pack_entry, []))[1].append((name, entry, offset))
+    for pack, (pack_entry, entries) in members.items():
+        with _remote_stream(writer, settings, head, pack, pack_entry) as stream:
+            for name, entry, offset in entries:
+                stream.seek(offset)
+                if destination is None:
+                    _checked_range(stream, entry)
+                else:
+                    target = destination / name
+                    _safe_path(target)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    # The entire isolated pull root is installed only after all
+                    # hashes and reconstruction checks succeed, or removed.
+                    with target.open('xb') as output:
+                        _checked_range(stream, entry, output)
 
 
 def _frozen_bytes(settings, rid, name, expected_sha256):
@@ -526,11 +569,7 @@ def pull(settings, *, api=None):
             index = validate_index(index_payload)
             if not _referenced(index) <= set(tree):
                 raise StateBundleError('state_pack_missing')
-            for name, payload in _contents(writer, staged, head, index):
-                target = temp / name
-                _safe_path(target)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                _atomic_write(target, payload)
+            _contents(writer, staged, head, index, destination=temp)
             con = sqlite3.connect(temp / 'state/runtime.sqlite3')
             try:
                 if con.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
@@ -834,8 +873,6 @@ def push(settings, *, initial=False, repack=False, api=None):
             index, uploads = _pack_index(files, sources, None if repack else previous, directory=directory)
             encoded_index = encode_index(index)
             scan_secret_payload(encoded_index, INDEX, secrets)
-            index_path = directory / INDEX
-            index_path.write_bytes(encoded_index)
             tree = set(tree)
             if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
                 raise StateBundleError('state_remote_file_limit_gc_required')
@@ -846,7 +883,7 @@ def push(settings, *, initial=False, repack=False, api=None):
                 if name in tree:
                     _remote_blob_matches(writer, settings, head, name, entry, verified=name in verified_packs)
                 elif name in uploads:
-                    operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
+                    operations.append(name)
                 else:
                     raise StateBundleError('state_pack_missing')
             _verify_reused_ranges(writer, settings, head, index, sources, uploads, trusted=trusted)
@@ -854,7 +891,12 @@ def push(settings, *, initial=False, repack=False, api=None):
             for source in sources.values():
                 source.unlink()
             for start in range(0, len(operations), MAX_OPERATIONS):
-                batch = operations[start:start + MAX_OPERATIONS]
+                batch = []
+                for name in operations[start:start + MAX_OPERATIONS]:
+                    # Recheck immediately before SDK operation construction;
+                    # exact-commit verification below catches later mutation.
+                    _copy_checked(uploads[name], index['packs'][name])
+                    batch.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
                 head = _commit(settings, writer, head, batch, mode)
                 for operation in batch:
                     with _remote_stream(writer, settings, head, operation.path_in_repo,
@@ -862,7 +904,9 @@ def push(settings, *, initial=False, repack=False, api=None):
                         pass
             if previous != index:
                 head = _commit(settings, writer, head, [CommitOperationAdd(
-                    path_in_repo=INDEX, path_or_fileobj=index_path)], mode)
+                    path_in_repo=INDEX, path_or_fileobj=encoded_index)], mode)
+                _checked(_read(writer, settings, head, INDEX),
+                         {'sha256': digest(encoded_index), 'size': len(encoded_index)})
             _finish_transfer(settings, writer, head, index)
             return {'state': 'saved', 'commit_sha': head, 'files': len(files),
                     'packs': len(index['packs']), 'warnings': _warnings(index)}
@@ -894,8 +938,7 @@ def gc(settings, *, api=None):
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.
-        for _name, _payload in _contents(writer, settings, head, index):
-            pass
+        _contents(writer, settings, head, index)
         referenced = _referenced(index)
         operations = [CommitOperationDelete(path_in_repo=name) for name in sorted(tree)
                       if _managed_object(name) and name not in referenced]
