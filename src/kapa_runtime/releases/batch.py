@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from .hf import PublishError, _verified_promotion
+from .hf import PublishError, InventoryMismatch, _verified_promotion
 from .manifest import dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
@@ -55,9 +55,23 @@ def _retry_after(exc):
 
 
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
-            sleep=time.sleep):
+            sleep=time.sleep, repair=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
     record = journal[phase]
+    def adopt(head):
+        try:
+            if journal.get('kind') == 'layout-s':
+                writer._verify_inventory_bytes(head, payloads, cache)
+            else:
+                writer._verify_inventory(head, payloads, cache)
+        except InventoryMismatch:
+            if journal.get('kind') == 'layout-s' and record.get('sha') is None:
+                raise PublishError('Unacknowledged head differs from frozen tree', reason='layout_s_foreign_head') from None
+            raise
+        writer._require_head(head)
+        record['sha'] = head
+        _save(store, job, journal)
+        return head
     for attempt in range(3):
         head, _ = writer._head_tree()
         if head != parent:
@@ -66,11 +80,7 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             if record.get('sha') is not None and record['sha'] != head:
                 raise PublishError('Journaled commit head changed')
             # A lost response is accepted only for the exact frozen full tree.
-            writer._verify_inventory(head, payloads, cache)
-            writer._require_head(head)
-            record['sha'] = head
-            _save(store, job, journal)
-            return head
+            return adopt(head)
         if record.get('sha') is not None:
             raise PublishError('Journaled commit head changed')
         def before_commit():
@@ -82,17 +92,14 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
                 tombstones=record['tombstones'], before_commit=before_commit,
-                folder_deletes=record.get('folders'))
+                folder_deletes=record.get('folders'),
+                **({'_repair': repair, 'preserve_attributes': False} if repair is not None else {}))
         except Exception as exc:
             head, _ = writer._head_tree()
             if head != parent:
                 if not record.get('attempted'):
                     raise PublishError('Default-branch head changed before commit') from None
-                writer._verify_inventory(head, payloads, cache)
-                writer._require_head(head)
-                record['sha'] = head
-                _save(store, job, journal)
-                return head
+                return adopt(head)
             if getattr(getattr(exc, 'response', None), 'status_code', None) != 429:
                 raise
             if attempt == 2:
@@ -133,6 +140,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         store._connection.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         s_journal = _load(store, job_id)
+        p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
         if s_journal and s_journal.get('kind') == 'layout-s' and s_journal.get('rollback_requested'):
             p._require(not dry_run, 'recovery_required')
             from .publish_s import resume_rollback

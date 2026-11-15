@@ -99,6 +99,39 @@ def test_s_cold_state_restore(migration, monkeypatch):
     assert coverage_active(restored)[1]['total'] == 2
 
 
+def test_operator_review_frozen_snapshot_survives_cold_state_restore(migration, monkeypatch):
+    from kapa_runtime.releases import s_recovery
+    from kapa_runtime.releases.hf import _HubWriter, PublishError, VerificationReport
+    settings, api = migration
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    api.create_repo('owner/state', private=True)
+    monkeypatch.setattr(b, 'load_secret', lambda *args, **kwargs: Secret('TESTKEY-not-real'))
+    monkeypatch.setattr(a.p, '_loaded_secrets', lambda *args, **kwargs: [Secret('TESTKEY-not-real')])
+    original = _HubWriter.verify
+    def fail_final(self, sha, manifest, *args, **kwargs):
+        if manifest.get('release_id') == 'to-s' and manifest.get('staging_revision'):
+            return VerificationReport('', (), (), ('synthetic_final_verifier_failure',))
+        return original(self, sha, manifest, *args, **kwargs)
+    monkeypatch.setattr(_HubWriter, 'verify', fail_final)
+    for _ in range(2):
+        with pytest.raises(PublishError):
+            migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    with pytest.raises(a.p.PipelineError, match='^layout_s_operator_review_required$'):
+        migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    monkeypatch.setattr(_HubWriter, 'verify', original)
+    assert b.push(settings, initial=True, api=api)['state'] == 'saved'
+    restored = replace(settings, data_root=settings.data_root.parent / 'cold-review')
+    assert b.pull(restored, api=api)['state'] == 'restored'
+    assert (restored.snapshots_dir / 'to-s').is_dir()
+    with StateStore(restored.state_db) as store:
+        assert store._connection.execute(
+            "SELECT state FROM collection_jobs WHERE job_id='to-s'").fetchone()[0] == 'operator-review'
+    with pytest.raises(a.p.PipelineError, match='^layout_s_operator_review_required$'):
+        migrate_layout_s(restored, release_id='to-s', apply=True, api=api)
+    s_recovery.resume_layout_s_review(restored, release_id='to-s', apply=True, api=api)
+    assert migrate_layout_s(restored, release_id='to-s', apply=True, api=api)['state'] == 'published'
+
+
 def test_s_query_process_never_imports_credentials_or_hub(migration, tmp_path):
     settings, api = migration
     migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
@@ -124,7 +157,9 @@ assert not any(n == 'huggingface_hub' or n.startswith('huggingface_hub.') or
 
 
 @pytest.mark.parametrize('cleanup', [False, True])
-def test_failed_public_verification_restores_both_repositories(migration, cleanup):
+def test_integrity_fallback_restores_both_when_forward_repair_unavailable(migration, monkeypatch, cleanup):
+    from kapa_runtime.releases import s_recovery
+    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
     baseline = {repo: dict(value['files']) for repo, value in api.repos.items()}
     original = api.create_commit
