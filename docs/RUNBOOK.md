@@ -753,11 +753,45 @@ approved migration rather than creating another legacy release.
    attempted, transport/rate-limit/download/metadata failures leave a resumable job:
    rerun the same ID to finish verification **forward** at the exact S head, adopted
    only by matching the frozen full inventory. They do not request v2 restoration.
-   Only a definitive frozen inventory/hash/content mismatch requests bounded exact
-   restoration. Interrupted restoration resumes from its acknowledged journal head.
-   If it cannot fit the cap, `layout_s_restore_budget_exceeded` preserves the
-   publication/restoration journals for an explicit owner-reviewed recovery plan;
-   do not confuse it with `layout_s_commit_cap` or bypass it with a new ID.
+   A hash/size/inventory difference is definitive only after an independent second
+   pinned read confirms the same difference, bypassing receipts/prefetched metadata
+   and using a separate download cache for content confirmation. Contradictory reads
+   report `layout_s_read_inconsistent` and remain resumable. Inspection errors on
+   hash-matching bytes (including Arrow, allocation and secret-scanner failures) are
+   never evidence of corruption and never authorize a destructive action.
+   The immutable public v2 parent is verified **before any cleanup**. Its failures
+   report `layout_s_baseline_verification_failed`, remain resumable, and never enter
+   owned-S repair/restoration. A private-verified overlay consumes that earlier
+   baseline proof; it does not re-download the parent after staging cleanup.
+   For a confirmed difference in our acknowledged S tree, try an exact frozen-tree
+   **forward repair first**, guarded by the current parent, private promotion proof
+   for public writes, original hashes and the same 80-op/400-MiB limits. There are
+   at most two forward repairs per destination. These are exceptional recovery
+   commits, not extra daily collection quota or permission to re-encode a producer
+   pack. Already authorized legacy folder retirement can be coalesced in a repair.
+   Only when forward repair cannot fit or is exhausted may bounded exact v2
+   restoration run. Unknown acknowledgements at BOTH destinations are first
+   resolved by exact physical inventory comparison; foreign heads/paths refuse.
+   Interrupted restoration resumes from its acknowledged journal head. If it cannot
+   fit the cap, `layout_s_restore_budget_exceeded` preserves both journals for an
+   owner-reviewed recovery plan; never bypass it with a new ID.
+   Three identical verification failures on the same byte-identical phase/commit
+   enter the non-destructive terminal `operator-review` job state and return
+   `layout_s_operator_review_required`. Intermediate successful checks do not reset
+   a persistent final-envelope failure. Investigate/fix the verifier/environment,
+   then explicitly acknowledge that review (preview first):
+
+   ```sh
+   uv run --locked kapa-runtime resume-layout-s-review --config runtime.json --release-id layout-s-cutover --dry-run
+   uv run --locked kapa-runtime resume-layout-s-review --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   This command verifies both configured destinations against known frozen trees,
+   refuses changed inventories or pending restoration, and atomically resets only
+   the review counters/job gate. It sends no remote write, changes no frozen intent,
+   and does not declare publication successful. Then retry the ORIGINAL migration
+   command/ID (or `publish-batch --job-id` for a daily S job). Repeated failure will
+   stop again; operator acknowledgement is not schema/secret-policy approval.
    A completed integrity rollback leaves the job blocked. To deliberately retire
    that failed migration after investigating and verifying both v2 baselines:
 
@@ -766,9 +800,10 @@ approved migration rather than creating another legacy release.
    uv run --locked kapa-runtime retire-layout-s-migration --config runtime.json --release-id layout-s-cutover --apply
    ```
 
-   This operator-only command refuses pending restoration, changed baseline bytes,
-   or conflicting/missing `v2-final` targets. It archives the journal and quarantines
-   the failed release; no evidence/spool/snapshot is deleted. A new migration ID can
+   This operator-only command verifies journal repo IDs against configured targets
+   and refuses pending restoration, either destination not fully restored, changed
+   baseline bytes, or conflicting/missing `v2-final` targets. It archives the journal
+   and quarantines the failed release in the SAME SQLite transaction as retirement; no evidence/spool/snapshot is deleted. A new migration ID can
    then start. The same original tagged heads are verified and reused, never moved.
    A restored default head has a new OID; an explicit retirement receipt binds it to
    the byte-identical original tagged v2 tree, which is rechecked before reuse.
