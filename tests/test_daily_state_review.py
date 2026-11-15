@@ -136,9 +136,15 @@ def test_push_uses_pinned_lfs_metadata_and_loads_secrets_once(state, monkeypatch
 
 
 @pytest.mark.parametrize('metadata', ['missing', 'invalid_hash', 'inconsistent_size', 'duplicate', 'wrong_path'])
-def test_push_ambiguous_metadata_falls_back_to_bytes(state, monkeypatch, metadata):
+@pytest.mark.parametrize('bound_receipt', [False, True])
+def test_push_ambiguous_metadata_falls_back_to_bytes(state, monkeypatch, metadata, bound_receipt):
     settings, api = state
     b.push(settings, initial=True, api=api)
+    if not bound_receipt:
+        receipt = settings.data_root / b.RECEIPT
+        bound = json.loads(receipt.read_bytes())
+        del bound['index_digest']
+        receipt.write_bytes(b.encoded(bound))
     api.downloads.clear()
     original = api.get_paths_info
     seen = set()
@@ -160,7 +166,11 @@ def test_push_ambiguous_metadata_falls_back_to_bytes(state, monkeypatch, metadat
         return entries
     monkeypatch.setattr(api, 'get_paths_info', info)
     b.push(settings, api=api)
-    assert seen <= {name for _, _, name in api.downloads}
+    downloaded = {name for _, _, name in api.downloads}
+    if metadata == 'missing' and bound_receipt:
+        assert not seen.intersection(downloaded)
+    else:
+        assert seen <= downloaded
 
 
 @pytest.mark.parametrize('corrupt', ['sha256', 'size', 'bytes'])
