@@ -63,11 +63,18 @@ uploaded to Actions artifacts/caches. Hub caches are ephemeral runner files.
 
 `state-index.json` writes **`kapa-state/2`** and still reads legacy `kapa-state/1`.
 The file map retains relative paths, SHA-256 and sizes; v2 adds a hash-bound blob
-map (pack, offset, length, SHA-256) and pack size/hash map. Content-addressed packs
+map keyed by blob SHA-256 with (pack ordinal, offset, length), and an ordered
+pack size/hash list. The ordinal derives its sharded path from the pack hash;
+redundant blob hashes and repeated pack paths are not serialized. Legacy expanded
+v2 indexes remain readable, but upgrade old v2 clients before writing compact v2. Content-addressed packs
 live at `blobs/ab/cd/<pack_sha256>.pack`. Both raw pages and Parquet, as well as
 other continuation files, are packed. New distinct bytes are hash-sorted into
 64 MiB target packs (a larger single file gets its own pack, at most 256 MiB).
-Unchanged files reuse existing pack ranges. Every pack and every extracted file
+Write-once observation evidence is packed separately from mutable ledger, policy,
+daily files, manifests and staging. Mutable packs compact automatically at 25%
+dead bytes, and before retained mutable dead bytes would breach the physical cap.
+Compaction never deletes remote files. Unchanged evidence reuses existing ranges.
+Every pack and every extracted file
 is individually size/hash verified on pull. See [ADR-0013](adr/0013-state-bundle-sharding.md).
 SQLite uses its consistent backup API under the ledger writer lock. The bundle
 retains manifests, policy, accumulation/raw evidence, staging, publication-spool
@@ -78,19 +85,36 @@ not a snapshot backup. Unchanged packs are compared against pinned-head LFS
 SHA-256/size metadata and omitted from commit operations. Missing or ambiguous
 metadata falls back to downloading and comparing bytes; mismatches refuse.
 Push also binds reused offsets to local content: fully occupied packs are hashed
-from local ranges; sparse packs are downloaded and each live range compared.
+from local ranges. Sparse ranges already verified by a receipt matching repo,
+exact head and index digest need no extra range download. Legacy/mismatched
+receipts fall back to pinned downloads and live-range comparisons. Missing LFS
+proof still requires downloads; with LFS proof, daily payload downloads stay
+O(new packs), although metadata requests and local hashing remain O(history).
 New uploads are fully downloaded and verified at their returned commit.
 **Push never deletes old packs or flat blobs.** Use explicit operator GC below.
 
 Limits remain 256 MiB/logical file, 2 GiB logical state, 100,000 logical files,
 16 MiB encoded index, plus 2 GiB of referenced packs and 100,000 remote-tree files
-(including orphans and unrelated files). Sparse live packs can reach the physical
-byte bound first: use explicit repacking, not evidence deletion. At 240 new blobs/day,
-flat layout reached 10,000/folder in 42 days and 100,000 files in 417 days. Packs
-remove the remote one-file-per-observation growth, not local file/index growth:
-review archival before those logical limits. Daily one-pack runs add approximately
-365/1,825/3,650 objects over 1/5/10 years, before compaction and retries.
-A limit refuses rather than pruning audit evidence.
+(including orphans and unrelated files). Mutable dead bytes compact automatically;
+sparse immutable evidence may still need explicit repack, never evidence deletion.
+At 240 new blobs/day, flat layout reached 10,000/folder in 42 days and 100,000 files
+in 417 days. Ordinary two-stream runs add about 730/3,650/7,300 packs over
+1/5/10 years before retries/GC; packing does not remove logical index growth.
+
+The measured synthetic long-path index costs 193.94 B/file in v1, 454.88 in the
+original expanded v2, and **296.87 in compact v2**. Thus 16 MiB is about 56,513
+files / 236 days / 7.7 months (previous v2: 36,883 files / 154 days / 5.1 months),
+not the 417-day file-count horizon. Actual path lengths/dedup change this estimate.
+At **80% index usage**, push and pull return `warnings: ["state_index_near_limit"]`
+(about 45,210 files / 188 days / 6.2 months for this fixture). Plan archival then.
+
+Push additionally enforces a **512 MiB conservative input-memory preflight**, before
+payload scans or commits, returning `state_push_memory_budget` rather than risking
+an unbounded allocation. Payload+packing buffers are then about 1 GiB maximum,
+plus up to 256 MiB verification bytes and scanner/SDK/metadata overhead. This is
+not an RSS guarantee. The on-disk format and pull retain the 2 GiB bound, but
+pushing beyond 512 MiB requires separately reviewed streaming/budget work. Do not
+silently raise this guard on an unattended runner. A limit never prunes evidence.
 
 Pull requires an empty data root. An isolated temporary root verifies every index
 path/hash/size, duplicate keys, traversal and links, then SQLite integrity and
@@ -111,7 +135,9 @@ inventories. Arbitrary historical snapshots are not restored for offline queries
 repair; retain the offline backup for those recovery cases. No snapshot bytes are
 bundled. Failed reconstruction installs no ledger/receipt.
 
-Pull records repo and head. Every push/GC commit refuses a moved head, checks
+Pull records repo, head and the fully verified index digest. Successful push/GC
+refresh that binding; old repo/head-only receipts remain usable with slower
+range verification. Every push/GC commit refuses a moved head, checks
 immediately before commit, and supplies HF `parent_commit` for atomic
 compare-and-swap. Each commit has at most **90 operations**. Packs go first; the
 index is always a separate last commit. Intermediate heads retain the complete
@@ -119,8 +145,9 @@ old index, or no index during initial setup. Actions concurrency still applies.
 The cap reduces operation-count pressure; it does not guarantee a 60-second
 transfer deadline for large packs.
 
-An atomic local `.state-transfer.json` checkpoint records each acknowledged head
-and command mode, separately from the bundled state. Retry the **same command on
+An atomic local `.state-transfer.json` checkpoint records each validated returned
+OID immediately, before the post-commit head check, along with command mode.
+It is separate from bundled state; a concurrent head still refuses. Retry the **same command on
 the same root** after resolving the interruption; already uploaded packs are
 verified and reused without duplicate adds. Do not switch to GC or repack during
 an unfinished transfer. A successful finalization updates `.state-parent.json`
