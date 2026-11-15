@@ -150,6 +150,7 @@ class TransactionQuery:
             snapshot = self.inventory.digest
             partitions = self.inventory.select(canonical)
             selected_files = list({f['path']: f for p in partitions for f in p['files']}.values())
+            self.integrity_entries = selected_files
             self.inventory.verify(selected_files)
             table = self.inventory.dataset(partitions)
         offset = self._decode(cursor, snapshot, query_digest) if cursor is not None else 0
