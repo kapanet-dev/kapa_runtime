@@ -123,6 +123,8 @@ The required full suite ran on Python 3.12.13 with
 `uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider -q`:
 **1,037 passed, 19 skipped**. Shared fake-provider clocks were pinned to the
 synthetic planning date to remove unrelated future-observation fixture failures.
+The standalone profile CLI also passed an N=3 smoke after disabling Git lazy fetch
+and all Git network protocols for baseline source reads.
 
 `tests/test_verification_profile.py` instruments production kernels with the
 existing revision-aware fake Hub for N=100/500/2000 distinct one-row Parquet files
@@ -181,23 +183,23 @@ must not be confused with unique dataset bytes.
 Measured SHA-256 input bytes per phase, **before → after**, comparing the exact
 base writer at `8fe661a1b5a06e970f1e32b631fa1e085b66fbe4` with this implementation:
 
-| Phase | N=100 bytes | N=500 bytes |
-|---|---:|---:|
-| publish.local-pre | 888,700 → 888,700 | 4,443,500 → 4,443,500 |
-| publish.baseline-verify | 883,201 → 2,625,053 | 4,486,001 → 13,337,453 |
-| publish.baseline-freeze | 870,926 → 1,741,852 | 4,425,726 → 8,851,452 |
-| publish.stage-plan | 0 → 2,630,552 | 0 → 13,294,952 |
-| publish.public-plan | 0 → 2,630,552 | 0 → 13,294,952 |
-| publish.spool-freeze | 1,777,400 → 1,777,400 | 8,887,000 → 8,887,000 |
-| publish.spool-replay | 1,808,202 → 3,585,602 | 9,041,002 → 17,928,002 |
-| publish.stage-commit | 0 → 3,519,252 | 0 → 17,738,452 |
-| publish.stage-verify | 901,223 → 2,714,171 | 4,504,023 → 13,426,571 |
-| publish.public-commit | 888,700 → 4,407,952 | 4,443,500 → 22,181,952 |
-| publish.public-verify | 901,215 → 2,714,163 | 4,504,015 → 13,426,563 |
-| publish.local-post | 888,700 → 888,700 | 4,443,500 → 4,443,500 |
-| activate.local | 888,700 → 888,700 | 4,443,500 → 4,443,500 |
-| activate.pinned | 901,215 → 2,678,615 | 4,504,015 → 13,391,015 |
-| activate.current-head | 888,700 → 2,666,100 | 4,443,500 → 13,330,500 |
+| Phase | N=100 bytes | N=500 bytes | N=2000 bytes |
+|---|---:|---:|---:|
+| publish.local-pre | 888,700 → 888,700 | 4,443,500 → 4,443,500 | 17,774,000 → 17,774,000 |
+| publish.baseline-verify | 883,201 → 2,625,053 | 4,486,001 → 13,337,453 | 17,996,501 → 53,508,953 |
+| publish.baseline-freeze | 870,926 → 1,741,852 | 4,425,726 → 8,851,452 | 17,756,226 → 35,512,452 |
+| publish.stage-plan | 0 → 2,630,552 | 0 → 13,294,952 | 0 → 53,286,452 |
+| publish.public-plan | 0 → 2,630,552 | 0 → 13,294,952 | 0 → 53,286,452 |
+| publish.spool-freeze | 1,777,400 → 1,777,400 | 8,887,000 → 8,887,000 | 35,548,000 → 35,548,000 |
+| publish.spool-replay | 1,808,202 → 3,585,602 | 9,041,002 → 17,928,002 | 36,164,002 → 71,712,002 |
+| publish.stage-commit | 0 → 3,519,252 | 0 → 17,738,452 | 0 → 71,060,452 |
+| publish.stage-verify | 901,223 → 2,714,171 | 4,504,023 → 13,426,571 | 18,014,523 → 53,598,071 |
+| publish.public-commit | 888,700 → 4,407,952 | 4,443,500 → 22,181,952 | 17,774,000 → 88,834,452 |
+| publish.public-verify | 901,215 → 2,714,163 | 4,504,015 → 13,426,563 | 18,014,515 → 53,598,063 |
+| publish.local-post | 888,700 → 888,700 | 4,443,500 → 4,443,500 | 17,774,000 → 17,774,000 |
+| activate.local | 888,700 → 888,700 | 4,443,500 → 4,443,500 | 17,774,000 → 17,774,000 |
+| activate.pinned | 901,215 → 2,678,615 | 4,504,015 → 13,391,015 | 18,014,515 → 53,562,515 |
+| activate.current-head | 888,700 → 2,666,100 | 4,443,500 → 13,330,500 | 17,774,000 → 53,322,000 |
 
 | N | Scope | Downloads before → after | SHA-256 bytes before → after | Decoded rows before → after |
 |---:|---|---:|---:|---:|
@@ -205,6 +207,8 @@ base writer at `8fe661a1b5a06e970f1e32b631fa1e085b66fbe4` with this implementati
 | 100 | activate kernels | 200 → 0 | 2,678,615 → 6,233,415 | 300 → 200 |
 | 500 | publish kernels | 3,988 → 4 | 49,178,267 → 151,254,349 | 6,498 → 1,500 |
 | 500 | activate kernels | 1,000 → 0 | 13,391,015 → 31,165,015 | 1,500 → 1,000 |
+| 2000 | publish kernels | 15,988 → 4 | 196,815,767 → 605,493,349 | 25,998 → 6,000 |
+| 2000 | activate kernels | 4,000 → 0 | 53,562,515 → 124,658,515 | 6,000 → 4,000 |
 
 Local hashing increases, deliberately. The eliminated work is repeated remote
 transfer and repeated decoded scans, not all verification I/O. These counts do
