@@ -1,586 +1,556 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-# ADR-0012: Xet-aware layout v3 with row-bound observation provenance
+# ADR-0012: Simple S layout with immutable release packs
 
-**Status:** Proposed, DESIGN ONLY; explicit user approval and independent review required.
+**Status:** S selected by the owner on 2026-11-15; revised design only, independent
+review and implementation/rollout gates pending.
 
 **Date:** 2026-11-15
 
-**Deciders:** Dataset owner/user, with runtime orchestrator integration review.
+**Deciders:** Dataset owner/user, runtime orchestrator integration review.
 
-This ADR authorizes no implementation, collection, migration, publication, repository
-creation, history rewrite or scheduler change. v1/v2 remain the operational contracts.
-Layout, manifest and Arrow data versions are separate; this proposal introduces
-`kapa-runtime-release/3` and `kapa-runtime-data/3`, not a silent reinterpretation of v2.
-It proposes specific changes to ADR-0010's physical ownership contract and strengthens
-ADR-0011's unchanged-content proof for v3. All other default-deny boundaries remain.
+This revision replaces the earlier mutable retirement-pack/child-release/epoch
+proposal after independent review. The owner selected S and immediate in-place
+migration, not a successor repository or a 90-day dual period. This document does
+not execute that decision: no application code, collection, tags, migration,
+publication, history rewrite, repository creation or scheduler change occurs here.
+Operational readers/writers remain v1/v2 until separately implemented and reviewed.
+`kapa-runtime-release/3` and `kapa-runtime-data/3` are new versioned contracts;
+manifest, Arrow schema and layout versions are not interchangeable.
 
 ## Context and inspected implementation
 
-Operator-supplied measurements, not independently collected here: after two daily
-batches, the active snapshot has **214 Parquet files**, median **29 KB**, range
-**10–144 KB**, and a daily commit carries about **120 files**. Observation UUIDs
-are immediate children of `data/observations`. Refresh and audit retain old folders;
-file count is therefore not bounded by the number of selected region-months.
+Operator-supplied measurements: two daily snapshots yielded **214 selected Parquet
+files**, median **29 KB**, range **10–144 KB**, with about **120 data files** in a
+daily publication. The offline public sample below independently contains 120 and
+214 selected files. These are selected inventories, not the complete retained tree.
 
-The supplied HF guidance is fewer than 100,000 files/repo, fewer than 10,000
-entries/folder, approximately 50–100 files/commit with a 60-second commit HTTP
-timeout, and degradation after a few thousand commits. Xet's approximately 64 KiB
-content-defined chunks deduplicate across files, commits and repositories. These
-are planning inputs supplied from official documentation, not live-service tests
-or contractual quotas; no network was used for this ADR.
+Planning inputs supplied from HF documentation are fewer than 100,000 files/repo,
+fewer than 10,000 entries/folder, roughly 50–100 files/commit, a 60-second commit
+HTTP timeout, and degradation after a few thousand commits. Xet chunks target
+about 64 KiB and can reuse content across files/revisions. These are guidance, not
+contractual quotas or latency guarantees; no real network was used here.
 
-Relevant current behavior was read in:
+Inspected baseline in `src/kapa_runtime/`:
 
-- `storage/parquet.py`: frozen v1/v2 Arrow schemas; observation ID already exists
-  in each row; one monthly Parquet file, Zstandard, dictionary encoding disabled,
-  65,536-row groups. No CDC option is currently enabled.
-- `releases/manifest_v2.py`: exact K = `(lawd_code, deal_ymd, service_id)` selection,
-  nonempty file lists even for zero observations, unique physical paths across
-  selected partitions, exact coverage sets, flat hash-bound shards.
-- `releases/snapshot.py`: immutable observation paths, origin equality, previous
-  observation links, explicit selected inventory, fresh-directory materialization.
-- `storage/state.py:record_snapshot`: immutable parent/member/selection evidence;
-  `releases/batch.py`: frozen plan/snapshot digest, spool/journal, one private
-  commit then one public commit, full pinned verification and head comparisons.
-- `pipeline.py:_retained_owners` and `_promotion_retained_files`: ledger-bound
-  origin/path ownership, full historical conflict detection, tombstones applied
-  after staging/public union, required current-head serving and repair checks.
-- `storage/snapshot_query.py`: one partition owner per path, row-to-partition
-  validation, explicit file scans, full-current-inventory pre/post verification.
-  These assumptions **cannot** read a multi-observation file unchanged.
-- ADR-0001–0011, RUNBOOK and UNATTENDED: public market only, private evidence/state,
-  no raw envelopes in market, credentials outside MCP, serial writer, terms and
-  workspace guards, exact pinned revisions, crash recovery and bounded reads.
-  Some early RUNBOOK sections describe historical stages; current code and later
-  cumulative-publication sections determine the baseline here.
+- `storage/parquet.py`: frozen v1/v2 schemas already contain `observation_id`;
+  monthly files use Zstandard, no dictionary encoding, 65,536-row groups, no CDC.
+- `releases/manifest_v2.py`: K = `(lawd_code, deal_ymd, service_id)`, exact
+  selection/coverage, nonempty file lists even for zero, and globally unique
+  selected physical paths. Flat, hash-bound coverage shards have 16 MiB/file,
+  1,024 shards, 4,096 entries/shard and 250,000 aggregate-entry limits.
+- `releases/snapshot.py`: immutable observation paths, original-producer checks,
+  previous-observation links, explicit inventory and new-directory materialization.
+  `_sharded_selection` preserves untouched blocks, names changed ones by SHA-256.
+- `pipeline.py:_retained_owners`, `_promotion_retained_files`, and
+  `releases/batch.py`: ledger-bound origins, historical conflict detection,
+  staging/public ownership union then tombstones, frozen spool/journal, pinned
+  destination verification and CAS/head guards. **Old coverage shards accumulate
+  at head** because historical inventories retain them; only the selected root's
+  references are bounded. They do not disappear merely because the root changes.
+- `storage/state.py:record_snapshot`: immutable parent/member/exact-selection
+  evidence. `storage/snapshot_query.py`: one partition owner per path, explicit
+  scans and full-current-inventory pre/post checks. These need a versioned S
+  adapter; today's per-partition file ownership cannot read shared packs unchanged.
+- `planning.py:Budget/plan_day`: at 60 pairs/day the default shares are refresh
+  20% (12), audit 5% (3), backfill 75% (45). Unused shares flow to backfill.
+  Literal **269 is not a planner constant**. It appears in planning documentation
+  (and as the source registry's provenance count), not a fixed code capacity.
+  `accumulation.py:lawd_reference` computes the policy-filtered runtime codes.
+- `state_bundle.py`: private continuation state uses flat `blobs/<sha256>` and
+  has separate evidence/spool/tree/operation growth. Public S does not fix it.
+  **ADR-0013 (state-bundle sharding, separately authored)** is the dependency for
+  unattended Actions operation; its design/implementation is out of scope here.
+- ADR-0010/0011 and the existing trust boundary remain: public reviewed market
+  only; raw/evidence/state private; trusted serial local writer/ledger; terms,
+  credential, workspace, pinned revision and read-only MCP guards stay default-deny.
 
-## Decision: separate current physical packs from logical observation identity
+## Decision: S, one dataset identity and one daily release
 
-### 1. Physical layout and retention
-
-Use a **current-only yearly file per (asset_type, transaction_type, lawd_code,
-contract_year)**, plus **superseded-observation packs per (asset_type,
-transaction_type, lawd_code, retirement_year)**. Retirement year is the UTC year
-when an observation first leaves current selection, not its contract year.
-A superseded observation is archived exactly once; a historical selection for
-rollback must not append another copy. Bootstrap may populate earlier retirement
-years from trusted publication events. Archive every retained, nonwithdrawn v2
-observation, not just the 214 currently selected files.
-
-Proposed examples (paths are a new allowlist, not accepted by today's writer):
+### 1. Three data/metadata roles
 
 ```text
-data/current/v3/asset_type=apartment/transaction_type=sale/region=11/lawd_code=11110/contract_year=2025/bucket=00/part-00000.parquet
-data/history/v3/asset_type=apartment/transaction_type=sale/region=11/lawd_code=11110/retirement_year=2026/bucket=00/part-00000.parquet
-manifests/selection/v3/region=11/lawd_code=11110/year=2025/block-00000.json
-manifests/history/v3/region=11/lawd_code=11110/year=2026/block-00000.json
+data/current/sale/sido=11/year=2026.parquet
+data/current/rent/sido=11/year=2026.parquet
+data/releases/2026/<release_id>.parquet
+manifests/selection/sido=11.parquet
 manifests/release.json
 ```
 
-Both services for a district/contract-year share one **selection metadata block**;
-both services for a district/retirement-year share one **archive catalog block**.
-Physical catalogs enumerate exact paths, hashes, sizes, schema and total rows.
-Current data contains only selected observations. History is never in the default
-HF dataset config or ACTIVE query inventory. No `is_current` flag needs to be
-rewritten on every historical row. All-zero years need metadata but no data file;
-the projections below conservatively reserve one data file per service/year.
+1. **Mutable derived current view:** one file per `(sale|rent, sido, requested
+   year)`, sorted by `(deal_ymd, lawd_code, contract_date NULLS LAST, fingerprint,
+   record_version_id, canonical row bytes)`, preserving duplicate multiplicity.
+   Requested month, not nullable contract date, determines year/month placement.
+   Exactly one row group per populated month within each pack/bucket. Zero-only
+   months have selection metadata, not sentinel transaction rows. Empty years may
+   omit data; capacity counts conservatively reserve them.
+2. **Immutable, write-once release pack:** `data/releases/YYYY/<release_id>.parquet`
+   contains **all rows of all observations that producer release produced**, sale
+   and rent together, not only rows that later remain selected. YYYY is producer
+   publication year. A re-observation is stored in its new producer's daily pack;
+   the old pack is not edited when selection changes. A zero-only release still
+   has a valid empty pack plus bound observation envelopes. Bootstrap groups
+   imported observations by their **original producer**, never relabels them as
+   bootstrap-produced. Release ID/path reuse with different bytes refuses.
+3. **Mutable selection index:** `manifests/selection/sido=NN.parquet`, **one row
+   per K** in the declared-or-observed domain, including zero and not-collected
+   state. Each observed K selects exactly one observation and its producer pack;
+   gap rows carry no invented observation. Root lists exact selection/current/pack
+   references with hashes, sizes, schemas, counts and bounded inventory evidence.
+   Coverage sets derive from explicit membership/status fields, never a geographic
+   Cartesian product. Selection remains authoritative even if current is rebuilt.
 
-A re-observation replaces one month's selected rows in its current yearly file
-and appends the old observation's rows to the retirement-year history pack. It
-normally rewrites **two files per service**, not just one: one current yearly
-file and one history file. Explicitly paying that second write preserves old
-observations in the head tree without depending solely on remote Git history.
-For a complete sale/rent pair the worst ordinary case is four data writes.
-Multiple changed months in the same bucket are coalesced before writing.
+Release packs carry digest-bound observation envelopes (including zero, previous
+links and per-observation row digests) in explicitly bounded pack metadata; roots
+and trusted ledger publication evidence bind their producer and exact pack bytes.
+They do not require a separate permanent file per observation or daily JSON
+catalog. Historical root manifests remain at pinned revisions and in private
+trusted state. At head, one root and stable per-sido selection paths replace the
+v2 accumulating hash-named coverage files. Removing old metadata during migration
+requires explicit retirement evidence, not an assumption that v2 already GCs it.
 
-At the measured median, twelve monthly files total roughly **348 KB/year** before
-compaction (120 KB–1.728 MB using the supplied extrema, not a statistical forecast).
-Yearly current files remove about 12-fold path overhead but may still be smaller
-than ideal multi-MB files. This is a conscious first granularity: local region/year
-queries and bounded rewrite/repair units outweigh forcing every file to 64 MB.
-History packs can grow to multi-MB sizes without accumulating UUID paths. Province
-or multi-year current packing is deferred until representative measurement shows
-that the remaining small files, rather than verification CPU, are the bottleneck.
+The authoritative retained paths still have **one producer each**. Keep the v2
+`_retained_owners` model, historical conflict detection and union-before-tombstones;
+add v3 path/schema/envelope validation, not a second logical-vs-physical ownership
+system. Current files are replaceable projections governed by the current root,
+not retained observations and not substitute owners of historical data. Selection
+changes do not rewrite immutable packs. Shared-pack K membership needs a v3 reader,
+but never makes a physical pack jointly owned by several producer releases.
 
-Target **4–64 MiB compressed** where volume permits; enforce **64 MiB compressed,
-128 MiB uncompressed, 1,000,000 rows/file**, and all stricter existing column,
-row-group, decoded-string and download limits. These are ceilings, not minimums.
-Sparse years stay small. Overflow splits by a frozen hash-prefix routing table
-of observation identity; split a hot observation further by stable record identity,
-never by arbitrary arrival order. Preserve duplicate multiplicity. Persist routing
-and a split generation in the manifest; retain existing buckets on subsequent
-runs. Determinism is relative to that bound routing generation. Bound total files
-at **80,000/repo**, warn at **60,000**, and refuse before creating a folder with
-**8,000 entries**. Do not increase resource limits automatically.
+Only current data above **64 MiB compressed** splits by stable, persisted hash
+buckets; normal files use exactly the short unbucketed path above. Overflow paths
+are explicitly enumerated, for example
+`data/current/sale/sido=11/year=2026/bucket=00.parquet`. Split routing is versioned
+and stable over subsequent updates, never inferred from a listing; recursive byte
+prefixes are allowed only with bounded explicit references. Enforce stricter decoded
+row/column/string/batch/resource limits too; refuse rather than allocate unsafe
+monthly groups. Do not silently replace monthly groups by 16,384-row groups.
+Immutable daily release packs must fit the existing safe file/read limits; if one
+would not fit, admit fewer complete pairs **before** freezing the release. Do not
+invent archive buckets or children to avoid the one-pack/one-daily-release decision.
 
-Partition directory levels contain few children: two services, at most 100
-region prefixes, at most 1,000 five-digit codes under a two-digit prefix, year
-ranges, then at most 256 byte-prefix buckets per level. Oversized buckets gain
-another explicitly cataloged byte-prefix level. Metadata block suffixes use the
-same bounded split policy; a preflight counts files **and directories** for every
-folder, including control, compatibility and migration paths. Prefix hashing alone
-is not a proof of a folder bound. There are no UUID or unbounded digest files in
-one flat directory, including coverage metadata. Old shard versions remain at
-pinned revisions, not accumulated as new hash-named files in today's head.
+### 2. Provenance and validation
 
-### 2. Logical provenance and the v3 manifest
+Public rows contain the existing normalized fields plus explicit **`service_id`,
+`deal_ymd`, `fetched_at`, `producer_release_id`, `evidence_digest`, `observation_id`**
+(the last already exists). Preserve original producer, observation/run identity,
+requested month, timestamps, evidence, version IDs and source references during
+repacking. Re-observation genuinely changes provenance across its rows even when
+business values barely change. Raw responses, secrets, operator identities and
+local paths never become public. Public evidence digests are commitments, not a
+claim that the underlying private evidence is publicly disclosed or legally verified.
 
-A file is no longer an observation owner. The immutable object is a logical
-observation envelope plus its ordered multiset of normalized rows. Physical packs
-are replaceable representations, versioned by commit and file hash.
+A versioned, length-delimited logical row digest uses fixed field order/types,
+exact decimals, UTC microsecond timestamps, ISO dates, explicit nulls and finite,
+canonical `extra` JSON. Sort canonical complete rows for each observation and keep
+multiplicity. Bind K, schema and row count in the digest domain. The observation
+envelope additionally binds run/time/parser/evidence/status/previous link. There
+is no future root digest in row bytes: self-origin stays null in producer metadata,
+resolved through a separately trusted published-ledger binding as in v2. Inherited
+origin digests and same-K acyclic previous links must match original evidence.
+A digest mentioned by an untrusted manifest is not publication authority.
 
-| Guarantee | v3 representation and validation |
-|---|---|
-| Observation identity | Existing `observation_id`, `record_version_id`, `fingerprint`, `source_payload_ref` remain unchanged. Add explicit `service_id`, `deal_ymd`, `fetched_at`, `evidence_digest`, `origin_digest`, `producer_release_id` to rows. Do not infer requested month from nullable `contract_date`. |
-| Producer and origin | `producer_release_id` remains the observation's original producer, not the compaction release. Effective origin is checked against ledger-bound original publication evidence. A hash string alone is not authority. |
-| Self-origin cycle | Native v3 rows freeze `origin_digest=null` as a self-origin marker, just as v2 shards do. A separate, digest-bound producer binding resolves it to the published producer manifest digest. Never insert the future manifest's digest into its own Parquet input. Imported v2 rows may carry the already known original digest. Effective query origin is never silently missing. |
-| Logical row commitment | A versioned `observation_rows_digest` commits ordered canonical normalized rows, their multiplicity, K and schema. Its definition excludes self-derived fields. A separate immutable observation-envelope digest binds observation/run/time/parser/evidence/previous link and the row commitment; it excludes physical paths and any future publication SHA. |
-| Selection | Each K selects exactly one observation envelope, row count, status and explicit pack references with observation-specific row counts. A physical file has one catalog entry, even if twelve K entries reference it. Reject contradictory repeated file references, extra observations, missing rows and multiplicity changes. |
-| Previous observation | Preserve `{observation_id, producer_release_id, digest}` with the original published-origin digest. Check same K, trusted producer, backward publication order and no cycles. Compaction/bootstrap is not a new observation and adds no fictitious previous link. |
-| Zero | A validated zero has an envelope and selection entry with rows=0, status=zero and no row payload. No sentinel transaction row or fabricated date. Archive catalogs retain zero envelopes after supersession. |
-| Coverage | Keep exact declared/observed/zero/not_collected K semantics. Re-observation changes provenance, not coverage; missing rows are not cancellation evidence. Both services remain pair-atomic for approved common-period collection. |
-| Query provenance | `partition_provenance` still describes each contributing logical K, not the physical year or pack producer. Retain the 100-entry response cap/truncation summary and complete coverage pagination, including zero provenance. |
-| Selection digests | Preserve candidate/root canonical digest, parent digest, batch-member evidence and exact `partition_selections` equality in the ledger. Introduce separately domain/version-tagged logical-selection and physical-inventory digests; bind **both**, routing, coverage, archive roots and tombstone root in the v3 manifest and frozen spool intent. Repacking may preserve logical selection while necessarily changing the root/physical digest and cursors. |
+Validate current as the exact logical multiset selected from trusted release
+packs: no missing/extra observations, wrong K/service/producer, duplicated scans,
+altered rows or multiplicity, or silently dropped neighboring months. Per-K row
+counts/digests and the complete current-view digest must agree with selection and
+release-pack evidence. Validate every current file, not only query-pruned files.
+A pack is scanned once; per-observation predicates/joins must not replicate it for
+every referencing K. Zero is an envelope/index row with zero payload rows, not an
+absent/uncollected result. Disappearance on re-observation is not cancellation.
 
-Canonical logical rows use fixed field order/types, exact decimal representation,
-UTC microsecond timestamps, ISO dates, explicit nulls and sorted finite JSON for
-`extra`; use length-delimited records with a versioned domain separator. This is
-a new digest domain, not an assertion that old v2 file hashes equal logical hashes.
-Bind imported v2 file hashes separately in an explicit migration mapping.
+**Linux and Windows byte identity is not assumed.** A rebuild may have the same
+logical digest but different Parquet bytes. Published physical SHA-256/size remains
+mandatory at each pinned destination. An immutable release-pack repair needs the
+exact expected bytes; logically equivalent re-encoding does not authorize replacing
+that path/hash. Rebuilt derived current bytes require a newly frozen root and
+verified publication even when logically equivalent. Pin writer/library profiles
+for repeatability within a build, not a cross-platform proof.
 
-`resolve_snapshot` v3 returns two related views: unique current physical inventory
-and exact logical selection/coverage. It reads only explicit, flat, hash-bound
-metadata, never a directory glob, implicit parent traversal or a recursive shard
-graph. Selection blocks keep both services for each pair together, including gaps.
-Archive catalogs contain every retained observation's envelope and location, with
-producer bindings; roots for required historical evidence are explicit. An archive
-catalog must not confer trust on a producer merely because it names a digest.
+Keep ledger parent/batch-member/exact selection binding, canonical root digests,
+current inventory hashes, coverage, tombstone root and cursor invalidation.
+Preserve bounded read-only query/provenance output, 100-entry provenance response
+cap/truncation summary and complete coverage pagination; do not pass new physical
+columns blindly into today's `TransactionRecord` constructor. MCP remains local,
+credential-free, read-only and `legal_verified=false`. Release-pack audit is a
+publication/maintenance responsibility, not falsely included in an MCP current-view
+pre/post verification claim.
 
-The v2 250,000 aggregate-entry/1,024-shard limits cannot cover the full national
-projection. A proposed separately versioned v3 budget is **250,000 selected K,
-1,000,000 selection-plus-coverage entries, 16,384 explicit metadata references,
-4,096 entries/block, 16 MiB/block and 256 MiB total current metadata**. Archive
-catalogs have separate streamed publication/audit budgets; they do not enter MCP's
-current metadata budget. Bound origin-binding expansion as part of these budgets.
-The ten-year national projection has 171,000 selected K; even its worst-case
-selected+declared+observed+zero count of 684,000 fits the entry cap. Actual serialized
-bytes must pass the unchanged 256 MiB read budget; meeting an entry count is not
-permission to exceed it. National rollout waits for that fixture and memory test.
+V2 limits are not silently reinterpreted for Parquet metadata. For the separately
+versioned S reader, propose root <=16 MiB, each selection file <=64 MiB stored and
+<=64 MiB decoded canonical payload, aggregate root/selection <=256 MiB in both
+stored and decoded canonical payload, <=250,000 K and <=16,384 explicit file refs.
+Stream bounded batches and test RSS separately; file size is not an RSS guarantee.
+This deliberate selection-file limit accommodates a large sido that exceeds the
+old 16 MiB JSON limit without adding extra selection paths. National rollout must
+pass serialized-size, decoded-resource and memory fixtures; no automatic cap raises.
+Historical pack-envelope audits have separate bounded streamed budgets and never
+implicitly traverse an unbounded parent graph inside an MCP request.
 
-Materialization installs each physical file once in a new directory and validates
-all rows against the selection, not one `owners[path]` value. Query scans enumerate
-unique current paths once; service/month/observation predicates and provenance
-joins must not duplicate a yearly file twelve times. Entire-current-inventory
-pre/post hashing, schema checks, row-to-selection and per-observation counts/digests
-remain mandatory, including unqueried files. Archive integrity remains a separate
-publication/audit responsibility, not falsely advertised as part of an MCP query.
-MCP remains credential-free, local-only, read-only and `legal_verified=false`.
-Keep existing tool names, arguments, transaction-row projection and envelope fields;
-new physical columns are validated internally and projected through a versioned
-adapter, not passed blindly into today's `TransactionRecord` constructor. Query
-provenance resolves a producer's self-origin through the trusted published ledger;
-neither a candidate nor its final manifest contains its own digest as a binding.
+### 3. Trust, withdrawal and retained history
 
-### 3. Ownership, tombstones, verification and Xet
+ADR-0011 stays the verification contract: full tree enumeration, trusted expected
+bytes, safe rehashed cache files, current-invocation schema/row/secret checks,
+visibility, CAS/head guards, frozen recovery spool and journals. Every new/changed
+file is downloaded and verified at **each destination's returned full commit SHA**;
+staging equality never substitutes for public destination verification. A copied
+file or logical digest is no exception to exact physical-byte verification.
 
-Replace v3 `_retained_owners`' path-to-single-producer assumption with two levels:
-trusted immutable **observation ownership** and trusted **physical pack versions**.
-Do not choose a historical pack hash merely because an old manifest matches it.
-The frozen current catalog owns the exact latest pack bytes; observation envelopes
-prove the retained logical members. For every rewrite, verify an exhaustive
-old-to-new mapping: retained observations are unchanged, new observations have
-approved evidence, and missing observations have explicit withdrawal authority.
-Repairs use the exact expected pack bytes or a deterministic, independently checked
-rebuild; unrecoverable retained evidence stops publication. Whole-year replacement
-must never silently discard an unrelated month.
+**Xet-hash fast-path verification and server-side copy are deferred to a future,
+separately reviewed ADR; this ADR only references that work.** No new `xet_hash`
+receipt, LFS-trust change, copy fallback or verification shortcut is introduced.
+The Hub's authenticated service remains trusted under ADR-0011, not an independent
+signed transparency log. Xet optimizes possible transfer/storage reuse, not trust.
 
-Distinguish three operations:
+Deselection is not withdrawal. **Withdrawal uses permanent observation-ID
+tombstones**, applied after staging/public retained ownership union and before
+selection, restoration, migration or rollback can revive anything. Convert legacy
+path withdrawals to trusted observation IDs; ambiguity refuses. Retain historical
+conflict evidence even for withdrawn observations.
 
-1. **Deselection:** move superseded rows/envelope to history; not a withdrawal.
-2. **Physical relocation:** retire an old path/hash via a ledger-bound migration or
-   compaction mapping; logical identity is unchanged. A new mapping must not erase
-   evidence of an earlier conflicting observation envelope.
-3. **Withdrawal:** permanent repo-scoped observation tombstone, applied after
-   staging/public logical ownership union. It prevents reintroduction under any
-   new file name, compaction, state restore or cross-repo copy. A legacy path
-   tombstone is mapped to its trusted observation IDs during migration; ambiguous
-   ownership refuses. Rewrite current/history packs excluding withdrawn members;
-   retain bounded withdrawal evidence, not the withdrawn payload, in catalogs.
+A rare explicitly authorized **maintenance rewrite of the affected release pack**
+removes only tombstoned observations and rebuilds affected current files/index/root.
+This is the documented exception to write-once, not routine compaction: bind old
+pack hash, new hash, producer, authority, withdrawn IDs and exhaustive logical
+unchangedness of every surviving observation. Keep the same original producer;
+maintenance is not a new observation producer or a second ownership layer.
+Historical ownership conflict checks permit only that exact ledger-authorized
+transition, never a generic immutable-path overwrite. Verify both destinations and
+recovery bytes. Head removal does not erase old commits, tags, caches or downloads.
+Pack rewrite/rollback that cannot fit the daily maintenance budget stops for an
+explicitly reviewed plan; it must not silently weaken limits or split observations.
 
-Withdrawal from head does not erase old commits, caches or public downloads.
-Physical pack tombstones alone cannot express row withdrawal. Existing v2 path
-checks continue for v2; this is an explicit v3 contract migration, not a bypass.
+## Scale and daily budgets (recomputed for S)
 
-ADR-0011 still requires exact destination-commit download for every new/changed
-file, local SHA-256, size/schema/rows/current secret scans, safe bounded cache files,
-full tree enumeration, frozen recovery spool and unchanged head/visibility/CAS.
-Use `get_paths_info` at a **full pinned SHA**, in batches of at most 100, to obtain
-`RepoFile.xet_hash`. After successful byte verification, bind
-`(repo_id, commit_sha, path, size, sha256, xet_hash, schema)` in trusted publication
-evidence. Xet hash is **not** SHA-256 and cannot be computed by renaming the latter.
-Future unchanged-content proof requires the new pinned Xet hash and size to match
-that previously byte-verified binding, plus freshly rehashed local cache bytes and
-current-invocation scan evidence. Schema/rows/secret-set checks remain unchanged.
-A disposable cache never supplies its own trusted Xet binding.
+### Assumptions and formulas
 
-This strengthens v3's fast path because `lfs.sha256` is client-asserted whereas the
-Xet file hash derives from server-verified chunks. LFS SHA alone does not establish
-a new v3 shortcut. Missing Xet metadata, small Git-managed metadata files, cold
-cache or incomplete batches use full bounded pinned downloads. Contradictory Xet,
-LFS, size or expected-byte evidence invalidates a receipt and refuses until resolved;
-do not silently refresh a trusted binding from a contradictory response. Legacy
-v1/v2 ADR-0011 behavior remains version-specific. This still trusts HF's authenticated
-metadata/content service, not an independent signed transparency log.
+Baseline is end-2026; t=1/5/10 means end-2027/2031/2036. Capacity examples use
+D=25 districts/P=1 sido (Seoul), or **D=250/P=17 (national planning scenario)**,
+one apartment asset, sale from 2006, rent from 2011, no code churn and unsplit
+current packs. These are capacity assumptions, not authorized/verified coverage.
+The planner currently collects the common period from 2011; sale-only 2006–2010
+requires a separate owner scope/pair-policy decision. A historical year at head
+need not have every month observed.
 
-The locally cached hub 1.33.0 source confirms `RepoFile.xet_hash` and cross-repo
-`CommitOperationCopy(src_repo_id=..., src_repo_type="dataset", src_revision=<SHA>)`.
-Use server-side copy only for files from the fully verified private staging commit,
-with the same sealed intent and allowlist as ordinary promotion. Support is not
-universal: cross-repo LFS copy needs an available Xet hash and appropriate access.
-Fallback is the exact verified bytes via Add, not weakened verification. Always
-re-download changed content at the returned public commit; a successful copy or
-matching source Xet hash does not replace destination verification. No live copy
-or permission claim was tested here.
+D=250/P=17 is deliberately comparable to the earlier national model, **not** an
+assertion about today's registry or actual RTMS geography. Local registry inspection
+finds 269 active source entries, 256 after the default parent-city filter, and
+16 distinct raw two-digit prefixes (including anomalous `12`). Correct historic
+codes, excluded aggregates and real sido routing must be validated before national
+rollout. The number 269 is not hardcoded into the planner. Substitute approved
+actual D/P/per-sido counts in the formulas, never silently advertise nationwide
+coverage from these estimates.
 
-## Scale and commit budgets
+Let C=6 fixed control files (root, card, quality, schema, attributes, one reserve),
+R0=pre-baseline immutable producer packs discovered by trusted migration inventory,
+E=overflow buckets/extra explicit controls. Then:
 
-### File-count model
+- Current files `Ncurrent = P * ((2026+t-2006+1)+(2026+t-2011+1)) = P*(37+2t)`.
+- Selection files `Nselection=P`; future daily release packs `Nrelease=365t`.
+- **Head files `Ntotal=P*(37+2t)+365t+P+6+R0+E`**, assuming publication every day.
+  Idle days create no release/commit. Deletes/withdrawals can reduce this count.
+- Selected K capacity `K=12*D*(37+2t)`; v2 selected monthly data alone would have
+  this many files, before retained observations and accumulating coverage shards.
+- Ordinary per-destination commits `365t`; no child releases. Private staging still
+  receives one separately verified commit/day, public one/day. “One repo” means
+  one permanent public dataset identity, **not removal of private staging/state**.
 
-Use 2026 year-end as the capacity baseline; horizons 1/5/10 mean ends of
-2027/2031/2036. Assume 25 Seoul or 250 national districts, one apartment asset,
-sale from 2006 and rent from 2011, no code churn, and one unsplit current file per
-service/district/contract-year. These service ranges are **capacity assumptions**,
-not collection approval: today's planner only collects their common period from
-2011. This ADR does not authorize unpaired 2006–2010 sale backfill or call it covered.
+| Scope | t / end | Current packs | New release packs | Selection | K capacity | Head files incl. 6 controls, before R0+E | Commits/destination |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Seoul | 1 / 2027 | 39 | 365 | 1 | 11,700 | **411** | 365 |
+| Seoul | 5 / 2031 | 47 | 1,825 | 1 | 14,100 | **1,879** | 1,825 |
+| Seoul | 10 / 2036 | 57 | 3,650 | 1 | 17,100 | **3,714** | 3,650 |
+| National scenario | 1 / 2027 | 663 | 365 | 17 | 117,000 | **1,051** | 365 |
+| National scenario | 5 / 2031 | 799 | 1,825 | 17 | 141,000 | **2,647** | 1,825 |
+| National scenario | 10 / 2036 | 969 | 3,650 | 17 | 171,000 | **4,642** | 3,650 |
 
-Let D be districts and t additional years. Current files = `D*(37+2*t)`;
-current selection metadata = `D*(21+t)` (one block per district/year, both services);
-history files = `2*D*t`; history catalog files = `D*t`; reserve six fixed control
-files. The latter include root, card, quality, schema, attributes and a control
-index. All counts describe logical live-tree paths, not historical Git blobs or
-Xet chunks. Each annual archive pack is assumed to fit the stated caps.
+The review's roughly 4.3k national shorthand is not the 17-sido calculation:
+17*(37+20)+3,650+17+6 = **4,642**, plus actual R0/E. No UUID directory per observation
+remains. Release-year folders have about 365 files, current sido folders about
+22–32 year entries at these horizons; count bucket directories and all metadata
+as well as files in preflight. Warn at 60,000 files/repo, refuse at 80,000 or before
+a folder would reach 8,000 entries; these are internal safety margins below supplied
+guidance, not permission to accumulate accidental compatibility/hash-shard trees.
+Release paths stay present at head without relying on old commit availability.
 
-| Scope | Horizon / end | Current Parquet | History Parquet | Selection blocks | History catalogs | Total files incl. 6 controls |
-|---|---|---:|---:|---:|---:|---:|
-| Seoul, D=25 | 1 year / 2027 | 975 | 50 | 550 | 25 | **1,606** |
-| Seoul, D=25 | 5 years / 2031 | 1,175 | 250 | 650 | 125 | **2,206** |
-| Seoul, D=25 | 10 years / 2036 | 1,425 | 500 | 775 | 250 | **2,956** |
-| Nationwide, D=250 | 1 year / 2027 | 9,750 | 500 | 5,500 | 250 | **16,006** |
-| Nationwide, D=250 | 5 years / 2031 | 11,750 | 2,500 | 6,500 | 1,250 | **22,006** |
-| Nationwide, D=250 | 10 years / 2036 | 14,250 | 5,000 | 7,750 | 2,500 | **29,506** |
+### Observation/retirement bytes: corrected lane accounting
 
-Add **B** for pre-baseline archive packs/catalogs discovered by the v2 inventory
-preflight (unknown; 214 active files is not the archive inventory). For illustration,
-one populated 2026 archive year adds at most **75 Seoul / 750 national** unsplit
-files; the ten-year totals become 3,031 / 30,256. Legacy compatibility files and
-any spill blocks must also be added, never hidden in the six-control reservation.
-Twice as many data packs throughout the ten-year national model produces
-**48,756+B** files before any extra metadata splits, still below the 60,000 warning.
-This is sensitivity analysis, not a guarantee. Actual region count, schemas,
-archive split factors and serialized catalog size are measured rollout gates.
+For illustrative bytes only, b=**29,000 bytes/monthly observation** (decimal 29 KB,
+not 29 KiB); compaction/provenance changes mean it is not a real writer-size bound.
+At q=60 pairs/day, total new pack input is `2*q*b = 3,480,000 B = 3.319 MiB/day`
+or `2*q*365*b = 1,270,200,000 B = 1,211.357 MiB/year` in either geography. D/P
+changes current-view rewrite sizes, not the fixed daily collection quota.
 
-For contrast, selected v2 monthly data alone would be 11,700/14,100/17,100 Seoul
-or 117,000/141,000/171,000 national files at these horizons, **before retention**.
-At the maximum 60 pairs/day, v2 adds up to 43,800 observation files/year. At 29 KB
-per observation that is roughly 1.27 GB/year of input Parquet, not Xet-upload bytes;
-evenly spread, retirement packs average about 25.4 MB/year/service/district in
-Seoul or 2.54 MB nationally. Skew and the 144 KB maximum can force splits; zeros,
-backfill and fewer daily pairs can lower these estimates. All-old-observation
-retention grows bytes and catalog rows even when it barely grows path counts.
+With occupied default lanes, only `q*(.20+.05)=15` pairs/day re-observe selected
+pairs, so superseded payload is `2*15*365*b = 317,550,000 B = 302.839 MiB/year`,
+**one quarter** of the earlier all-60-pairs retirement estimate. Over 1/5/10 years,
+new release input is 1,211.357 / 6,056.786 / 12,113.571 MiB; the superseded subset
+is 302.839 / 1,514.196 / 3,028.393 MiB. These are not additive: the subset already
+resides in previously immutable packs. S has **no retirement-pack write**. Unseen
+refresh-lane pairs are backfill, so even 15 is an upper estimate while filling
+history; after backfill exhaustion the planner may simply underfill rather than
+redirecting all 60 to refresh/audit. Revisit estimates if the lane policy changes.
 
-### Fewer than 100 operations per commit
+### One daily commit: <=80 operations and <=400 MiB
 
-Set the v3 writer limit to **96 Add/Copy/Delete operations**, not today's 500;
-reserve six for controls and impose the existing **512 MiB logical changed-byte**
-cap. Server-side copy and Xet dedup do not exempt files from this logical byte cap.
-A conservative ordinary sub-batch of **15 distinct region-month pairs** has at most:
+Preflight **the exact coalesced delta at both destinations** before freezing the
+approved daily pair set. Add/Copy/Delete all count; changed bytes count complete
+logical Add/Copy file sizes, **not Xet new-chunk bytes**. Deletes count operations,
+not upload bytes; verification/restoration still needs their old bytes. Retained
+unchanged release packs cause no delta op. In ordinary unsplit operation:
 
-| Item | Worst ordinary changed files |
-|---|---:|
-| Current yearly packs (2 services × 15) | 30 |
-| History yearly packs (2 services × 15) | 30 |
-| Selection blocks | 15 |
-| History catalog blocks | 15 |
-| Controls / catalog updates | 6 |
-| **Total, each destination** | **96** |
+`ops = U + S + 1 release pack + Cday`,
 
-Existing-block coalescing and first-time backfill normally reduce this count.
-Delete operations, split children, migration maps, repairs and additional root
-indices are real operations too: preflight the exact frozen delta for **both**
-destinations. Reduce pair count further when needed. One oversized pair/maintenance
-unit refuses; do not split a logical observation across independently visible
-release commits. A 96-operation limit is not a guarantee of a sub-60-second call;
-measure service latency and lower it if required.
+where U is distinct changed current service/sido/year files, S distinct changed
+selection files, and conservatively Cday=6 changed controls. Thus `ops=U+S+7`.
+For q pair updates, `U<=2*min(q, P*Ypair)` and `S<=min(P,q)`, before overflow;
+`Ypair=16+t` common service-years. Coalesce all months/districts sharing a pack.
+A clustered Seoul day touching <=5 shared years takes <=10+1+1+6 = **18 ops**,
+not a geography-wide guarantee. Scattered old audits can touch more years.
 
-**Do not divide a mutable yearly-file update into several commits under one release
-manifest and call it atomic.** Intermediate public head would mix old metadata with
-new bytes, even if a pointer were changed last. Instead freeze an up-to-60-pair
-collection job and publish up to four **independently complete child releases** of
-15 pairs, each with its own candidate, parent, plan digest and spool/journal. Each
-child executes private CAS → private pinned verification → public CAS → public
-pinned verification → published ledger → explicit local activation. Only then may
-the next child's parent be captured. No interleaved external job is admitted.
-Original observation producers/evidence are assigned and frozen before writing;
-never relabel a previously published observation as the next child producer.
+For a transparent stress model, reserve m=**1,024 bytes/K** for the *entire*
+selection entry/envelope/reference payload and H=**1 MiB** for daily controls.
+This is a planning allowance, not measured compression or a schema maximum.
+For even per-sido district density and a full 12-month year:
 
-Atomicity is per child and complete pair, **not per day or all 60 pairs**. If child
-three fails, children one/two remain published/active; pending retains the exact
-remaining children and STOP, rather than replaying completed observations. Lost
-responses are resolved against each child's exact frozen inventory and expected
-head, never blindly resent. Public verification failure restores that child's
-complete pre-promotion tree via journal authority; restoration may itself need a
-bounded plan and remains blocking until verified. Staging and public, then private
-state push, remain separate transactions. This requires deliberate collection-job,
-state-bundle and recovery changes; the current single-built-job implementation does
-not already support child releases. If the owner requires whole-day atomicity,
-reject this plan and separately design an immutable-generation/ref-switch protocol.
+- Full current service/sido/year file proxy `L=12*(D/P)*b`:
+  Seoul 8.297 MiB; national average 4.881 MiB. Hot sidos can be much larger.
+- Reserve **all** selection bytes `M=K*m` for a scattered day (even when fewer
+  selection files actually change); full daily release proxy `A=120*b=3.319 MiB`.
+- `daily_bytes = U*L + A + M + H`.
+- Whole two-service current-pack groups that fit this conservative reservation:
+  `g=min(60, P*Ypair, floor((80-P-7)/2), floor((400MiB-A-M-H)/(2L)))`;
+  admit at most `U=2g` distinct groups before exact-byte preflight.
+  Multiple pairs in one group can still fit; **g is not the allowed pair count**.
 
-Large bootstrap/compaction that cannot fit one atomic 96-op unit is prepared in a
-**new approved repo pair**, not incrementally exposed as an inconsistent existing
-public head. Initial upload chunks have at most 90 payload operations plus controls;
-the new public repo contains only private-verified bytes and is prominently marked
-incomplete until a final validated root/card is committed. No root activation,
-consumer cutover or default dataset config is permitted before that final pinned
-verification. The partial tree is still publicly visible; it is not a security
-boundary. If even that exposure is unacceptable, repository-visibility promotion
-needs a different, separately approved protocol; runtime must not auto-flip it.
+| Scope | t | Full selection reserve M (MiB) | Scattered 60-pair proxy ops / MiB before caps | Capped distinct groups g / current files U | Reserved ops / MiB after group cap | Hard daily ceiling |
+|---|---:|---:|---:|---:|---:|---|
+| Seoul | 1 | 11.426 | 42 / 297.841 | 17 / 34 | **42 / 297.841** | 80 / 400 MiB |
+| Seoul | 5 | 13.770 | 50 / 366.561 | 21 / 42 | **50 / 366.561** | 80 / 400 MiB |
+| Seoul | 10 | 16.699 | 60 / 452.460 | 22 / 44 | **52 / 386.085** | 80 / 400 MiB |
+| National scenario | 1 | 114.258 | 144 / 704.245 | 28 / 56 | **80 / 391.888** | 80 / 400 MiB |
+| National scenario | 5 | 137.695 | 144 / 727.682 | 26 / 52 | **76 / 395.804** | 80 / 400 MiB |
+| National scenario | 10 | 166.992 | 144 / 756.979 | 23 / 46 | **70 / 395.817** | 80 / 400 MiB |
 
-## Commit history and revision retention
+These examples explicitly do **not** prove 60 arbitrary national pairs fit. Actual
+encoded selection size, row-group overhead, provenance, per-sido skew, overflow,
+pack envelopes, repair and README/schema changes all enter the frozen measured
+delta. A smaller compressed payload can admit more; a large one fewer. Excess
+**complete pairs move to the next day**, preserving planner order/lane fairness and
+reporting deferred refresh shortfall. Fit prediction precedes collection; actual
+build is the final cap check. Persist already collected but deferred evidence
+without relabeling/recollecting it; never publish half a pair or silently alter a
+frozen published intent. A single oversized pair stops with an explicit diagnostic.
+There are **no child releases or extra routine same-day public commits**. Maintenance
+and crash restoration are exceptional, explicit and blocking, not extra quota for
+routine collection. The caps are per destination, not an 800 MiB shared allowance.
+Private state publication has its own caps in ADR-0013 and is not hidden here.
 
-At one publication day/day for 365 days, one coalesced child/day gives **365 staging
-and 365 public commits/year**; worst ordinary four children/day gives **1,460 in
-each repo/year**. Successful read-only verification/activation adds no HF commit.
-Restores, emergency withdrawals, migration and maintenance add commits. Private
-state normally adds **365 pushes/year**, not 1,460, if one push follows all daily
-children; its existing termination/persistence limitation remains. File-count
-improvements do not cure private state's 2 GiB evidence/spool or 100,000-file bound.
+## Offline Gear-CDC measurement (real public sample)
 
-Without rollover, 1/5/10 years produce 365/1,825/3,650 commits per repo in the
-one-child case, or 1,460/7,300/14,600 in the four-child case. Review at **1,500 commits
-or 12 months**, whichever comes first; prepare a successor before **2,000 commits**
-or the file warning threshold. Recovery commits count toward those thresholds.
+The superseded synthetic probe compared Parquet **column chunks**, not Xet storage
+chunks. Its percentages are removed; they were not upload estimates. This probe
+chunks the **complete encoded Parquet byte stream**, including metadata/footer.
+All scripts, input inventory, generated packs and detailed output remain in the
+session scratchpad, never the repository. Reproduction inputs are the provided
+`xet-sample/r1-data`, `r2-data`, script `xet_s_measure.py`, and `xet-s-results/results.json`.
+Run the script with Python `-I -B`, explicit `--sample`, `--output` (new directory)
+and `--arrow-cache` pointing to the already locally cached Arrow wheel. It imports
+no runtime configuration, credential module or network client.
 
-**No automatic `super_squash_history` in public or staging.** Staging SHAs are also
-recorded in release evidence. Squashing is irreversible and can make old revision
-URLs, downloads, materialization, provenance proofs and rollback unavailable;
-neither a tag nor Xet chunk dedup is a promised archival substitute. Do not claim
-that a full SHA pin by itself guarantees indefinite hosting.
+Environment: Python 3.12.13, PyArrow 26.0.1, Windows x86-64, local cached wheel.
+The small Python Gear chunker uses a seeded 256-entry 64-bit gear table
+(seed `0x584554`), `h=((h<<1)+gear[byte]) mod 2^64`, low-16-bit boundary mask,
+**8 KiB minimum / about 64 KiB target / 128 KiB maximum**, resetting at each
+boundary and file; a final tail may be smaller. This matches the requested Xet
+size parameters, **not the native xet-core table/hash/boundary protocol**. Min/max
+truncate the distribution; 64 KiB target is not an exact observed mean. Each
+content chunk is identified by SHA-256 for comparison. Results are an offline
+sensitivity proxy, not actual Xet hash, upload, xorb packing or server dedup results.
 
-Preferred approved policy: annual **repository epochs**, keeping each old repo
-identity, commit history and visibility unchanged and read-only operationally.
-Bootstrap the successor private/public pair from the last verified snapshot and
-retained logical inventory; add an explicit repo transition to new evidence and
-the dataset discovery documentation. Never rename the old repo or rewrite old
-manifest repo IDs/SHAs. Each epoch remains below the per-repo limits; the scale table
-is the cumulative logical head copied forward, not the sum of all frozen epochs.
-A ten-year archive of frozen epochs consumes more tree storage and repositories;
-Xet dedup is a storage optimization, not a retention entitlement.
+Before contains 120 K / **28,271 rows**. R2 is a complete selected snapshot of
+214 K, not 214 wholly new observations. Overlay by K and observation ID yields
+**26 re-observed K, 94 new/backfilled K, 94 unchanged K**, **67,081 rows** after.
+Months present are 202510 and 202607–202611, across Seoul's 25 districts. Data is
+sparse across 2025/2026, not a full-year or nationwide distribution. Identical
+observation IDs are checked for logical equality, not mistaken for re-observations.
 
-Full national year-10 bootstrap with 29,506+B paths would need at least
-`ceil((29,506+B)/90)` upload chunks per destination (328 when B=0), plus finalization
-and actual control overhead. A successor's history budget includes those commits;
-96 operations is enforced per exact chunk. Copy verified unchanged objects where
-possible, but download/hash verification still applies. No automatic repository
-creation or bulk history operations are approved by this ADR.
+The sample provides Parquet rows but no authenticated release envelopes.
+`service_id`/`deal_ymd` come from partition keys; `fetched_at` uses existing
+`last_seen_at`; measurement-only `producer_release_id` uses a first-seen sample
+label and `evidence_digest` the source-file SHA-256, stable for inherited rows.
+**These latter values are explicit proxies, not recovered authentic provenance.**
+The offline schema is marked `offline-S-layout-proxy/1`, not a publishable release.
+Real business rows/observation IDs remain unchanged; no synthetic replication or
+invented historical months inflate the dataset. Authentic envelope-column values
+and denser years require another fixture before claiming production reuse rates.
 
-If the owner insists on one permanent dataset ID, the default is to keep its
-history and accept/measure degradation. Any later squash requires a **new owner
-approval**, enumerating every affected public/staging pin, independently verified
-full-byte archival restore, an explicit change to the revision-availability promise,
-and a tested re-publication rollback path. An archive cannot preserve the old HF
-commit URL merely by storing the same files elsewhere.
+Writer profile: Parquet 2.6, Zstandard level 3, dictionary off, data page 1.0,
+1 MiB data-page target, 1,024 write batch, statistics on, page index/checksum off,
+Arrow schema stored, decimal-as-integer/byte-stream-split/INT96 off, no pandas or
+volatile metadata. Two row-group alternatives are **month boundaries** or fixed
+**16,384 rows across the sorted year**. CDC on uses PyArrow experimental defaults
+`min_chunk_size=262144, max_chunk_size=1048576, norm_level=0`; those are
+**pre-encoding Arrow bytes**, not Xet's 64 KiB encoded-file chunks. All combinations
+have logical multiset round-trip checks and same-build repeated-write equality.
+No Linux build was tested or cross-platform byte identity claimed.
 
-Historical pinned reads remain supported while old repos/revisions are available.
-However, rewriting `data/current` yearly paths means an older release's exact bytes
-usually are **not served at current head**. Preserve ADR-0007's refusal in that
-case; do not weaken `active_target_not_served_at_head`. To roll back current service,
-create a new, parent-bound rollback release selecting old logical observations,
-materialize/repack their verified rows and publish/verify before activation. This
-is different from viewing an immutable local/pinned historical snapshot. v2 local
-rollback remains possible only while its exact target data paths remain served.
-Withdrawal always overrides rollback eligibility.
+For each profile, pool all before-file chunk hashes. New bytes are the **sum of
+after-chunk lengths whose hashes are absent from that before pool**. Denominator
+is **all after file bytes**, byte-weighted (not average per-file percentages).
+No cross-profile reuse or possible dedup among newly introduced after chunks is
+credited. All after files changed in this sample, so changed-file-only and full
+post-state denominators coincide. “Off” below disables **Parquet CDC**, not the
+outer Gear chunker; every row uses the same outer chunking method.
 
-## Deterministic writer and offline evidence
+| Pack layout | Row groups | Parquet CDC | Files before → after | Before bytes | After bytes | New chunk bytes | New / after bytes |
+|---|---|---|---:|---:|---:|---:|---:|
+| **S sido-year** | **month** | **off** | 4 → 4 | 3,006,474 | 6,974,511 | **5,532,275** | **79.32%** |
+| S sido-year | month | on | 4 → 4 | 3,008,316 | 7,022,390 | 5,927,800 | 84.41% |
+| S sido-year | 16,384 rows | off | 4 → 4 | 2,904,717 | 6,836,281 | 6,836,281 | 100.00% |
+| S sido-year | 16,384 rows | on | 4 → 4 | 2,903,515 | 6,840,746 | 6,557,170 | 95.85% |
+| District-year | month | off | 52 → 52 | 4,058,058 | 8,745,434 | 8,514,160 | 97.36% |
+| District-year | month | on | 52 → 52 | 4,058,058 | 8,745,434 | 8,514,160 | 97.36% |
+| District-year | 16,384 rows | off | 52 → 52 | 3,440,935 | 7,392,527 | 7,392,527 | 100.00% |
+| District-year | 16,384 rows | on | 52 → 52 | 3,440,935 | 7,392,527 | 7,392,527 | 100.00% |
 
-The lock pins **PyArrow 26.0.1** and **huggingface_hub 1.33.0**. The default shell
-Python had no Arrow; a scratch Python 3.12.13 environment imported the locally cached
-26.0.1 Windows wheel, without installing into this worktree or using a network.
-Its actual `write_table` signature and installed `parquet/core.py` confirm:
+**Recommendation: S sido-year, monthly row groups, Parquet CDC off.** Monthly S
+reused 20.68% of after bytes in this proxy. Turning CDC on made **395,525 more
+bytes novel (+7.15%)**, increased after bytes by 47,879 and worsened new-byte ratio
+by 5.09 percentage points. CDC slightly helps fixed-row S grouping here but still
+loses to month/off; district files are too small/sparse to gain from its default
+page boundaries. This is not evidence to change granularity or enable experimental
+CDC. A high new-byte ratio is unsurprising with 94 backfilled K and 26 full-provenance
+re-observations. No bandwidth, cost, native-Xet reuse or wall-clock speedup is
+promised. Release-pack new bytes and metadata/verification transfers are additional
+to these current-view-only numbers and were not benchmarked as an upload session.
 
-```python
-use_content_defined_chunking={
-    "min_chunk_size": 262144,
-    "max_chunk_size": 1048576,
-    "norm_level": 0,
-}
-```
+## Commit history, in-place migration and rollback
 
-`True` selects those same defaults. The API is explicitly experimental. Chunk
-sizes count **pre-encoding** bytes, including definition/repetition levels; these
-256 KiB–1 MiB Arrow boundaries are not Xet's approximately 64 KiB storage chunks.
-`norm_level=1` or `2` trades more fragmentation for potentially more reuse. Start
-with frozen defaults, not an unmeasured claim that smaller is always better.
+One public repo identity; no repository epochs, successor repos, routine child
+releases or automatic squash. With one ordinary commit/day, 1/5/10 years add
+365/1,825/3,650 commits per destination; emergency/migration commits also count.
+**Review around 1,500 commits** (about 4.1 years at that pace), not automatic rollover.
+Keep history by default even if latency degrades. An owner-approved squash is
+eligible only after a **private scratch-repo test verifies that required tags
+survive `super_squash_history` and still resolve/download the tagged trees**.
+This offline task performs no such network test. Tag survival is a prerequisite,
+not proof that every untagged full SHA remains hosted or rollback remains possible.
+Inventory all public/staging revision dependencies, verify backups/restore and
+obtain owner approval for exact retention impact before any history rewrite.
 
-Freeze the writer profile: Parquet `version="2.6"`, `compression="zstd"`,
-`compression_level=3`, `use_dictionary=False`, `data_page_version="1.0"`,
-`data_page_size=1048576`, `write_batch_size=1024`, `write_statistics=True`,
-`write_page_index=False`, `write_page_checksum=False`, `store_schema=True`,
-`store_decimal_as_integer=False`, `use_byte_stream_split=False`,
-`use_deprecated_int96_timestamps=False`, no bloom filter/encryption or volatile
-custom metadata. Use the frozen explicit Arrow schema, ordered metadata, UTC
-microseconds and no pandas index. Pin the wheel/Arrow/Zstandard build and writer
-profile digest; a library upgrade creates a new profile and needs reproducibility
-and reuse tests. Cross-version/platform byte identity is not assumed.
+The migration decision is **in place now**, after code/review gates, not a deferred
+90-day compatibility period:
 
-Within a current file, order by requested `deal_ymd`, then `contract_date` (null
-last), stable business `fingerprint`, `record_version_id`, and canonical complete
-row bytes. Keep identical rows and their multiplicity. Start a row group at each
-month, then deterministic **16,384-row** chunks, subject to stricter uncompressed
-row-group/column limits. History orders by `(deal_ymd, fetched_at, observation_id)`
-then the same row ordering, with observation boundaries and the same row cap.
-Wide rows trigger a deterministic byte-budget split, not a compression-ratio guess.
-Do not change `fetched_at`, producer or old row provenance during compaction. New
-observations genuinely change observation IDs, record version IDs, timestamps and
-source refs across **all their rows**, even if business values barely change.
+1. Stop scheduler/serial writers, finish or explicitly recover pending v2 jobs,
+   back up trusted closed state/spool/evidence and verify an offline restore.
+   Implement versioned S reader/writer/selection, exact cap admission and migration
+   authority first. Preserve frozen v1/v2 schema/digest semantics and fail closed
+   in old readers; this ADR does not make current code accept v3.
+2. Resolve current **and retained** v2 observations, producer evidence, zeros,
+   previous links, coverage, path withdrawals and accumulated coverage shards.
+   Download/verify trusted pinned bytes in the authorized rollout, not by a listing
+   alone. Missing origins, retained bytes or ambiguous legacy tombstones block.
+   Freeze explicit old-file/observation → original-producer-pack and logical-digest
+   mappings. Migration is not recollection or renormalization with a new parser.
+3. Tag the **last verified v2 commit `v2-final`** at the actual dataset destination
+   (and retain the corresponding staging pin/tag). Verify its resolution before
+   destructive cleanup. Do not move an existing conflicting tag. Add S current,
+   original-producer release packs, selection and complete root/README. Private
+   stage and verify first, then public commit and verify exactly as usual.
+4. **Delete `data/observations/` in the same or the next commit**, with explicit
+   layout-retirement authority, **not observation withdrawal**. Retire obsolete
+   coverage shards and other legacy data paths after the inventory mapping proves
+   every retained observation is preserved. Next-commit overlap is a migration
+   boundary, not a 90-day dual head. Keep old trusted ledger evidence, not thousands
+   of duplicate public compatibility files. Do not pretend current per-file delete
+   code already implements a bounded prefix-delete migration.
+5. Count the exact migration operations and bytes separately: `Nadd_current +
+   Nadd_producer_packs + Nadd_selection + Ncontrols + Ndelete`, with all changed
+   file sizes. A reviewed HF **directory Delete**, if supported/authorized, can be
+   one API operation but must enumerate and authorize **every descendant** first;
+   per-file deletion of >=214 selected files alone already exceeds 80. The actual
+   retained count R0 is unknown. No inference from the two selected samples proves
+   migration fits 80/400 or that a single prefix deletion is available. If staging
+   preparation/cutover plus the permitted next cleanup commit cannot satisfy caps
+   with bounded folder deletes, **stop and ask the owner for a narrowly scoped
+   migration-only exception**. Do not invent a successor, child releases, unbounded
+   multi-day partial roots or a quiet cap exemption. No public incomplete root or
+   S ACTIVE is accepted. Migration is idempotent under its frozen journal and both
+   old/new exact trees remain recovery-verified until cutover completes.
+6. Compare complete v2/S current logical multisets, zero/gap coverage, cancellations,
+   provenance, previous links, pagination and retained reconstruction; test
+   observation-tombstone nonresurrection. Activate only after complete pinned
+   verification, ledger binding and workspace guards. Cold state restore under
+   ADR-0013 and local read-only query/coverage tests precede unattended Actions.
 
-CDC encourages stable encoded page bytes; it does not guarantee that only the
-inserted row's bytes change. Row-group boundaries, chunker state, compression and
-footer offsets can disturb neighbors. Xet may reuse surviving chunks, but file
-rewrites, full hashing and downloads of changed files still occur under ADR-0011.
+The public README notice must explain migration date, `v2-final` pinned loading,
+minimum S reader and layout/schema versions, default **explicit current-only**
+`data_files` (never `data/**/*.parquet`), release-pack history versus current
+selection, sparse-year coverage, zero versus uncollected, original public row
+provenance, no inferred cancellation/freshness/legal verification, exact coverage
+entry points and rollback/retention limitations. Do not publish raw/local details.
+HF viewer/index behavior needs a separately authorized smoke, not an Arrow claim.
+This design-only commit does not modify that dataset README or create the tag.
 
-A scratch-only offline probe used 36 transaction/provenance-shaped columns,
-12 monthly row groups × 2,000 synthetic rows (24,000 total), then re-observed June,
-changed its provenance and inserted one row. It used the above compression/CDC
-profile and 16,384-row cap. No operator data, credentials, HF service or native Xet
-chunker was used. Identical compressed **column chunks** were compared at Parquet
-metadata offsets; these are not Xet chunks and not uploaded-byte estimates.
-
-| Probe | CDC off | CDC on (frozen defaults) |
-|---|---:|---:|
-| Baseline file bytes | 2,318,738 | 2,287,673 |
-| Re-observed file bytes (24,001 rows) | 2,318,864 | 2,281,309 |
-| Repeated unchanged write, byte-identical | yes | yes |
-| Identical column chunks / 432 | 396 | 393 |
-| Identical compressed column bytes / baseline column bytes | 2,080,966 / 2,270,151 (91.67%) | 1,897,077 / 2,239,086 (84.73%) |
-
-The probe **does not establish a CDC win**: fixed monthly groups already isolate
-most changes, and CDC disturbed three additional whole-column chunks in this
-fixture. It confirms parameter acceptance and repeatability in one build, while
-making real Xet reuse and neighboring-page effects a rollout gate. No upload-speed,
-storage-saving or cross-platform reproducibility percentage is claimed.
-
-## One-time migration, compatibility and rollback
-
-1. Obtain explicit approval of the public structure, row-level provenance fields,
-   partial-day atomicity, rollback re-publication and repository-epoch policy.
-   Stop the scheduler/local writers; finish pending jobs on their original tested
-   code/policy revision. Back up the closed ledger, manifests, raw evidence,
-   snapshots, journals and spool. Verify restore offline. Never edit trusted digests.
-2. Implement and independently review dual v1/v2/v3 readers and v3 publication,
-   state restoration and tombstone migrations **before** a new ACTIVE pointer.
-   Old readers must fail closed on v3, never guess Hive partitions. Preserve all
-   frozen v1/v2 schema and digest behavior. This ADR itself changes none of them.
-3. Inventory trusted v2 current **and retained** observations from ledger-bound
-   origins and pinned bytes. Verify hashes/schema/rows/current secret scans and
-   withdrawn status. Missing provenance or archive bytes blocks migration; do not
-   infer evidence from a Hub listing. Freeze a bootstrap plan mapping every old
-   file hash and observation envelope to its new logical digest and physical pack.
-   Preserve zero observations and previous chains. Bootstrap does not collect data.
-4. Re-publish the entire selected view and retained archive once into the approved
-   successor repo pair, using bounded bootstrap chunks described above. Convert
-   Arrow data to v3 without reparsing provider raw with a new parser. Preserve
-   original producer IDs/times; bootstrap is the physical publisher only. Record
-   old/new full inventory roots, byte hashes, logical equality and pinned SHAs.
-   Use a dedicated reviewed bootstrap state machine, not today's 60-pair bootstrap
-   or a manual upload outside the sealed writer.
-5. Verify complete private inventory, complete public inventory and unchanged head,
-   then compare full query multisets, cancellation exclusions, exact K coverage,
-   zeros, previous links, provenance pages and pagination with v2. Confirm retained
-   observations can be reconstructed and withdrawals cannot reappear. Atomically
-   activate only after ledger binding and workspace guards pass. A cold unattended
-   state restore and MCP search/coverage test are mandatory before scheduling.
-6. Rollback before cutover simply leaves v2 ACTIVE/repo configuration unchanged.
-   After cutover, stop writers and either return to the untouched trusted v2 repo
-   and snapshot using its verified pins/serving guard, or publish a new v3 rollback
-   release for old logical selection. Public discovery/config rollback is explicit,
-   not implied by a local pointer swap. Keep the original v2 repo read-only and
-   unsquashed for at least **90 days and until explicit owner sign-off**, and retain
-   pinned historical releases thereafter under the chosen epoch policy.
-
-Do not maintain a forever-dual v2/v3 head: retaining the original per-observation
-layout alongside v3 defeats file-count reduction. If same-repo migration is chosen
-instead, v2 paths remain until all readers migrate and rollback is tested; their
-later removal needs explicit layout-retirement mappings, not observation withdrawals,
-and changes the old current-head rollback guarantee. This is a separate approved
-variant with full operation/file counts, not an implicit optimization.
-
-The **public dataset README** must say: layout/data/manifest v3 and minimum reader
-version; current-only vs history paths; explicit default `data_files` enumerating
-only current files; no broad `data/**/*.parquet` glob; year packing does not mean
-whole-year coverage; zero vs uncollected; rows' original producer/time provenance;
-latest selection is not an all-observations union; no inferred cancellation or
-freshness SLA; `legal_verified=false`; example pinned-revision loading; supported
-coverage/MCP entry points; migration date and old immutable repo/revision links;
-child-release atomicity and incomplete-bootstrap warning; epoch discovery and
-revision-retention policy; explicit rollback limitations. Do not publish raw
-payloads, secrets, operator identities or local paths. Viewer/indexing support for
-the explicit yearly config is a smoke gate, not assumed from Arrow support.
+After removal of v2 paths, historical pinned `v2-final` reads may work while the
+tag/revision is hosted, but old ACTIVE is **not necessarily served at today's head**.
+Preserve `active_target_not_served_at_head`; do not bypass it because a tag exists.
+For service rollback publish a new parent-bound S release/root selecting trusted
+old, nonwithdrawn observations from retained packs, rebuild/verify derived current,
+then activate. A local historical snapshot/pinned read is different from public
+current-view rollback. Never restore a withdrawn observation or mutate old producer
+identity. Current bytes must match the new published root, not a hypothetical
+cross-platform reconstruction of an old SHA.
 
 ## Alternatives and consequences
 
-| Option | Assessment |
+| Alternative | Assessment |
 |---|---|
-| Keep v2, just hash-shard UUID folders | Low implementation cost and preserves immutable paths, but does not reduce total files, tiny-file overhead or history growth. Rejected as the long-term solution. |
-| All observations in one mutable yearly file, filter by manifest | Fewer copies, but naive HF readers/viewer would mix versions; full-query verification would scan archives and zero provenance still needs metadata. Rejected for the default public view. |
-| Current yearly files; history only in Git | Lowest head count, but weakens explicit retained-inventory preservation and couples provenance availability to history/squash. Rejected. |
-| Province/year or a few huge monoliths | Better compression/file count, but amplifies rewrites, bounded scans and repair scope; revisit after representative measurement. |
-| Chosen current yearly plus packed history | Moderate path count, explicit public current view and retained logical provenance, at the cost of two writes/service on refresh, new row/catalog trust machinery and slower historical rollback. |
-| Immutable content-addressed generations per release | Simplifies old file availability and pointer-last publication but accumulates paths; needs reviewed GC/archival. Not silently combined with this mutable-path design. |
+| V2 with UUID prefix sharding only | Fixes a flat folder, not total files/tiny-file overhead or accumulating coverage shards. Rejected long term. |
+| Earlier mutable district-year retirement packs | Routine history rewrites, relocation/ownership machinery and extra validation; review also found retirement bytes overstated ~4x. Replaced by immutable daily producer packs. |
+| District-year current packs | More paths and worse chunk reuse in this sample; smaller isolated repairs, but not the owner's S decision. |
+| History only in Git | Smallest head but ties retained reconstruction to revision hosting/squash. Rejected: retain immutable release packs at head. |
+| Child releases / epochs / successor plus 90-day dual period | Added recovery/discovery state and compatibility trees; explicitly rejected by owner. |
+| **S: sido-year current + immutable release packs + per-sido selection** | Chosen: one authoritative producer/path, simple head inventory and daily commit, but duplicate current/history storage and larger current rewrite/repair units. |
 
-Xet does not remove local O(current/retained bytes) hashing, decoded secret scans,
-evidence traversal, snapshot storage, frozen spool growth, private state limits or
-MCP pre/post verification. Fewer larger files are primarily a layout/transfer
-improvement, not a proven latency cure. Co-locating observations also enlarges the
-blast radius of corrupt files and demands stronger row-level validation.
+Xet does not remove local O(inventory bytes/rows) hashing, decoded secret scans,
+trusted evidence traversal, full query checks, spool growth or private state limits.
+Fewer files do not prove lower verification latency. Corruption of a larger pack
+has a larger blast radius. Selection metadata/ledger history still grows, and
+indefinite observation retention grows bytes even when file counts look small.
 
-## Approval questions and rollout gates
+## Remaining owner questions and implementation gates
 
-The owner must answer these before implementation or public structure changes:
+Already decided, **not questions again**: S paths/provenance/month groups,
+one dataset identity, 80 ops/400 MiB daily cap, one ordinary commit/day, immediate
+in-place migration with `v2-final`, no children/epochs/automatic squash, separate
+ADR-0013, default CDC off and deferred Xet fast-path ADR.
 
-1. Approve current yearly packs plus packed history, the public provenance columns,
-   explicit zero-only metadata and one-time re-publication? Prefer coarser regional
-   packing instead despite larger rewrite/repair units?
-2. Accept up to four independently atomic child releases/day (partial daily progress),
-   or require all 60 pairs to become visible atomically? Accept the new job/recovery
-   contract and possible smaller batches when byte/split limits intervene?
-3. Approve successor repository epochs without renaming/deleting old repos, a
-   discovery link change and indefinite preservation of recorded public **and staging**
-   pins? If one permanent dataset ID is mandatory, which history-performance cost
-   or explicitly weakened old-pin availability is acceptable?
-4. Accept rollback by new verified re-publication when yearly paths changed, rather
-   than promising the old local-pointer toggle always works? Is the minimum 90-day
-   v2 compatibility window sufficient for external consumers?
-5. What is the authorized scope and retention budget: actual district count (the
-   code's planning discussion uses 269, not this model's 250), administrative code
-   history, number of assets, observation frequency, and continued indefinite
-   archive retention? Sale-only 2006–2010 needs a separate coverage/pair policy.
-6. Approve observed CDC behavior only after representative offline and separately
-   authorized live Xet measurements show acceptable reuse, upload latency and
-   cold-run verification cost? The synthetic test did not prove an advantage.
-7. Can the proposed national metadata, decoded-file, 512 MiB delta, disk/spool and
-   private 2 GiB state-bundle bounds be met? If not, approve a separate evidence
-   archival/state design, not deletion of provenance or blind cap increases.
-8. Approve public visibility of an explicitly incomplete bootstrap repo before
-   cutover, and verify HF viewer/config behavior plus private-to-public copy
-   permission/availability? If not, choose a separately reviewed bootstrap protocol.
+Remaining conditional decisions:
 
-Required independent review/test gates: frozen v1/v2 compatibility; v3 logical
-multiset and zero equivalence; forged row provenance and origin-cycle rejection;
-shared-file nonduplication; tombstone-after-union across repacking and epochs;
-changed Xet hash with unchanged asserted LFS hash; missing-Xet safe fallback;
-changed-file downloads at both destination SHAs; exact 96-op and byte caps;
-crashes/lost responses at every child/bootstrap boundary; history pin availability;
-rollback re-publication and cold unattended restore; national metadata memory
-limits; deterministic bytes with insert/delete/re-observation and null dates.
-Only subsequent approved implementation and supervised smoke can satisfy these
-operational gates. This documentation-only change claims none of them as passed.
+1. Approve actual nationwide district/historical-code/sido routing and timing
+   after reference anomalies and state/metadata bounds are resolved? Authorize
+   sale-only 2006–2010 only with a separate pair/coverage policy, or keep common-period
+   collection. Capacity modeling does not decide those scope questions.
+2. If the measured retained v2 migration cannot fit the same/next cutover commits
+   under 80 ops/400 MiB with safely bounded directory deletion, approve an explicit
+   one-time migration budget exception or stop until another in-place bounded plan
+   is reviewed? No exception is granted by this ADR.
+3. At ~1,500 commits, retain history and accept measured performance, or authorize
+   the prerequisite private tag-survival/restore experiment before considering
+   squash? No tag-survival or untagged-SHA preservation promise is made now.
+
+Required independent implementation gates: frozen v1/v2 compatibility; exact
+logical current/selection/release-pack equivalence and duplicate multiplicity;
+forged provenance/origin and cycle rejection; single-producer pack ownership;
+zero/gap/coverage/provenance pagination; month row groups and >64 MiB bucket
+behavior; cross-build logical equivalence without byte-identity assumptions;
+withdrawal-after-union and exact maintenance rewrite preservation; unchanged
+ADR-0011 cache fallback and changed-file downloads at both destination SHAs;
+coalesced <=80-op/<=400-MiB admission with overflow/deferred-pair fairness;
+crashes/lost responses at stage/public/cutover/cleanup boundaries; directory-delete
+allowlist safety; v2-final readability and current-head rollback refusal; national
+selection decoded-memory bounds; cold ADR-0013 state restore and read-only MCP.
+The offline measurement passed logical round trips and same-build repeat writes
+for all eight profiles; **none of these future runtime/migration gates is claimed
+passed by this documentation-only change**.
