@@ -16,7 +16,7 @@
 | 0009 | [Workspace revision 고정과 활성화 guard](0009-workspace-revision-guard.md) |
 | 0010 | [누적 batch release와 manifest shard 계약 (2026-11-12, 운영 통합 전)](0010-cumulative-batch-releases.md) |
 | 0011 | [Pinned verification proofs and disposable content cache](0011-pinned-verification-cache.md) |
-| 0012 | [Xet-aware layout v3 with row-bound provenance (proposed; user approval required)](0012-xet-layout-v3.md) |
+| 0012 | [Simple S layout: immutable release packs, in-place migration, monthly current view (owner-selected; design only)](0012-xet-layout-v3.md) |
 | 0013 | [Sharded continuation-state packs](0013-state-bundle-sharding.md) |
 
 근거는 저장소 코드·RUNBOOK·AGENTS·Git 이력과 2026-11-10 세션/구조 검토 및 PR #1 검토 기록, 2026-11-11 사용자 결정에 한정한다. 외부 오케스트레이터 기록은 출처 이름만 남기고 필요한 결론을 각 ADR에 담았으므로 읽기 위해 별도 workspace가 필요하지 않다. 대안과 재검토 조건은 현재 결정을 설명하는 기록이며 미래 기능의 구현 약속이 아니다.
