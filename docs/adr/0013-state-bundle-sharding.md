@@ -158,16 +158,52 @@ Push/pull return the value-free warning code `state_index_near_limit` at **80%**
 of encoded index capacity (this fixture: about 45,210 files / 188 days / 6.2 months).
 Plan archival at the warning, not at the misleading 13.7-month file-count horizon.
 
-For P3-1 we choose the explicitly permitted **memory preflight**, not streaming:
-push refuses `state_push_memory_budget` when the conservative sum of input file
-sizes exceeds **512 MiB**, before reading/scanning file payloads or committing.
-This separately bounds payload + new pack buffers to about 1 GiB, plus one
-256 MiB verification read and metadata/SDK/decoded-scanner overhead. It is not a
-whole-process RSS guarantee. Recheck actual bytes while scanning; free input
-payload references after packing/range verification. The persisted 2 GiB format
-and pull limits remain, but this implementation intentionally cannot push more
-than 512 MiB without reviewed streaming support or a reviewed budget change.
-This availability trade-off is explicit; do not silently raise it on a runner.
+### Streaming resource model (supersedes the 512 MiB preflight)
+
+The operator reports approximately 124 MB after four batches (95 MB accumulation,
+27 MB state and 1.2 MB manifests), growing tens of MB per daily batch. These are
+operator-provided figures, not measurements of private data by this change. A
+512 MiB aggregate push guard would block unattended persistence within weeks;
+that guard and `state_push_memory_budget` are therefore **removed**. The logical
+limit remains **2 GiB** and the individual-file/pack limit remains **256 MiB**.
+
+Under the ledger writer lock, take the consistent SQLite backup and freeze each
+allowed source into a temporary disk-backed snapshot under
+`cache/state-transfer/push-*`. Keep only paths, sizes and digests in memory, not
+an inventory of payload bytes. Scan raw bytes in 1 MiB chunks with overlap bounded
+by the longest supported secret encoding (including percent-decoded, UTF-16,
+hex and base64 matches across chunk boundaries). For Parquet, additionally open
+that one staged file, apply the existing runtime schema and advertised expansion
+limits, and scan decoded string columns batch-by-batch. No file is packed or
+uploaded until all its checks succeed.
+
+Build each pack by streaming frozen files into a temporary pack file while
+hashing the blob and pack; verify each frozen blob against its scan digest.
+`CommitOperationAdd` receives filesystem paths for packs **and the index**.
+Stream dense reused-range hashing and unproven sparse-range comparisons too.
+New pack downloads and metadata fallbacks use bounded pinned file streams with
+size/hash, cache containment, no-link, file-identity and mutation checks. They
+never materialize a whole pack in RAM. Receipt-proven sparse reuse keeps its
+existing optimization. Delete frozen inputs after range checks, retain pack files
+until commits complete, and clean temporary files on success or failure; remove
+disposable pack-download cache objects after verification. Ambiguous responses
+still require the existing fail-closed recovery; no temporary path is a receipt.
+
+Payload working memory is O(1 MiB buffers / one bounded Parquet decode batch),
+not O(total state). Index and path metadata remain separately bounded by the
+16 MiB index / 100,000-file limits; SDK/Arrow/native allocations are not a claimed
+whole-process RSS ceiling. A disk-backed fake-HF regression pushes about 20 MiB
+using <=512 KiB synthetic files with a 32 MiB logical cap (above the old scaled
+8 MiB budget) and asserts tracemalloc peak below a fixed 8 MiB bound. It also
+forbids whole-file reads of large continuation inputs and requires upload paths.
+
+The trade-off is temporary disk, not a reduced state limit: allow up to two
+logical-state copies for frozen inputs plus new packs (at most about 4 GiB), a
+SQLite backup (at most 256 MiB), one verified pack download and bounded index
+metadata, in addition to the existing source state. Reserve headroom for SDK
+cache implementation details. Disk exhaustion fails without publishing an
+incomplete index. No recovery evidence is automatically excluded to save space;
+see UNATTENDED's accumulation retention guidance.
 
 Check the complete current remote tree against the 100,000-file ceiling before
 adding packs; interrupted uploads and old layouts count too. GC can reduce an
