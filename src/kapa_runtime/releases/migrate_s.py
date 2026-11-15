@@ -163,8 +163,28 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     p._require({key(v): (v['observation_id'], v['rows'], v['status']) for v in selected} ==
                {key(v): (v['observation_id'], v['rows'], v['status']) for v in resolved['selected_partitions']},
                'layout_s_migration_equivalence_failed')
+    assert_legacy_equivalence(resolved, s.resolve(m, output.__getitem__), bindings)
     materialize(m, root, output.__getitem__, enabled=True)
     return m
+
+
+def assert_legacy_equivalence(legacy, converted, bindings):
+    """Independent coverage/provenance assertion, including gaps and previous links."""
+    from .. import pipeline as p
+    for name in ('declared', 'observed', 'zero', 'not_collected'):
+        p._require({key(v) for v in legacy['coverage'][name]} ==
+                   {key(v) for v in converted['coverage'][name]}, 'layout_s_coverage_equivalence_failed')
+    p._require(legacy['coverage']['complete'] == converted['coverage']['complete'],
+               'layout_s_coverage_equivalence_failed')
+    fields = KEY | {'producer_release_id', 'origin_digest', 'observation_id', 'run_id', 'fetched_at',
+                    'status', 'rows', 'parser_version', 'evidence_digest', 'previous_observation'}
+    expected = {}
+    for part in legacy['selected_partitions']:
+        value = {n: part[n] for n in fields}
+        value['origin_digest'] = bindings[part['producer_release_id']]
+        expected[key(part)] = value
+    actual = {key(part): {n: part[n] for n in fields} for part in converted['selected_partitions']}
+    p._require(expected == actual, 'layout_s_provenance_equivalence_failed')
 
 
 def _finish_preparation(settings, store, parent, release_id, m, *, source=None, api=None):

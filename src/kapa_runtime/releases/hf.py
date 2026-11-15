@@ -28,11 +28,15 @@ class PublishError(ValueError):
     REASONS = frozenset({"hub_metadata_invalid", "hub_auth", "hub_not_found",
                          "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown",
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
-                         "layout_s_tag_unverified"})
+                         "layout_s_tag_unverified", "layout_s_verification_incomplete"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
         self.reason = reason if reason in self.REASONS else "unknown"
+
+
+class InventoryMismatch(PublishError):
+    """Definitive mismatch with frozen expected bytes, not a transport failure."""
 
 
 def _error_reason(exc):
@@ -281,6 +285,16 @@ def _verified_promotion(repo_id, staging, report, manifest, payloads):
             or any(hashlib.sha256(payloads[f["path"]]).hexdigest() != f["sha256"] for f in manifest["files"])):
         raise PublishError("Complete private verification required for promotion")
     return _VerifiedPromotion(_PROMOTION_SEAL, repo_id, payloads)
+
+
+def _verified_s_overlay(public, staging, report, manifest, selected, overlay, baseline, parent, cache):
+    """Private-verified S plus ONLY the exact pinned destination's legacy bytes."""
+    _verified_promotion(public.repo_id, staging, report, manifest, selected)
+    if any(name not in selected and (name not in baseline or baseline[name] != body)
+           for name, body in overlay.items()) or any(overlay.get(n) != b for n, b in selected.items()):
+        raise PublishError('S overlay differs from verified destination baseline')
+    public._verify_inventory(parent, baseline, cache)
+    return _VerifiedPromotion(_PROMOTION_SEAL, public.repo_id, overlay)
 
 
 class _HubWriter:
@@ -627,11 +641,16 @@ class _HubWriter:
             raise PublishError("Hub did not return a full commit SHA")
         return result.oid
 
-    def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None):
+    def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None,
+                    preview_tree=None):
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
             raise PublishError("Default-branch head changed")
+        if preview_tree is not None:
+            # Read-only hypothetical second boundary. The actual commit path never
+            # supplies this argument and always enumerates its real pinned tree.
+            remote = sorted(preview_tree)
         removed = set(remote) - set(payloads)
         if not removed <= set(tombstones):
             raise PublishError("Unowned remote path; explicit tombstone required")
@@ -644,8 +663,9 @@ class _HubWriter:
             self._scan_path(name)
             self._inspect(payload, name)
             if name in remote:
-                previous = self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
-                                          unchanged=True)
+                previous = (preview_tree[name] if preview_tree is not None else
+                            self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
+                                           unchanged=True))
                 if previous == payload:
                     continue
                 if self._restoration is None and name.startswith(('data/observations/', 'data/releases/')):
@@ -696,14 +716,19 @@ class _HubWriter:
             raise PublishError("Full restoration revision required")
         remote = self.api.list_repo_files(self.repo_id, repo_type="dataset", revision=sha, token=self._read_token)
         if not isinstance(remote, list) or len(remote) != len(payloads) or set(remote) != set(payloads):
-            raise PublishError("Restoration inventory mismatch")
+            raise InventoryMismatch("Restoration inventory mismatch")
         self._prefetch_metadata(sha, payloads)
         for name, expected in payloads.items():
             self._scan_path(name)
             payload = self._download(name, sha, cache_dir, hashlib.sha256(expected).hexdigest())
             if len(payload) != len(expected) or hashlib.sha256(payload).digest() != hashlib.sha256(expected).digest():
-                raise PublishError("Restoration hash mismatch")
-            self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
+                raise InventoryMismatch("Restoration hash mismatch")
+            try:
+                self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
+            except PublishError as exc:
+                if exc.reason == 'local_scan':
+                    raise InventoryMismatch('Restoration content invalid') from None
+                raise
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None) -> VerificationReport:
@@ -717,7 +742,7 @@ class _HubWriter:
             raise PublishError("Revision is not bound to this manifest")
         checked, errors = [], []
         inventory = {}
-        s_payloads = {} if m['schema_version'] == 'kapa-runtime-release/3' else None
+        is_s = m['schema_version'] == 'kapa-runtime-release/3'
         try:
             self._private()
         except Exception:
@@ -818,30 +843,33 @@ class _HubWriter:
                     inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
             except Exception:
                 errors.append("retained_file_verification_failed")
-        for entry in selected:
-            try:
-                same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
-                payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
-                                         unchanged=same, full_download=entry['path'] in sampled)
-                if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
-                    errors.append("hash_mismatch")
-                    continue
-                rows = self._inspect(payload, entry['path'], schema_version=m['data_schema_version'])
-                if entry["path"].lower().endswith(".parquet") and rows != entry["rows"]:
-                    errors.append("row_count_mismatch")
-                    continue
-                checked.append(entry["path"])
-                inventory[entry["path"]] = (entry["sha256"], m["data_schema_version"])
-                if s_payloads is not None:
-                    s_payloads[entry['path']] = payload
-            except Exception:
-                errors.append("file_verification_failed")
-        if not errors and s_payloads is not None:
-            try:
-                from .layout_s import verify
-                verify(m, s_payloads.__getitem__, archive=True)
-            except Exception:
-                errors.append('layout_s_logical_verification_failed')
+        from ..storage.s_stream import proof_sources
+        with proof_sources(cache_dir, is_s) as sources:
+            for entry in selected:
+                try:
+                    same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
+                    payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
+                                             unchanged=same, full_download=entry['path'] in sampled)
+                    if hashlib.sha256(payload).hexdigest() != entry['sha256']:
+                        errors.append('hash_mismatch')
+                        continue
+                    rows = self._inspect(payload, entry['path'], schema_version=m['data_schema_version'])
+                    if entry['path'].lower().endswith('.parquet') and rows != entry['rows']:
+                        errors.append('row_count_mismatch')
+                        continue
+                    checked.append(entry['path'])
+                    inventory[entry['path']] = (entry['sha256'], m['data_schema_version'])
+                    if sources is not None:
+                        sources.put(entry['path'], payload)
+                    del payload
+                except Exception:
+                    errors.append('file_verification_failed')
+            if not errors and sources is not None:
+                try:
+                    from .layout_s import verify
+                    verify(m, sources.__getitem__, archive=True)
+                except Exception:
+                    errors.append('layout_s_logical_verification_failed')
         if not errors and set(inventory) != set(remote):
             errors.append("incomplete_verified_inventory")
         return VerificationReport(manifest_digest(m), ((self.repo_id, commit_sha),),
