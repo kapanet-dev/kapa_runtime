@@ -114,7 +114,7 @@ def mutate_index(api, change):
     tree = api.repos['owner/state']['files']
     index = json.loads(tree[b.INDEX])
     change(index)
-    index['digest'] = b.digest(b.encoded(index['files']))
+    index['digest'] = b.index_digest(index)
     api.create_commit('owner/state', operations=[CommitOperationAdd(path_in_repo=b.INDEX, path_or_fileobj=b.encoded(index))])
 
 

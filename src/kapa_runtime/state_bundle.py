@@ -29,6 +29,10 @@ MAX_FILE = 256 * 1024 * 1024
 MAX_TOTAL = 2 * 1024 * 1024 * 1024
 MAX_FILES = 100_000
 MAX_INDEX = 16 * 1024 * 1024
+PACK_TARGET = 64 * 1024 * 1024
+MAX_OPERATIONS = 90
+CHECKPOINT = '.state-transfer.json'
+PACK_PATH = re.compile(r'blobs/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})\.pack')
 ROOTS = {'state', 'accumulation', 'staging', 'manifests', 'daily'}
 INDEX = 'state-index.json'
 RECEIPT = '.state-parent.json'
@@ -44,6 +48,16 @@ def encoded(value):
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
+
+
+def pack_path(sha):
+    return f'blobs/{sha[:2]}/{sha[2:4]}/{sha}.pack'
+
+
+def index_digest(index):
+    content = index['files'] if index['format'] == 'kapa-state/1' else {
+        key: index[key] for key in ('files', 'blobs', 'packs')}
+    return digest(encoded(content))
 
 
 def allowed(name):
@@ -95,10 +109,15 @@ def validate_index(payload):
             result[key] = value
         return result
     index = json.loads(payload, object_pairs_hook=unique)
-    if set(index) != {'format', 'files', 'digest'} or index['format'] != 'kapa-state/1':
+    if not isinstance(index, dict) or index.get('format') not in ('kapa-state/1', 'kapa-state/2'):
+        raise StateBundleError('state_index_invalid')
+    keys = {'format', 'files', 'digest'}
+    if index['format'] == 'kapa-state/2':
+        keys |= {'blobs', 'packs'}
+    if set(index) != keys:
         raise StateBundleError('state_index_invalid')
     files = index['files']
-    if not isinstance(files, dict) or len(files) > MAX_FILES or digest(encoded(files)) != index['digest']:
+    if not isinstance(files, dict) or len(files) > MAX_FILES or index_digest(index) != index['digest']:
         raise StateBundleError('state_index_invalid')
     total = 0
     folded = set()
@@ -116,7 +135,68 @@ def validate_index(payload):
         raise StateBundleError('state_bundle_oversize')
     if 'state/runtime.sqlite3' not in files or 'operator-policy.json' not in files:
         raise StateBundleError('state_required_file_missing')
+    if index['format'] == 'kapa-state/2':
+        _validate_packs(index)
     return index
+
+
+def _validate_packs(index):
+    blobs, packs = index['blobs'], index['packs']
+    hashes = {entry['sha256'] for entry in index['files'].values()}
+    if (not isinstance(blobs, dict) or not isinstance(packs, dict)
+            or set(blobs) != hashes or len(packs) > MAX_FILES):
+        raise StateBundleError('state_pack_index_invalid')
+    for name, entry in packs.items():
+        match = PACK_PATH.fullmatch(name)
+        if (not match or name != pack_path(match[3]) or not isinstance(entry, dict)
+                or set(entry) != {'sha256', 'size'} or entry['sha256'] != match[3]
+                or type(entry['size']) is not int or not 0 <= entry['size'] <= MAX_FILE):
+            raise StateBundleError('state_pack_index_invalid')
+    if sum(entry['size'] for entry in packs.values()) > MAX_TOTAL:
+        raise StateBundleError('state_packs_oversize_repack_required')
+    ranges = {}
+    for sha, entry in blobs.items():
+        if (not isinstance(entry, dict) or set(entry) != {'pack', 'offset', 'length', 'sha256'}
+                or entry['sha256'] != sha or not isinstance(entry['pack'], str)
+                or entry['pack'] not in packs
+                or type(entry['offset']) is not int or entry['offset'] < 0
+                or type(entry['length']) is not int or not 0 <= entry['length'] <= MAX_FILE
+                or entry['offset'] + entry['length'] > packs[entry['pack']]['size']):
+            raise StateBundleError('state_pack_index_invalid')
+        ranges.setdefault(entry['pack'], []).append((entry['offset'], entry['length']))
+    if set(ranges) != set(packs):
+        raise StateBundleError('state_pack_index_invalid')
+    for entries in ranges.values():
+        end = 0
+        for offset, length in sorted(entries):
+            if offset < end:
+                raise StateBundleError('state_pack_overlap')
+            end = offset + length
+    for entry in index['files'].values():
+        if entry['size'] != blobs[entry['sha256']]['length']:
+            raise StateBundleError('state_pack_index_invalid')
+
+
+def _checked(payload, entry):
+    if len(payload) != entry['size'] or digest(payload) != entry['sha256']:
+        raise StateBundleError('state_content_corrupt')
+    return payload
+
+
+def _contents(writer, settings, head, index):
+    """Read one pack at a time; verify the outer object and every inner blob."""
+    if index['format'] == 'kapa-state/1':
+        for name, entry in index['files'].items():
+            yield name, _checked(_read(writer, settings, head, 'blobs/' + entry['sha256']), entry)
+        return
+    members = {}
+    for name, entry in index['files'].items():
+        ref = index['blobs'][entry['sha256']]
+        members.setdefault(ref['pack'], []).append((name, entry, ref))
+    for pack, entries in members.items():
+        payload = _checked(_read(writer, settings, head, pack), index['packs'][pack])
+        for name, entry, ref in entries:
+            yield name, _checked(payload[ref['offset']:ref['offset'] + ref['length']], entry)
 
 
 def _frozen_bytes(settings, rid, name, expected_sha256):
@@ -277,10 +357,7 @@ def pull(settings, *, api=None):
         staged = replace(settings, data_root=temp)
         try:
             index = validate_index(_read(writer, staged, head, INDEX))
-            for name, entry in index['files'].items():
-                payload = _read(writer, staged, head, 'blobs/' + entry['sha256'])
-                if len(payload) != entry['size'] or digest(payload) != entry['sha256']:
-                    raise StateBundleError('state_content_corrupt')
+            for name, payload in _contents(writer, staged, head, index):
                 target = temp / name
                 _safe_path(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -303,7 +380,7 @@ def pull(settings, *, api=None):
         return {'state': 'restored', 'commit_sha': head}
 
 
-def _remote_blob_matches(writer, settings, head, name, payload):
+def _remote_blob_matches(writer, settings, head, name, expected):
     """Trust only complete pinned LFS identity metadata; git blob IDs are SHA-1."""
     entries = writer.api.get_paths_info(writer.repo_id, [name], repo_type='dataset',
         revision=head, expand=True, token=writer._read_token)
@@ -316,28 +393,136 @@ def _remote_blob_matches(writer, settings, head, name, payload):
         if (isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha)
                 and type(size) is int and size >= 0
                 and (lfs_size is None or (type(lfs_size) is int and lfs_size == size))):
-            if sha != digest(payload) or size != len(payload):
+            if sha != expected['sha256'] or size != expected['size']:
                 raise StateBundleError('state_remote_blob_corrupt')
             return True
-    if _read(writer, settings, head, name) != payload:
+    payload = _read(writer, settings, head, name)
+    if len(payload) != expected['size'] or digest(payload) != expected['sha256']:
         raise StateBundleError('state_remote_blob_corrupt')
     return True
 
 
-def push(settings, *, initial=False, api=None):
+def _checkpoint(settings, writer, head, mode):
+    path = settings.data_root / CHECKPOINT
+    _safe_path(path)
+    _atomic_write(path, encoded({'repo': writer.repo_id, 'head': head, 'mode': mode}))
+
+
+def _start_transfer(settings, writer, head, tree, mode):
+    receipt, checkpoint = (settings.data_root / name for name in (RECEIPT, CHECKPOINT))
+    _safe_path(receipt)
+    _safe_path(checkpoint)
+    if checkpoint.exists():
+        if json.loads(checkpoint.read_bytes()) != {'repo': writer.repo_id, 'head': head, 'mode': mode}:
+            raise StateBundleError('state_parent_changed')
+        return
+    if mode == 'initial':
+        if INDEX in tree or receipt.exists():
+            raise StateBundleError('state_already_initialized')
+    elif not receipt.exists() or json.loads(receipt.read_bytes()) != {'repo': writer.repo_id, 'head': head}:
+        raise StateBundleError('state_parent_changed')
+    # Do not create a checkpoint until all local and remote preflights pass.
+
+
+def _commit(settings, writer, head, operations, mode):
+    if not operations or len(operations) > MAX_OPERATIONS:
+        raise StateBundleError('state_commit_operation_limit')
+    writer._require_head(head)
+    _checkpoint(settings, writer, head, mode)
+    result = writer.api.create_commit(writer.repo_id, repo_type='dataset', operations=operations,
+        parent_commit=head, token=writer._token, commit_message='Save private continuation state')
+    if not isinstance(result.oid, str) or not re.fullmatch('[0-9a-f]{40}', result.oid):
+        raise StateBundleError('state_commit_invalid')
+    writer._require_head(result.oid)
+    _checkpoint(settings, writer, result.oid, mode)
+    return result.oid
+
+
+def _finish_transfer(settings, writer, head):
+    writer._require_head(head)
+    receipt = settings.data_root / RECEIPT
+    _safe_path(receipt)
+    _atomic_write(receipt, encoded({'repo': writer.repo_id, 'head': head}))
+    checkpoint = settings.data_root / CHECKPOINT
+    _safe_path(checkpoint)
+    checkpoint.unlink(missing_ok=True)
+
+
+def _pack_index(files, payloads, previous=None):
+    """Reuse live old ranges, then pack only new hashes in deterministic order."""
+    blobs, packs, uploads = {}, {}, {}
+    if previous and previous['format'] == 'kapa-state/2':
+        for sha in sorted(payloads.keys() & previous['blobs'].keys()):
+            ref = previous['blobs'][sha]
+            if len(payloads[sha]) != ref['length']:
+                raise StateBundleError('state_content_corrupt')
+            blobs[sha] = ref
+            packs[ref['pack']] = previous['packs'][ref['pack']]
+    parts, offsets, size = [], [], 0
+    def flush():
+        nonlocal parts, offsets, size
+        if not parts:
+            return
+        payload = b''.join(parts)
+        sha = digest(payload)
+        name = pack_path(sha)
+        packs[name] = {'sha256': sha, 'size': len(payload)}
+        uploads[name] = payload
+        for blob_sha, offset, length in offsets:
+            blobs[blob_sha] = {'pack': name, 'offset': offset, 'length': length, 'sha256': blob_sha}
+        parts, offsets, size = [], [], 0
+    for sha in sorted(payloads.keys() - blobs.keys()):
+        payload = payloads[sha]
+        if parts and size + len(payload) > PACK_TARGET:
+            flush()
+        offsets.append((sha, size, len(payload)))
+        parts.append(payload)
+        size += len(payload)
+    flush()
+    index = dict(format='kapa-state/2', files=files, blobs=blobs, packs=packs)
+    index['digest'] = index_digest(index)
+    validate_index(encoded(index))
+    return index, uploads
+
+
+def _verify_reused_ranges(writer, settings, head, index, payloads, uploads):
+    """Bind an old range map to local bytes, not merely to a remote pack hash."""
+    members = {}
+    for sha, ref in index['blobs'].items():
+        if ref['pack'] not in uploads:
+            members.setdefault(ref['pack'], []).append((ref['offset'], sha))
+    for name, ranges in members.items():
+        entry = index['packs'][name]
+        position, hasher = 0, hashlib.sha256()
+        for offset, sha in sorted(ranges):
+            if offset != position:
+                break
+            hasher.update(payloads[sha])
+            position += len(payloads[sha])
+        else:
+            if position == entry['size']:
+                if hasher.hexdigest() != entry['sha256']:
+                    raise StateBundleError('state_content_corrupt')
+                continue
+        # Sparse live packs contain discarded ranges absent from local state.
+        # Hash the complete pinned object, then compare each reused live range.
+        packed = _checked(_read(writer, settings, head, name), entry)
+        for offset, sha in ranges:
+            payload = payloads[sha]
+            if packed[offset:offset + len(payload)] != payload:
+                raise StateBundleError('state_content_corrupt')
+
+
+def push(settings, *, initial=False, repack=False, api=None):
     with exclusive(settings):
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
-        receipt = settings.data_root / RECEIPT
-        if initial:
-            if INDEX in tree or receipt.exists():
-                raise StateBundleError('state_already_initialized')
-        else:
-            _safe_path(receipt)
-            bound = json.loads(receipt.read_bytes())
-            if bound != {'repo': writer.repo_id, 'head': head}:
-                raise StateBundleError('state_parent_changed')
+        if initial and repack:
+            raise StateBundleError('state_initial_repack_refused')
+        mode = 'initial' if initial else 'repack' if repack else 'push'
+        _start_transfer(settings, writer, head, tree, mode)
+        previous = validate_index(_read(writer, settings, head, INDEX)) if INDEX in tree else None
         secrets = tuple(writer.secret_values())
         files, payloads = {}, {}
         total = 0
@@ -348,6 +533,8 @@ def push(settings, *, initial=False, api=None):
                 destination = sqlite3.connect(backup)
                 try:
                     store._connection.backup(destination)
+                    if destination.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                        raise StateBundleError('state_ledger_corrupt')
                 finally:
                     destination.close()
                 candidates = [settings.data_root / 'operator-policy.json']
@@ -373,31 +560,69 @@ def push(settings, *, initial=False, api=None):
                     scan_secret_payload(payload, name, secrets, schema_version=None)
                     sha = digest(payload)
                     files[name] = {'sha256': sha, 'size': len(payload)}
-                    payloads['blobs/' + sha] = payload
+                    payloads[sha] = payload
                     total += len(payload)
                     if len(files) > MAX_FILES or total > MAX_TOTAL:
                         raise StateBundleError('state_bundle_oversize')
-        index = encoded({'format': 'kapa-state/1', 'files': files, 'digest': digest(encoded(files))})
-        validate_index(index)
-        scan_secret_payload(index, INDEX, secrets)
-        payloads[INDEX] = index
+        index, uploads = _pack_index(files, payloads, None if repack else previous)
+        encoded_index = encoded(index)
+        scan_secret_payload(encoded_index, INDEX, secrets)
+        tree = set(tree)
+        if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
+            raise StateBundleError('state_remote_file_limit_gc_required')
         operations = []
-        for name, payload in payloads.items():
+        for name, entry in sorted(index['packs'].items()):
             if name in tree:
-                if name.startswith('blobs/'):
-                    _remote_blob_matches(writer, settings, head, name, payload)
-                    continue
-                if _read(writer, settings, head, name) == payload:
-                    continue
-            operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
-        for name in tree:
-            if name.startswith('blobs/') and name not in payloads:
-                operations.append(CommitOperationDelete(path_in_repo=name))
-        writer._require_head(head)
-        if operations:
-            result = writer.api.create_commit(writer.repo_id, repo_type='dataset', operations=operations,
-                parent_commit=head, token=writer._token, commit_message='Save private continuation state')
-            head = result.oid
-        writer._require_head(head)
-        _atomic_write(receipt, encoded({'repo': writer.repo_id, 'head': head}))
-        return {'state': 'saved', 'commit_sha': head, 'files': len(files)}
+                _remote_blob_matches(writer, settings, head, name, entry)
+            elif name in uploads:
+                operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=uploads[name]))
+            else:
+                raise StateBundleError('state_pack_missing')
+        _verify_reused_ranges(writer, settings, head, index, payloads, uploads)
+        for start in range(0, len(operations), MAX_OPERATIONS):
+            batch = operations[start:start + MAX_OPERATIONS]
+            head = _commit(settings, writer, head, batch, mode)
+            # New uploads require full pinned byte verification, not LFS claims.
+            for operation in batch:
+                _checked(_read(writer, settings, head, operation.path_in_repo),
+                         index['packs'][operation.path_in_repo])
+        if previous != index:
+            head = _commit(settings, writer, head, [CommitOperationAdd(
+                path_in_repo=INDEX, path_or_fileobj=encoded_index)], mode)
+        _finish_transfer(settings, writer, head)
+        return {'state': 'saved', 'commit_sha': head, 'files': len(files), 'packs': len(index['packs'])}
+
+
+def _referenced(index):
+    if index['format'] == 'kapa-state/1':
+        return {'blobs/' + entry['sha256'] for entry in index['files'].values()}
+    return set(index['packs'])
+
+
+def _managed_object(name):
+    if re.fullmatch(r'blobs/[0-9a-f]{64}', name):
+        return True
+    match = PACK_PATH.fullmatch(name)
+    return bool(match and name == pack_path(match[3]))
+
+
+def gc(settings, *, api=None):
+    """Explicit current-tree GC only; never delete an index-referenced object."""
+    with exclusive(settings):
+        writer = _writer(settings, api)
+        writer._private()
+        head, tree = writer._head_tree()
+        _start_transfer(settings, writer, head, tree, 'gc')
+        if INDEX not in tree:
+            raise StateBundleError('state_not_initialized')
+        index = validate_index(_read(writer, settings, head, INDEX))
+        # A broken current bundle must not authorize destruction of recovery bytes.
+        for _name, _payload in _contents(writer, settings, head, index):
+            pass
+        referenced = _referenced(index)
+        operations = [CommitOperationDelete(path_in_repo=name) for name in sorted(tree)
+                      if _managed_object(name) and name not in referenced]
+        for start in range(0, len(operations), MAX_OPERATIONS):
+            head = _commit(settings, writer, head, operations[start:start + MAX_OPERATIONS], 'gc')
+        _finish_transfer(settings, writer, head)
+        return {'state': 'collected', 'commit_sha': head, 'deleted': len(operations)}
