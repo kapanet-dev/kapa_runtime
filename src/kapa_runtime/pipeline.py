@@ -549,11 +549,17 @@ def _publisher(settings, api=None, *, staging=False, restoration=None, read_only
     name = settings.hf_repos.get("market")
     if staging:
         name = settings.hf_staging_names.get("market", name + "-staging")
+    from .releases.verification import VerificationSession
+    try:
+        session = VerificationSession(settings.cache_dir / 'verified-content')
+    except (OSError, ValueError):
+        session = None  # Disposable cache failure always takes the full path.
     return _HubWriter(api if api is not None else _HubApi(hf_secret), settings.hf_namespace,
                        name, secret_values=lambda: secrets, role="market",
                        terms_evidence=({s: _policy(settings).get("services", {}).get(s, {}) for s in SERVICES}
                                        if restoration is None else None),
                        restoration=restoration, read_token=read_secret.reveal(), write_token=hf_secret.reveal(),
+                       verification_session=session,
                        expected_visibility="private" if staging else settings.hf_visibilities.get("market", "private"))
 
 
@@ -849,8 +855,7 @@ def _public_restore_inventory(settings, store, publisher):
                 break
         _require(report is not None, "public_restore_inventory_unverified")
         for name, digest, _ in report.verified_inventory:
-            payload = download_bytes(publisher.api, publisher.repo_id, name, revision=revision,
-                cache_dir=settings.cache_dir / "restore-frozen", token=publisher._read_token)
+            payload = publisher._download(name, revision, settings.cache_dir / 'restore-frozen', digest)
             _require(hashlib.sha256(payload).hexdigest() == digest, "public_restore_bytes_changed")
             payloads[name] = payload
     if ".gitattributes" in remote:
@@ -1087,8 +1092,6 @@ def attest_legacy(settings, *, release_id, api=None):
 def _require_target_served_at_head(settings, store, publisher, manifest):
     """An old pinned snapshot is selectable only while its bytes are served."""
     try:
-        from .releases.hf import scan_secret_payload
-        import pyarrow as pa
         head, remote = publisher._head_tree()
         from .releases.snapshot import inventory
         entries = inventory(manifest, settings.snapshots_dir / manifest['release_id'])
@@ -1096,16 +1099,18 @@ def _require_target_served_at_head(settings, store, publisher, manifest):
             tombstones = set()
             _retained_owners(settings, store, publisher.repo_id, tombstones=tombstones)
             _require(not tombstones.intersection(e['path'] for e in entries), 'tombstone_resurrection')
+        publisher._prefetch_metadata(head, [e['path'] for e in entries
+                                           if e['path'].startswith('data/') and e['path'].endswith('.parquet')])
         for entry in entries:
             name = entry['path']
             if not (name.startswith('data/') and name.endswith('.parquet')):
                 continue
             _require(name in remote, 'active_target_not_served_at_head')
-            payload = download_bytes(publisher.api, publisher.repo_id, name, revision=head,
-                cache_dir=settings.cache_dir / 'active-target-head', token=publisher._read_token)
+            payload = publisher._download(name, head, settings.cache_dir / 'active-target-head',
+                                          entry['sha256'], unchanged=True)
             _require(hashlib.sha256(payload).hexdigest() == entry['sha256'], 'active_target_not_served_at_head')
-            scan_secret_payload(payload, name, publisher.secret_values(), schema_version=manifest['data_schema_version'])
-            _require(pq.read_metadata(pa.BufferReader(payload)).num_rows == entry['rows'], 'active_target_not_served_at_head')
+            rows = publisher._inspect(payload, name, schema_version=manifest['data_schema_version'])
+            _require(rows == entry['rows'], 'active_target_not_served_at_head')
         publisher._require_head(head)
     except Exception:
         raise PipelineError('active_target_not_served_at_head') from None
