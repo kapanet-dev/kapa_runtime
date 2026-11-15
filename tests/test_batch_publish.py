@@ -222,10 +222,12 @@ def test_cached_publication_and_activation(publication, monkeypatch):
         changed = {name for name, value in state['files'].items() if parents[repo].get(name) != value}
         checked = {name for downloaded_repo, sha, name in api.downloads
                    if downloaded_repo == repo and sha == state['sha']}
-        assert checked == changed  # New content reread independently at BOTH exact commits.
+        assert changed <= checked  # New content reread independently at BOTH exact commits.
+        assert checked - changed <= set(parents[repo]) - changed
+        assert len(checked - changed) <= 2  # Bounded default unchanged-file probes.
     api.downloads.clear()
     a.p.activate(settings, release_id='B', api=api, cumulative=True)
-    assert not api.downloads
+    assert len(api.downloads) == 2  # Fresh verify probes two; head check reuses pinned evidence.
     # An absent LFS proof in a fresh invocation takes the full-download path.
     api.get_paths_info = original_metadata
     a.p.activate(settings, release_id='B', api=api, cumulative=True)

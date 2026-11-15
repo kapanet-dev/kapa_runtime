@@ -203,7 +203,8 @@ def _clean_download(cache, repo_id, revision, name, info, downloaded):
 
 
 def download_bytes(api, repo_id, name, *, revision, cache_dir, token,
-                   expected_sha256=None, verification_session=None, unchanged=False, _path_info=None):
+                   expected_sha256=None, verification_session=None, unchanged=False, _path_info=None,
+                   _force_download=False):
     """Preflight pinned size, then read a bounded regular cache blob."""
     if not isinstance(revision, str) or not SHA.fullmatch(revision) or cache_dir is None:
         raise PublishError("Pinned revision and explicit cache required")
@@ -224,7 +225,7 @@ def download_bytes(api, repo_id, name, *, revision, cache_dir, token,
             if not isinstance(expected_sha256, str) or not re.fullmatch('[0-9a-f]{64}', expected_sha256):
                 raise PublishError('Expected SHA-256 required')
             key = (repo_id, revision, name, expected_sha256)
-            if verification_session is not None:
+            if verification_session is not None and not _force_download:
                 cached = verification_session.read(key, info, unchanged=unchanged)
                 if cached is not None:
                     return cached
@@ -293,7 +294,11 @@ class _HubWriter:
     def __init__(self, api, namespace: str, repo_name: str, *,
                  role: str, terms_evidence=None,
                  secret_values: Callable[[], Iterable] = lambda: (), expected_visibility="private",
-                 restoration=None, read_token=None, write_token=None, verification_session=None):
+                 restoration=None, read_token=None, write_token=None, verification_session=None,
+                 unchanged_sample_size=2):
+        if type(unchanged_sample_size) is not int or not 0 <= unchanged_sample_size <= 32:
+            raise PublishError('Unchanged sample size must be an integer between 0 and 32')
+        self.unchanged_sample_size = unchanged_sample_size
         if not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", v)
                    for v in (namespace, repo_name)):
             raise PublishError("Explicit namespace and repository name required")
@@ -365,11 +370,25 @@ class _HubWriter:
                 # The ordinary bounded download preflight still has to succeed.
                 continue
 
-    def _download(self, name, revision, cache_dir, digest=None, *, unchanged=False):
+    def _download(self, name, revision, cache_dir, digest=None, *, unchanged=False, full_download=False):
         return download_bytes(self.api, self.repo_id, name, revision=revision,
             cache_dir=cache_dir, token=self._read_token, expected_sha256=digest,
             verification_session=self.verification_session, unchanged=unchanged,
-            _path_info=self._path_infos.get((revision, name)))
+            _path_info=self._path_infos.get((revision, name)), _force_download=full_download)
+
+    @staticmethod
+    def _same_file(prior, entry, version):
+        return (prior.get('sha256') == entry['sha256'] and prior.get('rows') == entry['rows']
+                and prior.get('data_schema_version', 'kapa-runtime-data/2') == version)
+
+    def _unchanged_sample(self, commit_sha, names):
+        """Bounded deterministic probes, not protection from a targeted writer."""
+        if not self.unchanged_sample_size:
+            return set()
+        def rank(name):
+            identity = f'{self.repo_id}\0{commit_sha}\0{name}'.encode('utf-8')
+            return hashlib.sha256(identity).digest(), name
+        return set(sorted(names, key=rank)[:self.unchanged_sample_size])
 
     def _inspect(self, payload, name, *, schema_version='kapa-runtime-data/2'):
         """Reuse decoded scan/row evidence only within this trusted invocation.
@@ -678,6 +697,7 @@ class _HubWriter:
             return VerificationReport(manifest_digest(m), (), (), ('snapshot_resolution_failed',))
         retained = {}
         unchanged = {}
+        conflicting_current = set()
         remote = []
         tree_enumerated = False
         try:
@@ -690,10 +710,17 @@ class _HubWriter:
                         or type(entry["rows"]) is not int or entry["rows"] < 0):
                     raise PublishError("Retained files require manifest evidence")
                 name = relative_path(entry["path"])
-                if name in unchanged and unchanged[name] != entry:
-                    raise PublishError('Ambiguous unchanged path ownership')
-                unchanged[name] = entry
-                if name not in current_paths:
+                if name in current_paths:
+                    if name in conflicting_current:
+                        continue
+                    if name in unchanged and unchanged[name] != entry:
+                        # The current manifest remains authoritative. Conflicting
+                        # historical evidence disables ONLY its unchanged shortcut.
+                        unchanged.pop(name)
+                        conflicting_current.add(name)
+                    else:
+                        unchanged[name] = entry
+                else:
                     if name in retained and retained[name] != [entry]:
                         raise PublishError("Ambiguous retained path ownership")
                     retained[name] = [entry]
@@ -728,6 +755,11 @@ class _HubWriter:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
         except Exception:
             errors.append("gitattributes_verification_failed")
+        sample_candidates = {entry['path'] for entry in selected
+                             if self._same_file(unchanged.get(entry['path'], {}), entry,
+                                                m['data_schema_version'])}
+        sample_candidates.update(retained)
+        sampled = self._unchanged_sample(commit_sha, sample_candidates.intersection(remote))
         self._prefetch_metadata(commit_sha, [entry['path'] for entry in selected] + list(retained))
         # Required owner paths must be present, not merely verified if listed.
         for name in sorted(retained):
@@ -736,7 +768,7 @@ class _HubWriter:
                 continue
             try:
                 payload = self._download(name, commit_sha, cache_dir, retained[name][0]['sha256'],
-                                         unchanged=True)
+                                         unchanged=True, full_download=name in sampled)
                 digest = hashlib.sha256(payload).hexdigest()
                 owner = next((e for e in retained[name] if e['sha256'] == digest), None)
                 if owner is None:
@@ -752,11 +784,9 @@ class _HubWriter:
                 errors.append("retained_file_verification_failed")
         for entry in selected:
             try:
-                prior = unchanged.get(entry['path'], {})
-                same = (prior.get('sha256') == entry['sha256'] and prior.get('rows') == entry['rows']
-                        and prior.get('data_schema_version', 'kapa-runtime-data/2') == m['data_schema_version'])
+                same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
                 payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
-                                         unchanged=same)
+                                         unchanged=same, full_download=entry['path'] in sampled)
                 if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
                     errors.append("hash_mismatch")
                     continue

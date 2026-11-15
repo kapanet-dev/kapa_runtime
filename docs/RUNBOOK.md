@@ -532,6 +532,11 @@ public 각 commit에서 반드시 다운로드한다. 누락/불일치 metadata�
 fallback하며 실패하면 거부한다. cache에는 scan/row receipt나 secret을 저장하지 않는다. 같은 호출의
 동일 hash/schema/secret 집합만 decoded scan을 재사용한다. activate는 새 session으로 다시 검사한다.
 이 cache는 writer를 중지한 뒤 비워도 되며 durable publication-spool/journal과 혼동하지 않는다.
+각 verify는 기본 최대 K=2개의 unchanged 파일도 고정 SHA에서 실제 다운로드해 expected hash와 비교한다.
+trusted Python writer의 `unchanged_sample_size`로 0..32 범위에서 설정하며 0은 표본 검사를 끈다.
+이 deterministic 표본은 HF의 pinned lfs.sha256 신뢰를 대체하지 않는다. Xet-backed 업로드의
+client-asserted SHA-256 검증 여부는 미확인이며 write token 탈취/악성 remote writer는 이 shortcut의
+보장 밖이다(ADR-0011). 불일치는 기존 오류/복구 경로로 거부한다.
 query/MCP의 full-current-inventory pre/post 검증은 변경하지 않는다. README의 기본 데이터 목록은 current 선택만 포함한다. 원격 rogue path,
 명시되지 않은 삭제, tombstone 부활, parent/head/visibility 변경을 허용하지 않는다.
 
