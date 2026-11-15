@@ -254,6 +254,7 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
         parent = p._read_manifest(settings.active_manifest)
         from .batch import _load
         journal = _load(store, release_id)
+        p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
         if journal and journal.get('rollback_requested'):
             p._require(not dry_run, 'recovery_required')
             from .publish_s import resume_rollback
