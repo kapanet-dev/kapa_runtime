@@ -9,7 +9,7 @@ import json
 
 from . import layout_s as s
 from .batch import _save, _load, _envelope, _commit
-from .hf import PublishError, _verified_promotion
+from .hf import PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay
 from .manifest import dumps_manifest, manifest_digest, relative_path
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -66,20 +66,37 @@ def _folders(old_paths):
     return result
 
 
-def _tag(writer, head):
+def _tag(writer, head, *, tag_head=None):
     """Do not move or silently adopt a conflicting v2-final tag."""
+    tag_head = tag_head or head
     refs = writer.api.list_repo_refs(writer.repo_id, repo_type='dataset', token=writer._read_token)
     tags = [tag for tag in refs.tags if tag.name == 'v2-final']
-    if len(tags) > 1 or (tags and tags[0].target_commit != head):
+    if len(tags) > 1 or (tags and tags[0].target_commit != tag_head):
         raise PublishError('Migration tag conflict', reason='layout_s_tag_conflict')
     if not tags:
         writer._require_head(head)
+        if tag_head != head:
+            raise PublishError('Original migration tag missing', reason='layout_s_tag_conflict')
         writer.api.create_tag(writer.repo_id, tag='v2-final', revision=head,
             repo_type='dataset', token=writer._token)
     info = writer.api.repo_info(writer.repo_id, repo_type='dataset', revision='refs/tags/v2-final',
                                 token=writer._read_token)
-    if getattr(info, 'sha', None) != head:
+    if getattr(info, 'sha', None) != tag_head:
         raise PublishError('Migration tag verification failed', reason='layout_s_tag_unverified')
+
+
+def _retired_tag_head(settings, store, writer, head, baseline, cache):
+    if not store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_tag_reuse'").fetchone():
+        return head
+    row = store._connection.execute('SELECT tag_head,baseline_digest FROM layout_s_tag_reuse '
+                                    'WHERE repo_id=? AND restored_head=?', (writer.repo_id, head)).fetchone()
+    if row is None:
+        return head
+    actual = inventory_digest(Spool(settings.state_db.parent / 'publication-spool').freeze(baseline))
+    if actual != row[1]:
+        raise PublishError('Retired migration baseline changed', reason='layout_s_tag_conflict')
+    writer._verify_inventory(row[0], baseline, cache)
+    return row[0]
 
 
 def _transition(store, job, m, final=None):
@@ -127,8 +144,15 @@ def _restore(settings, store, job, journal, writer, phase, cache):
     payloads = spool.replay(restore, inventory_digest(restore), restoring)
     # Exceptional restoration still has the S cap. A failure preserves the journal.
     removed = set(restoring._head_tree()[1]) - set(payloads)
-    restoring._delta_plan(payloads, head, cache, removed, folder_deletes={})
-    sha = restoring._restore_journal(bounded=True, cache_dir=cache)
+    try:
+        restoring._delta_plan(payloads, head, cache, removed, folder_deletes={})
+        sha = restoring._restore_journal(bounded=True, cache_dir=cache)
+    except PublishError as exc:
+        if exc.reason == 'layout_s_commit_cap':
+            journal['restore_budget_blocked'] = phase
+            _save(store, job, journal)
+            raise p.PipelineError('layout_s_restore_budget_exceeded') from None
+        raise
     evidence = store.promotion(job)
     evidence['public_commit_sha'] = sha
     store.save_promotion(job, evidence)
@@ -258,34 +282,38 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         mapped_retirements = set().union(set(), *map(set, folders.values()))
         mapped_retirements.update(name for name in retired if name == 'quality/summary.json' or name.startswith('schemas/'))
         p._require(not migration or retired <= mapped_retirements, 'layout_s_unmapped_legacy_path')
-        overlap = dict(stage_old)
-        for name, body in public_old.items():
-            if name.startswith('data/') and name in overlap:
-                p._require(overlap[name] == body, 'immutable_path_conflict')
-            overlap[name] = body
-        overlap.update(payloads)
+        for name in set(stage_old) & set(public_old):
+            if name.startswith('data/'):
+                p._require(stage_old[name] == public_old[name], 'immutable_path_conflict')
+        overlaps = {'staging': {**stage_old, **payloads}, 'public': {**public_old, **payloads}}
         plans = {}
         for phase, writer, old, parent in (('staging', staging, stage_old, stage_parent),
                                            ('public', public, public_old, public_parent)):
-            target = overlap if migration else payloads
+            target = overlaps[phase] if migration else payloads
             tombstones = sorted(set(old) - set(target))
             _, counts = writer._delta_plan(target, parent, cache, tombstones, folder_deletes={})
-            cleanup = dict(bytes=0, ops=len(folders) + len(retired - set().union(set(), *map(set, folders.values()))),
-                           files=len(payloads)) if migration else None
-            p._require(cleanup is None or cleanup['ops'] <= s.MAX_OPS, 'layout_s_migration_budget_exceeded')
+            cleanup = None
+            if migration:
+                phase_retired = sorted(set(target) - set(payloads))
+                _, cleanup = writer._delta_plan(payloads, parent, cache, phase_retired,
+                    folder_deletes=_folders(phase_retired), preview_tree=target)
             plans[phase] = dict(add=counts, cleanup=cleanup) if migration else counts
+        tag_heads = {phase: _retired_tag_head(settings, store, writer, parent, old, cache)
+                     for phase, writer, parent, old in (('staging', staging, stage_parent, stage_old),
+                                                       ('public', public, public_parent, public_old))} if migration else {}
         if dry_run:
             return dict(state='planned', dry_run=True, release_id=job_id, **plans,
                         retired_files=len(retired), directory_delete_operations=len(folders),
-                        v2_final={'staging': stage_parent, 'public': public_parent} if migration else None)
-        entries, overlaps = spool.freeze(payloads), spool.freeze(overlap)
-        journal = dict(kind='layout-s', migration=migration, manifest=m, plans=plans,
+                        v2_final=tag_heads if migration else None)
+        entries = spool.freeze(payloads)
+        overlap_entries = {phase: spool.freeze(tree) for phase, tree in overlaps.items()}
+        journal = dict(kind='layout-s', migration=migration, manifest=m, plans=plans, tag_heads=tag_heads,
             inventory=entries, inventory_digest=inventory_digest(entries),
-            overlap=overlaps, overlap_digest=inventory_digest(overlaps),
+            overlaps=overlap_entries,
             staging_restore=spool.freeze(stage_old), public_restore=spool.freeze(public_old),
             retired=sorted(retired), folders=folders, staging_retained=stage_retained, public_retained=public_retained,
-            staging=dict(repo=staging.repo_id, parent=stage_parent, tombstones=sorted(set(stage_old) - set(overlap if migration else payloads))),
-            public=dict(repo=public.repo_id, parent=public_parent, tombstones=sorted(set(public_old) - set(overlap if migration else payloads))))
+            staging=dict(repo=staging.repo_id, parent=stage_parent, tombstones=[] if migration else sorted(set(stage_old) - set(payloads))),
+            public=dict(repo=public.repo_id, parent=public_parent, tombstones=[] if migration else sorted(set(public_old) - set(payloads))))
         _save(store, job_id, journal)
     else:
         p._require(not dry_run, 'recovery_required')
@@ -295,85 +323,88 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
                    'publication_target_changed')
     _transition(store, job_id, m)
     payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
-    overlap = spool.replay(journal['overlap'], journal['overlap_digest'], staging) if migration else payloads
+    def overlap_for(phase, writer):
+        if not migration:
+            return payloads
+        entries = journal.get('overlaps', {}).get(phase, journal.get('overlap'))
+        return spool.replay(entries, inventory_digest(entries), writer)
+    stage_overlap, public_overlap = overlap_for('staging', staging), overlap_for('public', public)
     candidate_hash = hashlib.sha256(payloads['manifests/release.json']).hexdigest()
     if migration:
         for phase, writer in (('staging', staging), ('public', public)):
             # On resume, verify the original tag, not the partially advanced head.
-            if not journal.get(phase + '_tagged'):
-                _tag(writer, journal[phase]['parent'])
-                journal[phase + '_tagged'] = True
-                _save(store, job_id, journal)
-    stage_sha = (journal['staging']['sha'] if journal.get('staging_cleanup', {}).get('attempted') else
-                 _commit(store, job_id, journal, 'staging', staging, overlap,
-                         journal['staging']['parent'], cache, guard))
-    staged_overlap = _envelope(m, staging.repo_id, stage_sha, candidate_hash)
-    retained_overlap = []
-    if migration:
-        # Bound legacy schemas/hashes from the verified frozen overlap, not S's schema.
-        retained_overlap = [{**f, 'data_schema_version': 'kapa-runtime-data/2'}
-            for f in journal['staging_retained'] if f['path'] in journal['retired']]
-        known = {f['path'] for f in retained_overlap}
-        for f in journal['public_retained']:
-            if f['path'] in journal['retired'] and f['path'] not in known:
-                retained_overlap.append(f)
-                known.add(f['path'])
-    report_overlap = staging.verify(stage_sha, staged_overlap, cache,
-        previous_files=retained_overlap, evidence_store=store)
-    if not report_overlap.passed:
-        journal['rollback_requested'] = True
-        _save(store, job_id, journal)
-        _restore(settings, store, job_id, journal, staging, 'staging', cache)
-        raise p.PipelineError('layout_s_staging_verification_failed_restored')
-    stage_final = stage_sha
-    if migration:
-        if 'staging_cleanup' not in journal:
-            journal['staging_cleanup'] = dict(repo=staging.repo_id, parent=stage_sha,
-                tombstones=journal['retired'], folders=journal['folders'])
+            _tag(writer, journal[phase]['parent'], tag_head=journal.get('tag_heads', {}).get(phase))
+            journal[phase + '_tagged'] = True
             _save(store, job_id, journal)
-        stage_final = _commit(store, job_id, journal, 'staging_cleanup', staging, payloads,
-            stage_sha, cache, guard)
-        staged = _envelope(m, staging.repo_id, stage_final, candidate_hash)
-        report = staging.verify(stage_final, staged, cache, evidence_store=store)
+    def checked(writer, sha, envelope, expected, retained=()):
+        report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)
         if not report.passed:
-            journal['rollback_requested'] = True
+            # Reports include transport/metadata failures. Only an independent
+            # frozen-tree comparison can classify a definitive integrity mismatch.
+            writer._verify_inventory(sha, expected, cache)
+            raise PublishError('S verification incomplete; resume same job', reason='layout_s_verification_incomplete')
+        writer._require_head(sha)
+        return report
+
+    def cleanup_record(phase, writer, overlap, parent):
+        if phase + '_cleanup' not in journal:
+            removed = sorted(set(overlap) - set(payloads))
+            journal[phase + '_cleanup'] = dict(repo=writer.repo_id, parent=parent,
+                tombstones=removed, folders=_folders(removed))
             _save(store, job_id, journal)
-            _restore(settings, store, job_id, journal, staging, 'staging', cache)
-            raise p.PipelineError('layout_s_staging_verification_failed_restored')
-    else:
-        staged, report = staged_overlap, report_overlap
-    staging._require_head(stage_final)
-    intent_overlap = _verified_promotion(public.repo_id, staging, report_overlap, staged_overlap, overlap)
-    def promotion_guard():
-        guard()
-        staging._require_head(stage_final)
-    public_sha = (journal['public']['sha'] if journal.get('public_cleanup', {}).get('attempted') else
-        _commit(store, job_id, journal, 'public', public, overlap,
-            journal['public']['parent'], cache, promotion_guard, intent=intent_overlap))
+
     try:
-        intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
-        checked = public.verify(public_sha, intermediate, cache,
-            previous_files=retained_overlap, evidence_store=store)
-        p._require(checked.passed, 'layout_s_public_verification_failed')
+        stage_cleanup = migration and journal.get('staging_cleanup', {}).get('attempted')
+        if not stage_cleanup:
+            stage_sha = _commit(store, job_id, journal, 'staging', staging, stage_overlap,
+                journal['staging']['parent'], cache, guard)
+            staged_overlap = _envelope(m, staging.repo_id, stage_sha, candidate_hash)
+            retained = [f for f in journal['staging_retained'] if f['path'] in set(stage_overlap) - set(payloads)]
+            report = checked(staging, stage_sha, staged_overlap, stage_overlap, retained)
+        else:
+            stage_sha = journal['staging']['sha']
+        stage_final = stage_sha
         if migration:
-            if 'public_cleanup' not in journal:
-                journal['public_cleanup'] = dict(repo=public.repo_id, parent=public_sha,
-                    tombstones=journal['retired'], folders=journal['folders'])
-                _save(store, job_id, journal)
+            cleanup_record('staging', staging, stage_overlap, stage_sha)
+            stage_final = _commit(store, job_id, journal, 'staging_cleanup', staging, payloads,
+                stage_sha, cache, guard)
+        staged = _envelope(m, staging.repo_id, stage_final, candidate_hash)
+        report = checked(staging, stage_final, staged, payloads)
+        def promotion_guard():
+            guard()
+            staging._require_head(stage_final)
+        public_cleanup = migration and journal.get('public_cleanup', {}).get('attempted')
+        if not public_cleanup:
+            if migration:
+                baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public)
+                intent = _verified_s_overlay(public, staging, report, staged, payloads, public_overlap,
+                    baseline, journal['public']['parent'], cache)
+            else:
+                intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
+            public_sha = _commit(store, job_id, journal, 'public', public, public_overlap,
+                journal['public']['parent'], cache, promotion_guard, intent=intent)
+            intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
+            retained = [f for f in journal['public_retained'] if f['path'] in set(public_overlap) - set(payloads)]
+            checked(public, public_sha, intermediate, public_overlap, retained)
+        else:
+            public_sha = journal['public']['sha']
+        if migration:
+            cleanup_record('public', public, public_overlap, public_sha)
             intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
             public_sha = _commit(store, job_id, journal, 'public_cleanup', public, payloads,
                 public_sha, cache, promotion_guard, intent=intent)
         final = _envelope(m, public.repo_id, public_sha, candidate_hash,
             dict(repo_id=staging.repo_id, commit_sha=stage_final))
-        checked = public.verify(public_sha, final, cache, evidence_store=store)
-        p._require(checked.passed, 'layout_s_public_verification_failed')
-    except Exception:
+        checked(public, public_sha, final, payloads)
+    except InventoryMismatch:
+        # Non-integrity errors never enter restoration, especially after cleanup.
         journal['rollback_requested'] = True
         _save(store, job_id, journal)
-        _restore(settings, store, job_id, journal, public, 'public', cache)
-        _restore(settings, store, job_id, journal, staging, 'staging', cache)
+        for phase, writer in (('public', public), ('staging', staging)):
+            if journal[phase].get('sha') or journal.get(phase + '_cleanup', {}).get('sha'):
+                _restore(settings, store, job_id, journal, writer, phase, cache)
         store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job_id,))
-        raise
+        raise p.PipelineError('layout_s_integrity_failure_restored') from None
     public._require_head(public_sha)
     staging._require_head(stage_final)
     journal['final_manifest'] = final

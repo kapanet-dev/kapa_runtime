@@ -47,7 +47,7 @@ def test_s_mcp_adapter_envelope_and_no_matching_coverage(migration, monkeypatch)
     searched = server.tools['search_transactions']({})
     assert searched['status'] == 'no_data' and set(searched['data']) == {'rows', 'total'}
     assert searched['coverage']['release']['scope'] == 'digest-bound-exact-sets'
-    assert searched['verification']['scope'] == 'full-current-inventory-pre-post'
+    assert searched['verification']['scope'] == 'query-current-files-pre-post'
     covered = server.tools['get_data_coverage']({'lawd_code': '99999'})
     assert covered['status'] == 'no_data' and covered['data']['total'] == 0
     assert covered['legal_verified'] is False
@@ -141,7 +141,7 @@ def test_failed_public_verification_restores_both_repositories(migration, cleanu
                 api.repos[repo]['files'][name] = b'invalid'
         return result
     api.create_commit = tamper
-    with pytest.raises(a.p.PipelineError, match='layout_s_public_verification_failed'):
+    with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     for repo in api.repos:
         assert api.repos[repo]['files'] == baseline[repo]

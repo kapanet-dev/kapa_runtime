@@ -124,12 +124,12 @@ def test_s_multiset_digest_canonical_extra_and_timezone():
         s.canonical_row(b)
 
 
-def test_month_groups_cannot_be_replaced_by_small_row_groups():
+def test_split_month_groups_still_check_duplicate_multiplicity():
     m, payloads, _ = candidate()
     name = m['current_files'][0]['path']
     rows = s._rows(payloads[name], name)[1] * 2
     replace_current(m, payloads, rows, groups=1)
-    with pytest.raises(ManifestError, match='monthly row groups'):
+    with pytest.raises(ManifestError, match='row count mismatch'):
         s.verify(m, payloads.__getitem__)
 
 

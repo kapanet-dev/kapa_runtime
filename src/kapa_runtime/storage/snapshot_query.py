@@ -123,8 +123,10 @@ class SnapshotInventory:
             from ..releases import layout_s as s
             # S selection has its own explicit 64 MiB per-file limit, not v2's JSON limit.
             def s_load(name):
-                payload = read_metadata(self.root / relative_path(name), as_bytes=True,
-                    max_bytes=min(s.MAX_SELECTION, metadata_budget - self.metadata_bytes))
+                from .s_stream import checked_source
+                maximum = min(s.MAX_SELECTION, metadata_budget - self.metadata_bytes)
+                with checked_source(self.root / relative_path(name), maximum=maximum) as (stream, size):
+                    payload = stream.read(maximum + 1)
                 self.metadata_bytes += len(payload)
                 check_budget()
                 return payload
@@ -150,11 +152,27 @@ class SnapshotInventory:
         if self.is_s:
             from ..releases import layout_s as s
             try:
-                for entry in self.entries:
-                    if file_digest(self.root / relative_path(entry['path'])) != entry['sha256']:
-                        raise ValueError('local_hash_mismatch')
-                s.verify(self.manifest, lambda name: read_metadata(
-                    self.root / relative_path(name), as_bytes=True, max_bytes=256 * 1024 * 1024))
+                chosen = None if entries is None else {f['path'] for f in entries}
+                if chosen is not None:
+                    if not chosen <= {f['path'] for f in self.entries}:
+                        raise ValueError('unbound verification entry')
+                    chosen = {name for name in chosen if name.startswith('data/current/')}
+                refs = self.manifest['current_files'] if chosen is None else s.current_closure(
+                    self.manifest, chosen)[0]
+                controls = [f for f in self.entries if not f['path'].startswith('data/current/')]
+                from .s_stream import checked_source
+                sizes = {r['path']: r['size'] for r in self.manifest['selection_files']}
+                for entry in controls:
+                    name = entry['path']
+                    with checked_source(self.root / relative_path(name), maximum=sizes.get(name, s.MAX_ROOT)) as (stream, size):
+                        if name in sizes and size != sizes[name]:
+                            raise ValueError('local_size_mismatch')
+                        if hashlib.file_digest(stream, 'sha256').hexdigest() != entry['sha256']:
+                            raise ValueError('local_hash_mismatch')
+                # Parquet paths are opened as checked bounded streams, not read
+                # through the 16-MiB JSON metadata reader or accumulated in RAM.
+                s.verify(self.manifest, lambda name: self.root / relative_path(name),
+                         current_paths=None if chosen is None else [r['path'] for r in refs])
             except Exception as exc:
                 raise SnapshotIntegrityError('S current inventory unverified') from exc
             return
