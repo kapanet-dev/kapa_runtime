@@ -25,7 +25,7 @@ SHA = "a" * 40
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
+def settings(tmp_path, monkeypatch, fixed_provider_clock):
     for env in ENV_NAMES.values():
         monkeypatch.delenv(env, raising=False)
     for name in ("provider.fake", "hub.fake"):
