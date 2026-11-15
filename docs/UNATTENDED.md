@@ -7,6 +7,18 @@ suite passes on the identical GitHub SHA. Existing required CI names are unchang
 Complete the RUNBOOK ACTIVE v2 bootstrap and supervised smoke gate first. No
 workflow grants terms approval, expands scope or sets the smoke flag for you.
 
+For the owner-selected S layout, complete the supervised **S layout cutover** in
+RUNBOOK before re-enabling scheduling. `migrate-layout-s` defaults to preview and
+requires `--apply` for writes. State packs retain S frozen current/selection/producer
+files and the cutover spool/journal; cold reconstruction supports both v2 and S.
+Verify a fresh empty-root pull and read-only query/coverage after cutover. Keep the
+same public/staging/state identities. Ordinary S publication is one bounded commit
+per destination; its 80-operation / 400-MiB cap is separate from this document's
+90-operation private-state cap. New withdrawals or unexpected actual pair overflow
+stop for reviewed recovery; unattended runs never grant maintenance rewrite or cap
+exceptions. Legacy v2 pending jobs must be finished before migration, not silently
+converted while a writer is running.
+
 ## One-time operator setup
 
 1. Stop and disable local scheduling. Finish pending local work on its original
