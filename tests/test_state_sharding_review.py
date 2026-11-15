@@ -92,7 +92,7 @@ def test_receipt_bound_sparse_ranges_need_no_download(state, monkeypatch, bound_
     assert (evidence in reads) is not bound_receipt
 
 
-def test_compact_index_measured_cost_and_legacy_expanded_read():
+def test_compact_index_measured_cost_and_legacy_expanded_read(tmp_path):
     files, payloads = {}, {}
     for number in range(1000):
         payload = f'raw-{number}'.encode()
@@ -102,7 +102,11 @@ def test_compact_index_measured_cost_and_legacy_expanded_read():
     sha = b.digest(b'db')
     payloads[sha] = b'db'
     files['state/runtime.sqlite3'] = files['operator-policy.json'] = {'sha256': sha, 'size': 2}
-    value, _ = b._pack_index(files, payloads)
+    sources = {}
+    for sha, payload in payloads.items():
+        sources[sha] = tmp_path / sha
+        sources[sha].write_bytes(payload)
+    value, _ = b._pack_index(files, sources, directory=tmp_path)
     wire = b.encode_index(value)
     compact = json.loads(wire)
     assert isinstance(compact['packs'], list)
@@ -149,13 +153,13 @@ def test_index_eighty_percent_warning_is_value_free(state, monkeypatch):
     assert not b._warnings(current(api))
 
 
-def test_memory_preflight_precedes_content_scans_and_commits(state, monkeypatch):
+def test_total_preflight_precedes_content_scans_and_commits(state, monkeypatch):
     settings, api = state
-    monkeypatch.setattr(b, 'MAX_MEMORY_INPUT', 1)
+    monkeypatch.setattr(b, 'MAX_TOTAL', 1)
     def forbidden(*args, **kwargs):
-        pytest.fail('payload scan must not start before memory preflight')
+        pytest.fail('payload scan must not start before logical-size preflight')
     monkeypatch.setattr(b, 'scan_secret_payload', forbidden)
-    with pytest.raises(b.StateBundleError, match='^state_push_memory_budget$'):
+    with pytest.raises(b.StateBundleError, match='^state_bundle_oversize$'):
         b.push(settings, initial=True, api=api)
     assert not api.commits
     assert not (settings.data_root / b.CHECKPOINT).exists()
