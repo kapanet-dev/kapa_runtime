@@ -854,7 +854,8 @@ def _public_restore_inventory(settings, store, publisher):
                 break
         _require(report is not None, "public_restore_inventory_unverified")
         for name, digest, _ in report.verified_inventory:
-            payload = publisher._download(name, revision, settings.cache_dir / 'restore-frozen', digest)
+            payload = publisher._download(name, revision, settings.cache_dir / 'restore-frozen', digest,
+                                          unchanged=True)
             _require(hashlib.sha256(payload).hexdigest() == digest, "public_restore_bytes_changed")
             payloads[name] = payload
     if ".gitattributes" in remote:
