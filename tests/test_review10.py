@@ -82,14 +82,15 @@ def test_collection_metadata_checked(settings, monkeypatch, operation, linked_an
 def test_all_json_metadata_reparse_checked(tmp_path, monkeypatch, name):
     target = tmp_path / name
     target.write_text('{}')
-    original = Path.stat
+    # lstat no longer delegates to Path.stat in CPython 3.14.
+    original = Path.lstat
     def reparse(path, *args, **kwargs):
         result = original(path, *args, **kwargs)
         if path == target:
             from types import SimpleNamespace
             return SimpleNamespace(st_mode=result.st_mode, st_file_attributes=0x400)
         return result
-    monkeypatch.setattr(Path, 'stat', reparse)
+    monkeypatch.setattr(Path, 'lstat', reparse)
     with pytest.raises(ValueError, match='reparse'):
         read_json(target)
 

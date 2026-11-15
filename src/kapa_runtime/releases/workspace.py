@@ -30,9 +30,9 @@ def _trusted_owner(repo: Path, trusted_repo_owners: tuple[str, ...]) -> None:
         trusted = current_owner_ids() | {value.casefold() for value in trusted_repo_owners}
         # A separate git directory/config can have a different owner from the tree.
         marker = repo / ".git"
-        marker_info = marker.lstat()
         if _is_link(marker):
             raise OSError()
+        marker_info = marker.lstat()
         paths = [repo, marker]
         # Establish checkout/marker trust without reading the gitdir pointer.
         if any(not owner_ids(path).intersection(trusted) for path in paths):
@@ -154,18 +154,20 @@ def _bounded_git_output(command: list[str], env: dict[str, str],
 def _metadata_present(path: Path) -> bool:
     """Probe metadata without contacting a symlink/reparse target."""
     try:
-        path.lstat()
+        if _is_link(path):
+            raise OSError()
     except FileNotFoundError:
         return False
-    if _is_link(path):
-        raise OSError()
     return True
 
 
 def _is_link(path: Path) -> bool:
-    info = path.lstat()
-    return stat.S_ISLNK(info.st_mode) or bool(
-        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    from ..path_safety import checked_path
+    try:
+        checked_path(path)
+    except ValueError:
+        return True
+    return False
 
 
 def _bound_git_dir(repo: Path) -> Path:
@@ -194,9 +196,9 @@ def _inspect(repo: Path, trusted_repo_owners: tuple[str, ...]) -> Path:
     # Check the checkout before even probing its marker: a child lstat would
     # already traverse a reparse checkout (including a remote target).
     try:
-        info = repo.lstat()
         if _is_link(repo):
             raise WorkspaceError("workspace_repository_unsafe_config")
+        info = repo.lstat()
         if not stat.S_ISDIR(info.st_mode):
             raise WorkspaceError("workspace_revision_unavailable")
         (repo / ".git").lstat()
@@ -328,15 +330,13 @@ def capture(settings) -> tuple[dict, list[dict]]:
         repo = settings.workspace / name
         key = "pacappkor/" + name
         try:
-            repo.lstat()
+            if _is_link(repo):
+                raise WorkspaceError("workspace_revision_unavailable")
+            present = True
         except FileNotFoundError:
             present = False
         except OSError:
             raise WorkspaceError("workspace_revision_unavailable") from None
-        else:
-            if _is_link(repo):
-                raise WorkspaceError("workspace_revision_unavailable")
-            present = True
         if not present:
             revisions[key] = None
             warnings.append({"code": "workspace_repository_unavailable", "repo": key})

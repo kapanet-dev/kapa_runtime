@@ -59,17 +59,9 @@ class WrittenFile:
 
 
 def _safe_path(path: Path) -> None:
-    """Refuse links, including Windows junction/reparse point ancestors."""
-    import stat
-    for part in (path, *path.parents):
-        if part.is_symlink():
-            raise ValueError("linked storage paths are forbidden")
-        try:
-            info = part.lstat()
-        except FileNotFoundError:
-            continue
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-            raise ValueError("linked or reparse storage paths are forbidden")
+    """Refuse links/reparse ancestors before probing descendants or writing."""
+    from ..path_safety import checked_path
+    checked_path(path, allow_missing=True)
 
 
 def _row(record: TransactionRecord) -> dict:

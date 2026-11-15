@@ -81,10 +81,11 @@ class VerificationReport:
 
 
 def _no_links(path: Path) -> None:
-    for component in (path, *path.parents):
-        info = component.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise PublishError("Symlinks and reparse points are forbidden")
+    from ..path_safety import checked_path
+    try:
+        checked_path(path)
+    except ValueError:
+        raise PublishError("Symlinks and reparse points are forbidden") from None
 
 
 MAX_DECODED_ROWS = 2_000_000

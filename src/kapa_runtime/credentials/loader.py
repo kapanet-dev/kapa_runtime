@@ -68,10 +68,11 @@ def _read_file(path: Path) -> tuple[str | None, str | None]:
     value = None
     try:
         absolute = Path(os.path.abspath(path))
-        for part in (*reversed(absolute.parents), absolute):
-            info = os.lstat(part)
-            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-                return None, "unsafe_link"
+        from ..path_safety import checked_path
+        try:
+            info = checked_path(absolute)
+        except ValueError:
+            return None, "unsafe_link"
         if not stat.S_ISREG(info.st_mode):
             return None, "not_regular_file"
         # O_NOFOLLOW closes the leaf symlink race on platforms that provide it.

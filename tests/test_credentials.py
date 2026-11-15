@@ -81,7 +81,7 @@ def test_symlinks_rejected(settings, tmp_path, parent):
 
 
 def test_windows_reparse_rejected(settings, monkeypatch):
-    original = os.lstat
+    original = Path.lstat
     leaf = settings.credential_files["rone"]
     leaf.write_text("TESTKEY-not-real")
     def fake(path):
@@ -89,7 +89,7 @@ def test_windows_reparse_rejected(settings, monkeypatch):
         if Path(path) == leaf:
             return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=0x400)
         return info
-    monkeypatch.setattr(loader.os, "lstat", fake)
+    monkeypatch.setattr(Path, "lstat", fake)
     assert diagnose("rone", settings, {})["error_code"] == "unsafe_link"
 
 

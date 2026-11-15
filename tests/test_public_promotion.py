@@ -459,17 +459,17 @@ def test_orphan_metadata_reparse_rejected_before_read(settings, monkeypatch):
     root.mkdir(parents=True)
     metadata = root / 'collection.json'
     metadata.write_text('{}')
-    original_stat = Path.stat
+    original_lstat = Path.lstat
     original_read = Path.read_text
-    def fake_stat(path, *a, **k):
+    def fake_lstat(path, *a, **k):
         if path == metadata:
             return SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        return original_stat(path, *a, **k)
+        return original_lstat(path, *a, **k)
     def no_read(path, *a, **k):
         if path == metadata:
             pytest.fail('linked metadata read before safety check')
         return original_read(path, *a, **k)
-    monkeypatch.setattr(Path, 'stat', fake_stat)
+    monkeypatch.setattr(Path, 'lstat', fake_lstat)
     monkeypatch.setattr(Path, 'read_text', no_read)
     with http() as client, pytest.raises(ValueError, match='reparse'):
         p.collect(settings, service=p.SERVICES[0], lawd_code='11110', deal_ymd='202510', release_id='orphan', client=client)
