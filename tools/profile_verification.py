@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -32,10 +33,11 @@ def main():
     from _pytest.monkeypatch import MonkeyPatch
     from test_verification_profile import profile
     from kapa_runtime.releases import hf
+    git_env = {**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'}
     source = subprocess.run(
-        ['git', '--no-pager', '-C', str(repo), 'show',
+        ['git', '--no-pager', '-c', 'protocol.allow=never', '-C', str(repo), 'show',
          f'{args.baseline}:src/kapa_runtime/releases/hf.py'],
-        check=True, capture_output=True, timeout=30).stdout.decode('utf-8')
+        env=git_env, check=True, capture_output=True, timeout=30).stdout.decode('utf-8')
     # This runs only trusted repository code at the caller's explicit local pin.
     baseline = ModuleType('kapa_runtime.releases._profile_baseline')
     baseline.__package__ = 'kapa_runtime.releases'
