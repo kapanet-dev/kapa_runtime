@@ -142,7 +142,7 @@ def _plan(settings, store, resolved, policy, clock):
         # Persist real work, not an empty terminal job, so tomorrow can resume it.
         plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage,
                         budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
-    if resolved['schema_version'] == 'kapa-runtime-release/3':
+    if resolved.get('schema_version') == 'kapa-runtime-release/3':
         from .releases.s_accumulation import admit_pairs
         accepted, deferred = admit_pairs(list(plan.items), resolved)
         if deferred:
