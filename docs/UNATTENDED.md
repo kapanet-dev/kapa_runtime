@@ -22,8 +22,18 @@ converted while a writer is running.
 S cleanup recovery is forward-only for transport/rate-limit/download/metadata
 failures: keep the same job ID and retry pinned S verification. A daily STOP may
 still require the normal supervised clear-stop procedure; do not retire a sound
-S tree to bypass it. Definitive integrity rollback exceeding its budget reports
-`layout_s_restore_budget_exceeded` with both journals intact. Only after a fully
+S tree to bypass it. Only independently confirmed physical differences authorize
+recovery; inspection/allocation/scanner faults on hash-matching bytes do not.
+The public parent is checked before cleanup and its distinct
+`layout_s_baseline_verification_failed` stop never restores staging. Confirmed
+owned-S corruption first gets capped exact forward repair (at most two attempts).
+Fallback integrity restoration exceeding its budget reports
+`layout_s_restore_budget_exceeded` with both journals intact. Three identical
+failures on byte-identical contents instead enter non-destructive `operator-review`;
+use the RUNBOOK's explicit `resume-layout-s-review` preview/apply after investigation,
+then retry the original job ID. Cold state pull reconstructs the exact frozen
+snapshot for review jobs while retaining the terminal gate; the fixture-revision
+fence also treats them as pending. No automatic retry bypasses that gate. Only after a fully
 verified v2 restoration may the operator use `retire-layout-s-migration` preview /
 explicit apply to archive the failed job and permit a new ID; original `v2-final`
 heads are verified and reused, never moved. See RUNBOOK for tag receipt semantics.

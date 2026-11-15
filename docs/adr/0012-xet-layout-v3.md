@@ -631,18 +631,43 @@ Transport errors, rate limiting and incomplete downloads/metadata never constitu
 proof of corruption. After a cleanup is attempted, resume the same frozen S tree
 forward: acknowledge/adopt a commit only after exact pinned inventory verification,
 then retry the remaining checks. A non-integrity error leaves the job resumable.
-Only a definitive comparison against frozen expected bytes/inventory can request
-restoration. If that exceptional restore exceeds a cap, stop with
-`layout_s_restore_budget_exceeded` and preserve both journals, rather than treating
-it as an ordinary forward-publication cap or retrying a destructive rollback on
-transient failure. This policy also applies to private staging.
+A difference is definitive only after an independent second pinned read confirms
+that same size/hash/tree difference; confirmation bypasses receipts and prefetched
+metadata and uses a separate content-download cache. Inspection failures after an
+expected hash matches never become `InventoryMismatch`. Contradictory reads remain
+resumable (`layout_s_read_inconsistent`). The immutable public v2 parent is proven
+before any cleanup, and parent proof failure has its own resumable
+`layout_s_baseline_verification_failed` code, never owned-S recovery authority.
+A confirmed difference in our acknowledged S tree prefers a sealed, journal-bound
+forward repair of the exact frozen bytes (at most two attempts per destination).
+Public repair also requires private-verification promotion authority; immutable
+producer paths may be repaired only with their original exact expected bytes.
+Every exceptional repair retains the 80-op/400-MiB, visibility, current-secret and
+parent/CAS gates. Before repair or fallback restoration, unknown acknowledgements
+at both destinations are resolved by exact inventory comparison; foreign heads or
+unowned paths refuse. Only measured inability/exhaustion of forward repair permits
+bounded exact restoration. If that restore exceeds a cap,
+`layout_s_restore_budget_exceeded` preserves both journals for owner review.
+This policy also applies to private staging.
+
+Three identical verification failures on byte-identical phase/commit contents enter
+an atomic, non-destructive `operator-review` job/journal state. Successful
+intermediate envelopes do not erase a deterministic final-envelope failure.
+`resume-layout-s-review` is the explicit operator preview/apply acknowledgement:
+it rechecks both configured targets against frozen inventories, refuses changed
+content or pending restoration, and atomically clears only this local review gate
+and its counters. It neither rewrites data nor changes the frozen intent or grants
+schema/secret-policy approval. Ordinary retries cannot bypass the terminal gate.
+The RUNBOOK gives the commands and same-ID retry procedure.
 
 `retire-layout-s-migration` is a separate operator-only preview/apply command. It
 can retire a blocked/rolled-back migration only after both current destinations
 are verified byte-for-byte as the frozen v2 baseline and no restoration journal is
-pending. It preserves the old journal as immutable audit evidence and quarantines
-the failed release; no observation, snapshot or spool blob is deleted. New IDs can
-then be planned. Existing `v2-final` tags must still resolve to the exact original
+pending. Journal repo IDs must equal configured targets. Quarantine, journal
+archival, tag-reuse receipt and job retirement share one SQLite transaction.
+It preserves the old journal as immutable audit evidence and quarantines the failed
+release; no observation, snapshot or spool blob is deleted. New IDs can then be
+planned. Existing `v2-final` tags must still resolve to the exact original
 recorded tagged heads. A conflicting/missing tag refuses; tags are never moved.
 Because a restoration commit has a new OID, retirement may record an explicit
 local binding between that fully verified restored head and the **same original**
