@@ -202,6 +202,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 p._require({**actual, 'previous_observation': None} == evidence['partition'], 'frozen_batch_changed')
         staging = p._publisher(settings, api, staging=True)
         public = p._publisher(settings, api)
+        staging.verification_session = public.verification_session
         # Dry-run never creates a repository or sends a commit. Existing targets
         # are required so counts are exact, not estimates against an empty tree.
         if not dry_run:
