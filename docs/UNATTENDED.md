@@ -82,14 +82,18 @@ journals, and daily STOP/pending. It excludes snapshot trees, runtime configs,
 credentials, caches, locks, WAL, SHM and SQLite `-journal` files. Frozen pending
 snapshots retain generated README/shard metadata alongside immutable evidence,
 not a snapshot backup. Unchanged packs are compared against pinned-head LFS
-SHA-256/size metadata and omitted from commit operations. Missing or ambiguous
-metadata falls back to downloading and comparing bytes; mismatches refuse.
+SHA-256/size metadata and omitted from commit operations. A verified receipt
+matching repo, exact immutable head and index digest also proves unchanged
+ordinary git objects with matching size and full git OID metadata; the git SHA-1
+is not treated as SHA-256. Contradictory size/LFS metadata still refuses, and
+malformed metadata or unbound legacy receipts take full-download fallback.
 Push also binds reused offsets to local content: fully occupied packs are hashed
-from local ranges. Sparse ranges already verified by a receipt matching repo,
-exact head and index digest need no extra range download. Legacy/mismatched
-receipts fall back to pinned downloads and live-range comparisons. Missing LFS
-proof still requires downloads; with LFS proof, daily payload downloads stay
-O(new packs), although metadata requests and local hashing remain O(history).
+from local ranges. Sparse ranges already verified by that exact receipt need no
+extra range download; legacy/mismatched receipts require live-range comparison.
+Daily payload downloads stay O(new packs) for both LFS and ordinary git storage,
+although metadata requests and local hashing remain O(history). This relies on
+trusted local receipts and immutable HF commit contents, not a hostile server
+changing bytes behind the same SHA.
 New uploads are fully downloaded and verified at their returned commit.
 **Push never deletes old packs or flat blobs.** Use explicit operator GC below.
 
