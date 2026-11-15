@@ -21,6 +21,8 @@ def inventory_digest(entries):
 class Spool:
     def __init__(self, root):
         self.root = Path(root).absolute()
+        from ..path_safety import checked_path
+        checked_path(self.root, allow_missing=True)
         self.root.mkdir(parents=True, exist_ok=True)
         _no_links(self.root)
 
