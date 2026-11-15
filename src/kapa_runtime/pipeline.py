@@ -389,15 +389,17 @@ def _verify_local(root, manifest):
         _safe_path(root)
         expected = {f['path'] for f in inventory(manifest) if f['path'].endswith('.parquet')}
         def load_s(name):
-            return read_metadata(root / relative_path(name), as_bytes=True, max_bytes=256 * 1024 * 1024)
+            return root / relative_path(name)
         actual = set()
         for path in root.rglob('*'):
             _safe_path(path)
             if path.is_file() and path.suffix == '.parquet':
                 actual.add(path.relative_to(root).as_posix())
         _require(expected == actual, 'snapshot_file_set_mismatch')
+        from .storage.s_stream import checked_source
         for f in inventory(manifest):
-            _require(hashlib.sha256(load_s(f['path'])).hexdigest() == f['sha256'], 'local_hash_mismatch')
+            with checked_source(load_s(f['path'])) as (stream, size):
+                _require(hashlib.file_digest(stream, 'sha256').hexdigest() == f['sha256'], 'local_hash_mismatch')
         verify(manifest, load_s, archive=True)
         return
     version = manifest.get("data_schema_version", "kapa-runtime-data/2")
@@ -1302,7 +1304,11 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
             else:
                 files = _verify_complete(root, meta, data_schema_version=data_schema_version)
             if manifest is not None:
-                _verify_local(root, manifest)
+                if manifest['schema_version'] == 'kapa-runtime-release/3':
+                    from .storage.snapshot_query import SnapshotInventory
+                    SnapshotInventory(root, manifest).verify(entries=[])
+                else:
+                    _verify_local(root, manifest)
         except Exception:
             raise PipelineError("query_release_output_unverified") from None
         verification = {"complete": True, "hashes_verified": True, "rows_verified": True,
@@ -1317,5 +1323,8 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
     result = TransactionQuery(root, data_schema_version=data_schema_version,
         manifest=manifest if manifest and manifest['schema_version'] in
         ('kapa-runtime-release/2', 'kapa-runtime-release/3') else None).search(filters, limit=limit, cursor=cursor)
+    if manifest and manifest['schema_version'] == 'kapa-runtime-release/3':
+        verification.update(scope='query-current-files-pre-post', archive_checked=False,
+                            files_checked=result['verification']['files_checked'])
     result.update(release_state=release_state, verification=verification)
     return result
