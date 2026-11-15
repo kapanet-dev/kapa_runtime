@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # ADR-0012: Simple S layout with immutable release packs
 
-**Status:** S selected by the owner on 2026-11-15; revised design only, independent
-review and implementation/rollout gates pending.
+**Status:** S selected by the owner on 2026-11-15; bounded implementation submitted
+for independent review. Production cutover, actual-overflow carryover and nationwide
+resource/Hub-viewer rollout gates remain pending. See implementation notes below.
 
 **Date:** 2026-11-15
 
@@ -554,3 +555,64 @@ selection decoded-memory bounds; cold ADR-0013 state restore and read-only MCP.
 The offline measurement passed logical round trips and same-build repeat writes
 for all eight profiles; **none of these future runtime/migration gates is claimed
 passed by this documentation-only change**.
+
+## Implementation notes (2026-11-15)
+
+`releases/layout_s.py` implements release/data v3, selection Parquet v1, canonical
+logical proofs, monthly row groups with CDC explicitly off, one immutable pack per
+producer, and persisted SHA-256 business-identity first-byte interval routing for
+oversized current files. `publish_s.py`, `migrate_s.py` and `s_accumulation.py` wire
+that contract into pinned destination verification, CAS, frozen spool/journals,
+state continuation, exact bounded deltas, CLI and read-only current-view readers.
+The locked Arrow version is 26.0.1; the package minimum is now Arrow 26. New ordinary
+v2 jobs refuse until explicit migration; already frozen v2 jobs and old reads retain
+their original semantics. S is not silently substituted into a live legacy intent.
+
+The migration previews actual adds/cleanup operations and bytes at both existing
+destinations, uses tag API calls with resolution checks, verifies all retained
+producer inputs, and authorizes complete descendant sets before a folder Delete.
+The installed Hub SDK 1.33.0 counts the Delete object once in `create_commit` and
+serializes it as one `deletedFolder` payload item; this is an inspected SDK contract,
+not a real-Hub latency/quota measurement. Legacy quality/schema controls retire as
+explicit per-file operations and also count toward cleanup's limit. Preparing
+candidates have digest-bound checkpoints and atomic snapshot installation; resumed
+remote phases use exact frozen trees rather than adopting an arbitrary new head.
+Retirement evidence remains distinct from observation withdrawal evidence.
+
+Known implementation restrictions relative to the full decision:
+
+- Conservative pre-collection admission defers an ordered suffix of complete pairs
+  and records deferred refresh shortfall. An **unexpected actual encoded overflow
+  after collection stops and preserves evidence** instead of automatically carrying
+  a collected suffix into a later selection. Such carryover needs a durable queued
+  observation-admission protocol that does not relabel producers, mutate their
+  published packs or alter a frozen intent. That protocol is not implemented here;
+  do not claim all overflow/deferral gates passed or enable unattended operation
+  based solely on prediction. A single oversized pair likewise stops explicitly.
+- Current validation additionally caps aggregate canonical row payload at 256 MiB,
+  and historical audits cap aggregate canonical observation envelopes at 256 MiB.
+  These conservative safety gates supplement, not replace, per-file/footer/batch,
+  selection, reference and key caps. They are not measured process-RSS bounds or a
+  claim that all nationwide scenarios fit. Historical rows are discarded after
+  each pack audit, but publication still freezes the complete physical inventory.
+- Newly recorded withdrawals block ordinary publishing until an explicitly reviewed
+  maintenance rewrite exists. The exceptional pack-rewrite authority/command is not
+  exposed by ordinary daily publication or migration. Ambiguous legacy mappings,
+  missing retained origins/bytes and unavailable previous links remain refusals.
+- Restoration is exact and capped. If restoring a deleted legacy inventory needs
+  more than 80 operations or 400 MiB in one commit, recovery stops with its journal
+  intact rather than silently granting a migration-only exception. The owner must
+  approve a separately reviewed bounded recovery plan. A frozen producer crossing
+  its UTC publication-year boundary also stops rather than changing immutable paths.
+
+`tests/test_layout_s*.py` covers deterministic logical multisets, physical/logical
+corruption, monthly groups, stable overflow routing, explicit apply consent, cap
+refusals, pre-collection deferral, local preparation and stage/public add/cleanup
+interruptions/lost responses, finalization recovery, bounded restoration, cold state
+restore and a credential/Hub-free reader process. The realistic synthetic fixture
+has 214 selected K and 240 retained original monthly files across two producers;
+its v2/S row results and resolved provenance agree. Original self-origin nulls
+resolve to existing publication digests when inherited. These offline fakes do not
+grant permission for real collection, migration, tags, publication or scheduling.
+The RUNBOOK's S cutover section is the operator procedure; independent review and
+separately authorized real-data/Hub smoke remain required.

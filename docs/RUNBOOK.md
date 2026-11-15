@@ -709,3 +709,101 @@ one-time `state push --initial` migration, supervised main-only dispatch,
 retirement of local scheduling, bundle limits/CAS, and explicit STOP clearing.
 The ACTIVE v2 bootstrap and Smoke gate above remain mandatory; scheduling does
 not grant collection approval or change reviewed scope.
+
+## S layout cutover (ADR-0012)
+
+Implementation is available for independent review and supervised rollout, not a
+claim of a completed production migration or a nationwide memory/Hub-viewer smoke.
+Keep scheduling disabled until all of the following operator gates pass. S is
+selected automatically once ACTIVE is `kapa-runtime-release/3`; frozen legacy v2
+jobs remain resumable on their original layout. Finish them before cutover. New
+v2 collection jobs are refused with `layout_s_migration_required`; perform the
+approved migration rather than creating another legacy release.
+
+1. Stop every local/Actions writer. Finish or recover pending collection/publication
+   jobs; there must be no `daily/pending-job.txt`, unresolved promotion, or other
+   preparing/running/paused/built/blocked job. Back up closed state, manifests,
+   original evidence, snapshots and publication-spool outside the repository, and
+   verify a separate offline restore. Never delete a journal or edit ledger digests.
+2. Deploy the independently reviewed, offline-tested clean runtime revision. Record
+   that exact revision in the existing fixture policy using the established operator
+   procedure. Keep the same explicitly public market and private staging identities,
+   credentials, reviewed terms, bounded scope and workspace pins.
+3. Preview the in-place migration with a fresh, persistent release ID. Both forms
+   below are previews; only `--apply` permits tag/commit writes:
+
+   ```sh
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --dry-run
+   ```
+
+   Review each destination's exact `add.bytes`, `add.ops`, `cleanup.bytes`,
+   `cleanup.ops`, complete resulting file counts, retired descendant count and
+   `v2_final` pins. Adds count full file bytes, not Xet chunks. Each commit must fit
+   80 operations / 400 MiB. A folder delete is one SDK operation only after every
+   pinned descendant is enumerated, ownership-verified and mapped to preserved
+   original-producer observations. The SDK 1.33 `CommitOperationDelete` serializer
+   emits one `deletedFolder` item; no per-file expansion is assumed. A budget,
+   mapping, missing-origin, tag, head or visibility refusal is not an exception.
+   Stop and obtain a separately reviewed owner-approved plan rather than increasing
+   limits or creating another dataset. Preview may populate disposable caches and
+   initialize local ledger tables, but creates no release, tag or remote commit.
+4. Only after reviewing that preview and obtaining the required execution approval:
+
+   ```sh
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   The command verifies and preserves `v2-final` on both actual last v2 heads,
+   refuses conflicting tags, adds complete S files, then removes the enumerated
+   legacy observations/coverage paths in a second bounded commit per destination.
+   Private add/cleanup and pinned verification precede public add/cleanup and pinned
+   verification. Original producer packs, zero envelopes, previous links, coverage,
+   physical hashes and logical multisets are checked. No ACTIVE pointer changes.
+   The frozen spool/journal survives interrupts: rerun the **same ID with --apply**.
+   Never adopt a moved head or switch IDs to bypass recovery. A failed verification
+   requests exact bounded restoration of both repositories; interrupted restoration
+   resumes only from its acknowledged journal head. A restoration that cannot fit
+   the same per-commit cap stops with its journal intact for owner review. It never
+   silently sends an oversized restore. A completed rollback leaves the job blocked.
+5. Inspect both pinned trees and `v2-final` reads. Confirm there is no
+   `data/observations/` or obsolete hash-shard tree at head, current-only explicit
+   README `data_files`, one immutable pack per original producer, and sparse-year /
+   zero-vs-uncollected semantics. Then activate explicitly and query:
+
+   ```sh
+   uv run --locked kapa-runtime activate --config runtime.json --release-id layout-s-cutover --cumulative
+   uv run --locked kapa-runtime query --config runtime.json --lawd-code 11110 --limit 10
+   ```
+
+   Check MCP search and paginated coverage too, including original observation
+   timestamps, producer/run/evidence, cancellations, row multiplicity and provenance.
+   A former producer's self-origin null now resolves to its already trusted
+   publication digest when inherited; this does not create a new observation.
+   Old v2 snapshots remain readable at pinned revisions, but old ACTIVE/rollback
+   still refuses if its exact partitions are no longer served at today's head.
+   Service rollback requires a newly verified S selection/publication, not a tag
+   bypass or relabeling original producers.
+6. Supervise a fresh ADR-0013 state push and a pull into a different empty data root.
+   Verify S query/coverage there. Run the bounded next collection, publish preview,
+   publish, activation and read-only MCP checks before allowing unattended operation.
+   Post-cutover S releases coalesce service/sido/year files, write exact monthly row
+   groups with CDC explicitly off, keep immutable producer packs, and cap each
+   destination's measured delta at 80 operations / 400 MiB. Conservative ordered
+   pair admission reports `plan.deferred_pairs` and increases deferred refresh
+   shortfall; deferred keys retain coverage priority next day. An unexpected actual
+   oversized pair/build stops with `layout_s_actual_pair_budget_exceeded`, preserving
+   collected evidence instead of relabeling, recollecting or splitting a producer.
+
+S uses separate fixed data/selection contracts and bounded expansion checks. The
+current verifier additionally refuses above 256 MiB of canonical current row
+payload; archive audit refuses above 256 MiB of canonical observation envelopes.
+These are conservative safety gates, not process-RSS guarantees or authorization to
+raise caps for national coverage. Selection remains limited to 64 MiB stored and
+canonical decoded payload per sido, 256 MiB aggregate metadata, 250,000 keys and
+16,384 explicit physical refs. Overflow uses persisted SHA-256 business-identity
+first-byte intervals; normal files retain the short unbucketed path. Empty interval
+starts persist and are never silently merged. New permanent withdrawals block
+routine publication with `layout_s_withdrawal_maintenance_required`: the exceptional
+owner-authorized immutable-pack maintenance rewrite is not exposed by the daily or
+migration command. No withdrawal is treated as ordinary layout retirement.
