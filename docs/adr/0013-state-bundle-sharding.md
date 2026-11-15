@@ -179,8 +179,22 @@ uploaded until all its checks succeed.
 
 Build each pack by streaming frozen files into a temporary pack file while
 hashing the blob and pack; verify each frozen blob against its scan digest.
-`CommitOperationAdd` receives filesystem paths for packs **and the index**.
-Stream dense reused-range hashing and unproven sparse-range comparisons too.
+`CommitOperationAdd` receives filesystem paths for packs. Re-hash every pack
+immediately before constructing its operation in each commit batch, then verify
+the full remote pack at the returned commit before advancing to the index. A
+trusted-local-process mutation after the precheck but during SDK path reopening
+can still upload an invalid **unreferenced** object; the post-commit hash refuses
+before publishing the index. These checks do not promise that no unscanned bytes
+ever cross the network under a hostile local writer. Closing that residual
+upload window requires immutable OS-backed storage/handles; the existing trusted
+single-writer threat model and file permissions remain necessary.
+
+The index instead uses the already-scanned immutable `encoded_index` **bytes**
+(at most 16 MiB), not a temporary file path. Download the committed index at its
+new exact head and compare both size and SHA-256 with those bytes **before**
+recording the parent/index receipt. Failure leaves the checkpoint but never
+issues a successful verified receipt. Stream dense reused-range hashing and
+unproven sparse-range comparisons too.
 New pack downloads and metadata fallbacks use bounded pinned file streams with
 size/hash, cache containment, no-link, file-identity and mutation checks. They
 never materialize a whole pack in RAM. Receipt-proven sparse reuse keeps its
@@ -189,13 +203,25 @@ until commits complete, and clean temporary files on success or failure; remove
 disposable pack-download cache objects after verification. Ambiguous responses
 still require the existing fail-closed recovery; no temporary path is a receipt.
 
-Payload working memory is O(1 MiB buffers / one bounded Parquet decode batch),
-not O(total state). Index and path metadata remain separately bounded by the
+Pull and GC also stream the pack and each indexed range, checking every file's
+own size/hash; pull writes only inside its isolated temporary root and installs
+nothing until reconstruction and all integrity checks pass. GC discards verified
+range chunks. Legacy v1 loose objects use the same bounded streaming path.
+Bundle-transfer payload working memory is O(1 MiB buffers / one bounded Parquet
+decode batch), not O(total state), for push, pull and GC. Snapshot reconstruction
+outside the bundle transfer retains its preexisting per-file limits. Index and
+path metadata remain separately bounded by the
 16 MiB index / 100,000-file limits; SDK/Arrow/native allocations are not a claimed
 whole-process RSS ceiling. A disk-backed fake-HF regression pushes about 20 MiB
 using <=512 KiB synthetic files with a 32 MiB logical cap (above the old scaled
-8 MiB budget) and asserts tracemalloc peak below a fixed 8 MiB bound. It also
-forbids whole-file reads of large continuation inputs and requires upload paths.
+8 MiB budget), packs it into objects larger than **15 MiB**, and asserts
+tracemalloc peaks below a fixed **8 MiB** bound independently for push, pull and
+GC. Whole-pack buffering would therefore fail. It also forbids whole-file reads
+of large continuation inputs and requires pack upload paths / index bytes.
+The scanner regression covers every start offset from boundary-minus-maximum-
+encoded-span through the boundary, using multibyte secrets and percent-encoded
+UTF-16, hex and base64 forms. It compares with the whole-buffer scanner and
+explicitly demonstrates that a three-byte-overlap mutant produces mismatches.
 
 The trade-off is temporary disk, not a reduced state limit: allow up to two
 logical-state copies for frozen inputs plus new packs (at most about 4 GiB), a
