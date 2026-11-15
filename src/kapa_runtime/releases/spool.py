@@ -10,7 +10,7 @@ import re
 import stat
 import tempfile
 
-from .hf import PublishError, _no_links, scan_secret_payload
+from .hf import PublishError, _no_links
 from .manifest import relative_path
 
 
@@ -54,7 +54,8 @@ class Spool:
             raise PublishError("Invalid spool descriptor")
         path = self.root / digest
         _no_links(path)
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_BINARY", 0))
         with os.fdopen(os.open(path, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size != size:
@@ -89,6 +90,6 @@ class Spool:
             name = entry["path"]
             writer._scan_path(name)
             payload = self.read(entry)
-            scan_secret_payload(payload, name, writer.secret_values(), schema_version=entry["schema"])
+            writer._inspect(payload, name, schema_version=entry["schema"])
             payloads[name] = payload
         return payloads

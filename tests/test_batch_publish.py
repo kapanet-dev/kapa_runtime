@@ -197,6 +197,41 @@ def test_operation_cap(tmp_path):
         writer._delta_plan({f'files/{i}.txt': b'x' for i in range(501)}, 'a' * 40, tmp_path)
 
 
+def test_cached_publication_and_activation(publication, monkeypatch):
+    from types import SimpleNamespace
+    from kapa_runtime.releases.verification import VerificationSession
+    settings, api = publication
+    original_writer = a.p._publisher
+    original_metadata = api.get_paths_info
+    def cached_writer(settings, *args, **kwargs):
+        result = original_writer(settings, *args, **kwargs)
+        result.verification_session = VerificationSession(settings.cache_dir / 'verified-content')
+        return result
+    def metadata(repo, paths, **kwargs):
+        infos = original_metadata(repo, paths, **kwargs)
+        for info in infos:
+            payload = api.history[(repo, kwargs['revision'])][info.path]
+            info.lfs = SimpleNamespace(sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+        return infos
+    api.get_paths_info = metadata
+    monkeypatch.setattr(a.p, '_publisher', cached_writer)
+    monkeypatch.setattr(a.p, '_verify_workspace', lambda *args: None)
+    parents = {repo: dict(state['files']) for repo, state in api.repos.items()}
+    publish_batch(settings, job_id='B', api=api)
+    for repo, state in api.repos.items():
+        changed = {name for name, value in state['files'].items() if parents[repo].get(name) != value}
+        checked = {name for downloaded_repo, sha, name in api.downloads
+                   if downloaded_repo == repo and sha == state['sha']}
+        assert checked == changed  # New content reread independently at BOTH exact commits.
+    api.downloads.clear()
+    a.p.activate(settings, release_id='B', api=api, cumulative=True)
+    assert not api.downloads
+    # An absent LFS proof in a fresh invocation takes the full-download path.
+    api.get_paths_info = original_metadata
+    a.p.activate(settings, release_id='B', api=api, cumulative=True)
+    assert api.downloads
+
+
 def test_publish_activate_reobserve_rollback(publication, monkeypatch):
     settings, api = publication
     monkeypatch.setattr(a.p, '_verify_workspace', lambda *args: None)
