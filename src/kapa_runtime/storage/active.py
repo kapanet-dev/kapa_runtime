@@ -23,7 +23,7 @@ class ActiveSnapshotError(ValueError):
 
 def verify_local(root, manifest, *, inventory=None):
     """Check the complete file inventory, bytes, schema and row counts."""
-    if manifest['schema_version'] == 'kapa-runtime-release/2':
+    if manifest['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
         (inventory if inventory is not None else SnapshotInventory(root, manifest)).verify()
         return
     _safe_path(root)
@@ -63,7 +63,7 @@ def search_active(settings, filters, *, limit=100, cursor=None, coverage_only=Fa
             raise ValueError
         root = settings.snapshots_dir / release_id
         query = TransactionQuery(root, data_schema_version=manifest['data_schema_version'],
-            manifest=manifest if manifest['schema_version'] == 'kapa-runtime-release/2' else None,
+            manifest=manifest if manifest['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3') else None,
             metadata_budget=metadata_budget, root_metadata_bytes=root_metadata_bytes)
         verify_local(root, manifest, inventory=query.inventory)
     except Exception:
