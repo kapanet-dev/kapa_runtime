@@ -10,7 +10,8 @@ class VerificationSession:
 
     Persisted blobs are untrusted and are hash-checked on every use. Receipts are
     issued only after downloading/hash-checking that exact repo/commit/path, or
-    after an unchanged-file LFS proof. There is no branch-name cache key.
+    after an unchanged-file LFS proof. Only the separate downloaded set can
+    satisfy a caller requiring a download receipt. There is no branch-name key.
     """
 
     def __init__(self, root):
@@ -20,6 +21,7 @@ class VerificationSession:
         _safe_path(Path(root).absolute())
         self.blobs = Spool(root)
         self.pins = set()
+        self.downloaded = set()
         self.inspections = {}
 
     def read(self, key, info, *, unchanged=False):
@@ -37,6 +39,11 @@ class VerificationSession:
                      and oid == digest and (lfs_size is None or type(lfs_size) is int and lfs_size == size))
         if lfs is not None and not valid_lfs:
             self.pins.discard(key)
+            self.downloaded.discard(key)
+            return None
+        # A metadata-proven receipt must never become a download receipt merely
+        # because a later caller reuses the same commit (including no-op commits).
+        if not unchanged and key not in self.downloaded:
             return None
         # Deliberately do not equate a Git SHA-1 blob oid with SHA-256.
         if key not in self.pins and not (unchanged and valid_lfs):
@@ -45,6 +52,7 @@ class VerificationSession:
             payload = self.blobs.read({'sha256': digest, 'size': size})
         except (OSError, ValueError):
             self.pins.discard(key)
+            self.downloaded.discard(key)
             return None
         self.pins.add(key)
         return payload
@@ -57,3 +65,4 @@ class VerificationSession:
         except (OSError, ValueError):
             return
         self.pins.add(key)
+        self.downloaded.add(key)
