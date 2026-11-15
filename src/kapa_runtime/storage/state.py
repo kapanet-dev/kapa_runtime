@@ -180,8 +180,8 @@ class StateStore:
         from ..releases.manifest import validate_manifest
         from ..releases.manifest_v2 import resolve_snapshot
         m = validate_manifest(manifest)
-        if m['schema_version'] != 'kapa-runtime-release/2':
-            raise ValueError('v2 snapshot required')
+        if m['schema_version'] not in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
+            raise ValueError('cumulative snapshot required')
         m = resolve_snapshot(m, loader)
         self._migrate_snapshots()
         con = self._connection

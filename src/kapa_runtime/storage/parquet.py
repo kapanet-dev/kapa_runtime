@@ -45,6 +45,13 @@ SCHEMAS = {version: _FROZEN_SCHEMA.with_metadata({b"schema_version": version.enc
            for version in ("kapa-runtime-data/1", "kapa-runtime-data/2")}
 
 
+SCHEMAS['kapa-runtime-data/3'] = pa.schema(list(_FROZEN_SCHEMA) + [
+    pa.field('service_id', pa.string()), pa.field('deal_ymd', pa.string()),
+    pa.field('fetched_at', pa.timestamp('us', tz='UTC')),
+    pa.field('producer_release_id', pa.string()), pa.field('evidence_digest', pa.string()),
+], metadata={b'schema_version': b'kapa-runtime-data/3'})
+
+
 def schema_for(version):
     if version not in SCHEMAS:
         raise ValueError("unsupported data schema version")
@@ -144,6 +151,9 @@ def read_partition(path, *, schema_version=SCHEMA_VERSION) -> list[TransactionRe
 def decode_record(row) -> TransactionRecord:
     """Decode and validate one physical Parquet/DuckDB row."""
     row = dict(row)
+    s_columns = {'service_id', 'deal_ymd', 'fetched_at', 'producer_release_id', 'evidence_digest'}
+    if s_columns <= row.keys():
+        row = {name: value for name, value in row.items() if name not in s_columns}
     for name in _TIME_FIELDS:
         row[name] = row[name].replace(tzinfo=timezone.utc)
     row["extra"] = json.loads(row["extra"])
@@ -156,7 +166,7 @@ def decode_records(table):
     # Windows may have no IANA tzdata installed. UTC is unambiguous; decode
     # physical timestamps without consulting a machine timezone database.
     decoded = table
-    for name in _TIME_FIELDS:
+    for name in _TIME_FIELDS | ({'fetched_at'} if 'fetched_at' in decoded.schema.names else set()):
         index = decoded.schema.get_field_index(name)
         decoded = decoded.set_column(index, name, decoded.column(name).cast(pa.timestamp("us")))
     for row in decoded.to_pylist():

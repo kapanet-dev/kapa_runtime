@@ -215,6 +215,9 @@ def resolve_snapshot(manifest, loader):
     """
     from .manifest import validate_manifest
     m = validate_manifest(manifest)
+    if m['schema_version'] == 'kapa-runtime-release/3':
+        from .layout_s import resolve
+        return resolve(m, loader)
     if m["schema_version"] == "kapa-runtime-release/1":
         return m
     partitions = list(m["selected_partitions"])
@@ -260,6 +263,10 @@ def resolve_snapshot(manifest, loader):
 
 
 def resolve_snapshot_inventory(manifest, loader):
+    if manifest['schema_version'] == 'kapa-runtime-release/3':
+        from .layout_s import inventory, resolve
+        resolve(manifest, loader)
+        return inventory(manifest)
     m = resolve_snapshot(manifest, loader)
     if m["schema_version"] == "kapa-runtime-release/1":
         return m["files"]

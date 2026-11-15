@@ -384,6 +384,22 @@ def _verify_workspace(settings, manifest):
 
 
 def _verify_local(root, manifest):
+    if manifest.get('schema_version') == 'kapa-runtime-release/3':
+        from .releases.layout_s import verify, inventory
+        _safe_path(root)
+        expected = {f['path'] for f in inventory(manifest) if f['path'].endswith('.parquet')}
+        def load_s(name):
+            return read_metadata(root / relative_path(name), as_bytes=True, max_bytes=256 * 1024 * 1024)
+        actual = set()
+        for path in root.rglob('*'):
+            _safe_path(path)
+            if path.is_file() and path.suffix == '.parquet':
+                actual.add(path.relative_to(root).as_posix())
+        _require(expected == actual, 'snapshot_file_set_mismatch')
+        for f in inventory(manifest):
+            _require(hashlib.sha256(load_s(f['path'])).hexdigest() == f['sha256'], 'local_hash_mismatch')
+        verify(manifest, load_s, archive=True)
+        return
     version = manifest.get("data_schema_version", "kapa-runtime-data/2")
     expected_schema = schema_for(version)
     from .releases.snapshot import inventory
@@ -616,6 +632,25 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
             published.append((preferred, order[0], row["release_id"], manifest))
     owners = {}
     immutable_evidence = {}
+    producer_paths = {}
+    trusted_origins = {rid: m for _, _, rid, m in published}
+    resolved_origins = {}
+    partition_paths = {}
+    origin_bindings = {}
+    def resolved_origin(rid, m):
+        if rid not in resolved_origins:
+            from .releases.manifest_v2 import resolve_snapshot
+            resolved = resolve_snapshot(m, lambda name: read_metadata(
+                settings.snapshots_dir / rid / relative_path(name), as_bytes=True))
+            resolved_origins[rid] = resolved
+            partition_paths[rid] = {f['path']: part for part in resolved.get('selected_partitions', [])
+                                    for f in part['files']}
+        return resolved_origins[rid]
+    def origin_binding(rid):
+        if rid not in origin_bindings:
+            from .releases.snapshot import published_digest
+            origin_bindings[rid] = published_digest(store, rid)
+        return origin_bindings[rid]
     for _, _, release_id, manifest in sorted(published):
         row = store.get_release(release_id)
         removed = set()
@@ -644,28 +679,46 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                 removed.add(evidence['removed_path'])
         from .releases.snapshot import inventory, published_digest
         entries = inventory(manifest, settings.snapshots_dir / release_id)
+        if manifest['schema_version'] == 'kapa-runtime-release/3':
+            # Derived current/selection/control paths are governed by the latest root,
+            # not retained as historical observations. Packs retain one producer.
+            entries = [{n: ref[n] for n in ('path', 'sha256', 'rows')}
+                       for ref in manifest['release_packs']]
         entries = entries + [dict(path=r['path'], sha256=r['sha256'], rows=0)
                              for r in manifest.get('coverage_shards', [])]
         for entry in entries:
+            if entry['path'].startswith('data/releases/'):
+                ref = next(r for r in manifest['release_packs'] if r['path'] == entry['path'])
+                producer = ref['producer_release_id']
+                _require(producer not in producer_paths or producer_paths[producer] == entry['path'],
+                         'immutable_producer_path_conflict')
+                producer_paths[producer] = entry['path']
+                evidence = {**entry, 'producer_release_id': producer,
+                            'envelopes_digest': ref['envelopes_digest']}
+                previous = immutable_evidence.get(entry['path'])
+                _require(previous is None or previous == evidence, 'immutable_path_conflict')
+                immutable_evidence[entry['path']] = evidence
+                if row['state'] in ('published', 'active'):
+                    owners[entry['path']] = (ref['producer_release_id'], manifest, entry)
+                continue
             if entry['path'].startswith('data/observations/'):
-                from .releases.manifest_v2 import resolve_snapshot
-                resolved = resolve_snapshot(manifest, lambda name: read_metadata(
-                    settings.snapshots_dir / release_id / relative_path(name), as_bytes=True))
-                partition = next(p for p in resolved['selected_partitions'] if entry in p['files'])
+                resolved_origin(release_id, manifest)
+                partition = partition_paths[release_id][entry['path']]
                 producer = partition['producer_release_id']
                 if producer != release_id:
-                    origin = _trusted_published_manifest(settings, store, producer)
-                    bound = published_digest(store, producer)
-                    resolved_origin = resolve_snapshot(origin, lambda name: read_metadata(
-                        settings.snapshots_dir / producer / relative_path(name), as_bytes=True))
+                    if producer not in trusted_origins:
+                        trusted_origins[producer] = _trusted_published_manifest(settings, store, producer)
+                    origin = trusted_origins[producer]
+                    bound = origin_binding(producer)
+                    original = resolved_origin(producer, origin)
                     _require(partition['origin_digest'] == bound
                              and any({**p, 'origin_digest': bound} == partition
-                                     for p in resolved_origin.get('selected_partitions', [])),
+                                     for p in original.get('selected_partitions', [])),
                              'retained_origin_untrusted')
                 else:
                     origin = manifest
                 # Keep evidence even after withdrawal: removal must not erase a conflict.
-                evidence = {**partition, 'origin_digest': published_digest(store, producer)}
+                evidence = {**partition, 'origin_digest': origin_binding(producer)}
                 previous = immutable_evidence.get(entry['path'])
                 _require(previous is None or previous == evidence, 'immutable_path_conflict')
                 immutable_evidence[entry['path']] = evidence
@@ -705,6 +758,19 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
         tombstones.update(withdrawn)
     if historical_evidence is not None:
         historical_evidence.update(immutable_evidence)
+    # Layout retirement is distinct from observation withdrawal. Its durable,
+    # publication-bound mapping prevents historical v2 owners reviving old paths.
+    if store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone():
+        for retired in store._connection.execute('SELECT path,release_id FROM layout_s_retirements WHERE repo_id=?', (repo_id,)):
+            migration = _trusted_published_manifest(settings, store, retired[1])
+            _require(migration.get('release_kind') == 'migration', 'layout_s_retirement_untrusted')
+            # An as-of v2 audit still sees its historical tree.
+            if cutoff is not None and as_of != retired[1] and not any(
+                    row['release_id'] == retired[1] for _, _, _, row in published):
+                continue
+            owners.pop(retired[0], None)
+            if tombstones is not None:
+                tombstones.add(retired[0])
     return owners, active_id
 
 
@@ -796,6 +862,7 @@ def _restore_public(settings, store, release_id, api):
             return
         release_id = outstanding[0]
         pending = store.promotion(release_id)
+    _require(pending.get('layout_s') is not True, 'layout_s_resume_original_command_required')
     target = settings.hf_namespace + "/" + settings.hf_repos["market"]
     _require(target == pending["repo_id"], "promotion_target_changed")
     expected = pending.get("public_commit_sha")
@@ -1103,7 +1170,8 @@ def _require_target_served_at_head(settings, store, publisher, manifest):
                                            if e['path'].startswith('data/') and e['path'].endswith('.parquet')])
         for entry in entries:
             name = entry['path']
-            if not (name.startswith('data/') and name.endswith('.parquet')):
+            if not ((name.startswith('data/') or (manifest['schema_version'] == 'kapa-runtime-release/3'
+                    and name.startswith('manifests/selection/'))) and name.endswith('.parquet')):
                 continue
             _require(name in remote, 'active_target_not_served_at_head')
             payload = publisher._download(name, head, settings.cache_dir / 'active-target-head',
@@ -1117,7 +1185,7 @@ def _require_target_served_at_head(settings, store, publisher, manifest):
 
 
 def _prepare_cumulative(settings, store, manifest, api, enabled):
-    if manifest['schema_version'] != 'kapa-runtime-release/2':
+    if manifest['schema_version'] not in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
         return
     _require(enabled is True, 'cumulative_snapshots_disabled')
     from .releases.snapshot import inventory, materialize
@@ -1211,7 +1279,7 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
                  "query_release_state_not_ready")
         release_state = row["state"]
         try:
-            meta = ({"services": trusted["coverage"]["services"]} if trusted is not None
+            meta = ({"services": trusted["coverage"].get("services", list(SERVICES))} if trusted is not None
                     else read_json(_metadata(settings, release_id)))
             if trusted is None:
                 _require(meta["release_id"] == release_id, "release_scope_mismatch")
@@ -1245,6 +1313,8 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
         except ActiveSnapshotError as exc:
             raise PipelineError(str(exc)) from None
         return result
-    result = TransactionQuery(root, data_schema_version=data_schema_version).search(filters, limit=limit, cursor=cursor)
+    result = TransactionQuery(root, data_schema_version=data_schema_version,
+        manifest=manifest if manifest and manifest['schema_version'] in
+        ('kapa-runtime-release/2', 'kapa-runtime-release/3') else None).search(filters, limit=limit, cursor=cursor)
     result.update(release_state=release_state, verification=verification)
     return result

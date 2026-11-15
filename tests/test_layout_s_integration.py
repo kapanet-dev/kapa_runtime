@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
+import json
+import subprocess
+import sys
+
+import pytest
+
+from kapa_runtime import accumulation as a, state_bundle as b
+from kapa_runtime.credentials import Secret
+from kapa_runtime.releases.migrate_s import migrate_layout_s
+from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
+from huggingface_hub import CommitOperationAdd
+from kapa_runtime.storage.active import coverage_active, search_active
+from kapa_runtime.storage.state import StateStore
+from test_layout_s import migration, setup
+
+
+def test_migration_explicitly_retires_legacy_quality_metadata(migration):
+    import hashlib
+    settings, api = migration
+    parent = a.p._read_manifest(settings.active_manifest)
+    body = b'{"legal_verified":false}'
+    name = 'quality/summary.json'
+    path = settings.snapshots_dir / 'A' / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    parent['files'].append(dict(path=name, sha256=hashlib.sha256(body).hexdigest(), rows=0))
+    parent['files'].sort(key=lambda f: f['path'])
+    for repo in api.repos:
+        api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=name, path_or_fileobj=body)])
+    parent['hugging_face_revisions'][0]['commit_sha'] = api.repos['owner/data']['sha']
+    parent['staging_revision']['commit_sha'] = api.repos['owner/data-staging']['sha']
+    dump_manifest(parent, settings.active_manifest)
+    dump_manifest(parent, settings.manifests_dir / 'A.json')
+    with StateStore(settings.state_db) as store:
+        row = store.get_release('A')
+        row['guard_evidence'][0]['evidence']['published_manifest_sha256'] = manifest_digest(parent)
+        store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
+                                  (json.dumps(row['guard_evidence']), 'A'))
+    preview = migrate_layout_s(settings, release_id='to-s', api=api)
+    assert preview['public']['cleanup']['ops'] == 2  # one folder + one explicit metadata file
+    assert preview['retired_files'] == 3
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    assert all(name not in repo['files'] for repo in api.repos.values())
+
+
+def test_s_cold_state_restore(migration, monkeypatch):
+    settings, api = migration
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    api.create_repo('owner/state', private=True)
+    monkeypatch.setattr(b, 'load_secret', lambda *args, **kwargs: Secret('TESTKEY-not-real'))
+    monkeypatch.setattr(a.p, '_loaded_secrets', lambda *args, **kwargs: [Secret('TESTKEY-not-real')])
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
+    assert b.push(settings, initial=True, api=api)['state'] == 'saved'
+    restored = replace(settings, data_root=settings.data_root.parent / 'cold-s')
+    assert b.pull(restored, api=api)['state'] == 'restored'
+    m, result = search_active(restored, {})
+    assert m['schema_version'] == 'kapa-runtime-release/3'
+    assert result['total'] == 0
+    assert coverage_active(restored)[1]['total'] == 2
+
+
+def test_s_query_process_never_imports_credentials_or_hub(migration, tmp_path):
+    settings, api = migration
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
+    code = '''import sys
+from pathlib import Path
+from kapa_runtime.config import RuntimeSettings
+from kapa_runtime.storage.active import search_active, coverage_active
+settings = RuntimeSettings(Path(sys.argv[1]), Path(sys.argv[2]), required_repos=())
+def audit(event, args):
+    if event in {"socket.connect", "subprocess.Popen", "os.system"}:
+        raise AssertionError("outside read-only boundary")
+sys.addaudithook(audit)
+assert search_active(settings, {})[1]['total'] == 0
+assert coverage_active(settings)[1]['total'] == 2
+assert not any(n == 'huggingface_hub' or n.startswith('huggingface_hub.') or
+    n == 'kapa_runtime.credentials' or n.startswith('kapa_runtime.credentials.') for n in sys.modules)
+'''
+    result = subprocess.run([sys.executable, '-I', '-B', '-c', code,
+                             str(settings.workspace), str(settings.data_root)],
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('cleanup', [False, True])
+def test_failed_public_verification_restores_both_repositories(migration, cleanup):
+    settings, api = migration
+    baseline = {repo: dict(value['files']) for repo, value in api.repos.items()}
+    original = api.create_commit
+    commits = 0
+    def tamper(repo, **kwargs):
+        nonlocal commits
+        result = original(repo, **kwargs)
+        if repo == 'owner/data':
+            commits += 1
+            if commits == (2 if cleanup else 1):
+                files = api.history[(repo, result.oid)]
+                name = next(n for n in files if n.startswith('manifests/selection/'))
+                files[name] = b'invalid'
+                api.repos[repo]['files'][name] = b'invalid'
+        return result
+    api.create_commit = tamper
+    with pytest.raises(a.p.PipelineError, match='layout_s_public_verification_failed'):
+        migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    for repo in api.repos:
+        assert api.repos[repo]['files'] == baseline[repo]
+    with StateStore(settings.state_db) as store:
+        assert not store.pending_promotions()
+    assert json.loads(settings.active_manifest.read_text())['release_id'] == 'A'
+    api.create_commit = original
+    with pytest.raises(a.p.PipelineError, match='layout_s_publication_rolled_back'):
+        migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+
+
+def test_new_withdrawal_blocks_routine_s_publication(migration):
+    settings, api = migration
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
+    with StateStore(settings.state_db) as store:
+        row = store.get_release('A')
+        row['guard_evidence'].append({'state': 'active', 'at': '2026-11-15T00:00:00+00:00',
+            'evidence': {'reason': 'observation_withdrawn', 'observation_id': 'A-11110-rent'}})
+        store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
+                                  (json.dumps(row['guard_evidence']), 'A'))
+    # The maintenance rewrite is deliberately not exposed through an ordinary publish command.
+    from kapa_runtime.releases.publish_s import publish_s
+    m = a.p._read_manifest(settings.manifests_dir / 'to-s.json')
+    with StateStore(settings.state_db) as store, pytest.raises(a.p.PipelineError, match='maintenance_required'):
+        publish_s(settings, store, job_id='to-s', manifest=m, root=settings.snapshots_dir / 'to-s',
+                  dry_run=True, api=api, migration=True)

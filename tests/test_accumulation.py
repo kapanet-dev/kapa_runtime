@@ -18,11 +18,15 @@ from kapa_runtime.storage.state import StateStore
 from test_manifest_v2 import root, partitions
 
 REAL_PLAN = a._plan
+REAL_LAYOUT_GUARD = a._require_s_layout_for_new_job
 NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')
 ZERO = b'<response><header><resultCode>000</resultCode></header><body><items/><totalCount>0</totalCount><pageNo>1</pageNo><numOfRows>1000</numOfRows></body></response>'
 
 
 def freeze_adapter_clock(monkeypatch):
+    # These pre-S fixtures intentionally exercise the frozen legacy job kernels.
+    # The production new-job cutover guard has a separate, non-bypassed test.
+    monkeypatch.setattr(a, '_require_s_layout_for_new_job', lambda parent: None)
     # Collection and the injected planning clock must share the same date, even
     # when these fixtures run months after their reviewed example day.
     class FixtureDateTime(datetime):

@@ -106,6 +106,7 @@ class DailyPlan:
     reserved_requests_per_service: int
     overlap_start: str | None
     overlap_end: str | None
+    deferred_pairs: tuple[PlannedPair, ...] = ()
 
 
 def refresh_due_on(ym: str, observed_at: date | datetime | None,

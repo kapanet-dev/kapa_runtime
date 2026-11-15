@@ -50,9 +50,14 @@ def main(argv=None) -> int:
         reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="kapa-runtime")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop"):
+    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop", "migrate-layout-s"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
+        if name == 'migrate-layout-s':
+            command.add_argument('--release-id', required=True)
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument('--apply', action='store_true')
+            mode.add_argument('--dry-run', action='store_true', default=True)
         if name == "state":
             command.add_argument("state_action", choices=("pull", "push", "gc"))
             command.add_argument("--initial", action="store_true")
@@ -121,6 +126,10 @@ def main(argv=None) -> int:
                 from .releases.batch import publish_batch
                 with redirect_stdout(sys.stderr):
                     output = publish_batch(settings, **args)
+            elif name == 'migrate-layout-s':
+                from .releases.migrate_s import migrate_layout_s
+                with redirect_stdout(sys.stderr):
+                    output = migrate_layout_s(settings, **args)
             elif name == "bootstrap-cumulative":
                 from .releases.bootstrap import bootstrap_cumulative
                 with redirect_stdout(sys.stderr):

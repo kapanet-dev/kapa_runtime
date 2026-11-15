@@ -81,7 +81,8 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
         try:
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
-                tombstones=record['tombstones'], before_commit=before_commit)
+                tombstones=record['tombstones'], before_commit=before_commit,
+                folder_deletes=record.get('folders'))
         except Exception as exc:
             head, _ = writer._head_tree()
             if head != parent:
@@ -131,6 +132,11 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         store.migrate_jobs()
         store._connection.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
+        s_journal = _load(store, job_id)
+        if s_journal and s_journal.get('kind') == 'layout-s' and s_journal.get('rollback_requested'):
+            p._require(not dry_run, 'recovery_required')
+            from .publish_s import resume_rollback
+            resume_rollback(settings, store, job_id, s_journal, api)
         if store.pending_promotions():
             p._require(not dry_run, 'recovery_required')
             p._restore_public(settings, store, job_id, api)
@@ -165,6 +171,27 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             return dict(state='published', release_id=job_id, commit_sha=m['hugging_face_revisions'][0]['commit_sha'])
         m = _preview[0] if _preview else p._read_manifest(settings.manifests_dir / (job_id + '.json'))
         root = _preview[1] if _preview else settings.snapshots_dir / job_id
+        if m['schema_version'] == 'kapa-runtime-release/3':
+            from .publish_s import publish_s
+            candidate = journal['manifest'] if journal else m
+            p._require(manifest_digest(candidate) == data.get('snapshot_digest'), 'frozen_manifest_changed')
+            p._require(candidate['release_kind'] == 'batch' and
+                       candidate['batch_scope']['declared_pairs'] == sorted([
+                           {n: item[n] for n in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']],
+                           key=lambda v: (v['lawd_code'], v['deal_ymd'])), 'frozen_batch_changed')
+            selected_s = resolve_snapshot(candidate, lambda name: a._load(root, name))['selected_partitions']
+            for item in data['plan']['items']:
+                completed = a._completed(store, job_id, item['lawd_code'], item['deal_ymd'])
+                p._require(set(completed) == set(a.SERVICES), 'incomplete_pair')
+                for evidence in completed.values():
+                    a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], p._loaded_secrets(settings))
+                    actual = next(v for v in selected_s if v['observation_id'] == evidence['partition']['observation_id'])
+                    original = {n: v for n, v in actual.items() if n not in
+                                ('source_schema', 'source_files', 'logical_digest', 'pack_path')}
+                    original.update(schema=actual['source_schema'], files=actual['source_files'], previous_observation=None)
+                    p._require(original == evidence['partition'], 'frozen_batch_changed')
+            return publish_s(settings, store, job_id=job_id, manifest=candidate, root=root,
+                             dry_run=dry_run, api=api)
         p._require(m['schema_version'] == 'kapa-runtime-release/2', 'v2_snapshot_required')
         # A completed remote transaction may need only its ledger finalization.
         frozen = journal['manifest'] if journal else m
