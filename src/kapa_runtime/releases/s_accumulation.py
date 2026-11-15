@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""S pair admission and accumulation adapter; legacy pending v2 jobs stay resumable."""
+from __future__ import annotations
+
+import copy
+from datetime import datetime, timezone
+import hashlib
+import json
+
+from . import layout_s as s
+from .manifest import manifest_digest, dumps_manifest, relative_path
+from .manifest_v2 import key, KEY
+from .migrate_s import legacy_rows
+from .snapshot import materialize, published_digest, check_parent
+from ..storage.parquet import _safe_path
+from ..storage.state import _dump
+
+
+def admit_pairs(items, parent, *, pair_bytes=2 * 5 * 1024 * 1024):
+    """Conservative ordered prefix admission, reserving full Add sizes, not Xet bytes.
+
+    The provider's bounded pair input is reserved in addition to complete rewritten
+    current files. Exact encoded deltas at both destinations remain the final gate.
+    """
+    current = {}
+    for ref in parent['current_files']:
+        name = ref['path'].split('/bucket=')[0].removesuffix('.parquet')
+        current[name] = current.get(name, 0) + ref['size']
+    accepted, groups, sidos = [], set(), set()
+    selections = sum(r['size'] for r in parent['selection_files'])
+    for item in items:
+        code = item['lawd_code'] if isinstance(item, dict) else item.lawd_code
+        month = item['deal_ymd'] if isinstance(item, dict) else item.deal_ymd
+        next_groups = groups | {(kind, code[:2], month[:4]) for kind in ('sale', 'rent')}
+        next_sidos = sidos | {code[:2]}
+        u = sum(max(1, sum(1 for r in parent['current_files'] if r['path'].startswith(
+            f'data/current/{kind}/sido={sido}/year={year}'))) for kind, sido, year in next_groups)
+        ops = u + len(next_sidos) + 7
+        byte_count = (sum(current.get(f'data/current/{kind}/sido={sido}/year={year}', 0)
+                     for kind, sido, year in next_groups) + selections + (len(accepted) + 1) * pair_bytes + 1024 * 1024)
+        if ops > s.MAX_OPS or byte_count > s.MAX_BYTES:
+            break
+        accepted.append(item)
+        groups, sidos = next_groups, next_sidos
+    return accepted, list(items[len(accepted):])
+
+
+def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy):
+    from .. import accumulation as a, pipeline as p
+    check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
+                 active_path=settings.active_manifest)
+    parts = []
+    source_payloads = {}
+    for item in data['plan']['items']:
+        complete = a._completed(store, job, item['lawd_code'], item['deal_ymd'])
+        p._require(len(complete) == 2, 'incomplete_pair')
+        for evidence in complete.values():
+            a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], secrets)
+            parts.append(copy.deepcopy(evidence['partition']))
+            for f in evidence['partition']['files']:
+                source_payloads[f['path']] = a._load(settings.data_root / 'accumulation', f['path'])
+    if not parts:
+        store._connection.execute("UPDATE collection_jobs SET state='empty' WHERE job_id=?", (job,))
+        return {'state': 'empty', 'pairs': 0}
+    previous = {key(p): p for p in resolved['selected_partitions']}
+    for part in parts:
+        if key(part) in previous:
+            old = previous[key(part)]
+            part['previous_observation'] = dict(observation_id=old['observation_id'],
+                producer_release_id=old['producer_release_id'], digest=published_digest(store, old['producer_release_id']))
+    year = datetime.now(timezone.utc).year
+    pack, body, fresh = s.make_pack(job, year, [(part, legacy_rows(part, source_payloads)) for part in parts])
+    packs = copy.deepcopy(parent['release_packs']) + [pack]
+    payloads = {r['path']: a._load(parent_root, r['path']) for r in parent['release_packs']}
+    payloads[pack['path']] = body
+    selected = {key(p): {n: copy.deepcopy(v) for n, v in p.items() if n != 'files'}
+                for p in resolved['selected_partitions']}
+    bindings = {}
+    for part in selected.values():
+        producer = part['producer_release_id']
+        if producer not in bindings:
+            p._trusted_published_manifest(settings, store, producer)
+            bindings[producer] = published_digest(store, producer)
+        if part['origin_digest'] is None:
+            part['origin_digest'] = bindings[producer]
+        p._require(part['origin_digest'] == bindings[producer], 'origin_untrusted')
+    selected.update({key(p): p for p in fresh})
+    declared = {key(p): {n: p[n] for n in KEY} for p in resolved['coverage']['declared']}
+    declared.update({key(p): {n: p[n] for n in KEY} for p in fresh})
+    revision = p._git_revision(settings)
+    siblings, warnings = p.workspace_guard.capture(settings)
+    p._require(policy.get('fixture_evidence', {}).get('passed') is True and
+               policy['fixture_evidence'].get('github_revision') == revision, 'build_evidence_required')
+    from .manifest import build_manifest
+    template = build_manifest(release_id=job, state='validated', files=[],
+        created_at=str(data['plan']['day']) + 'T00:00:00+09:00', parser_version=a.adapter.PARSER_VERSION,
+        source_runs=sorted(v['run_id'] for v in parts), github_revisions={'pacappkor/kapa_runtime': revision, **siblings},
+        quality={'passed': True, 'legal_verified': False, 'fixture_revision': revision,
+            'plan_digest': data['plan_digest'], 'reference_digest': data['reference_digest'],
+            'policy_digest': data['policy_digest'], 'terms_evidence': a._terms(policy),
+            'layout_s_migration_date': parent['quality'].get('layout_s_migration_date', parent['created_at'][:10]),
+            'producer_bindings': {r['producer_release_id']: published_digest(store, r['producer_release_id'])
+                                  for r in parent['release_packs']}})
+    template.update(release_kind='batch', parent_snapshot=dict(release_id=parent['release_id'],
+        digest=manifest_digest(parent)), batch_scope={'declared_pairs': sorted([
+            {n: item[n] for n in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']],
+            key=lambda v: (v['lawd_code'], v['deal_ymd']))})
+    m, payloads = s.build(template, list(selected.values()), list(declared.values()), packs,
+        payloads, routing=parent['routing'], withdrawn=parent['withdrawn_observations'])
+    notice = s.card(m)
+    m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
+    payloads['README.md'] = notice
+    # Exact local-baseline delta before freezing. Remote repair/control differences
+    # are also measured at BOTH destinations before any publication intent.
+    changed = {n: b for n, b in payloads.items() if not (parent_root / relative_path(n)).exists() or
+               hashlib.sha256(b).hexdigest() != p._hash(parent_root / relative_path(n))}
+    removed = {f['path'] for f in s.inventory(parent)} - set(payloads) - {'manifests/release.json'}
+    p._require(len(changed) + len(removed) + 1 <= s.MAX_OPS and
+               sum(map(len, changed.values())) + len(dumps_manifest(m).encode()) <= s.MAX_BYTES,
+               'layout_s_actual_pair_budget_exceeded')
+    frozen = settings.data_root / 'accumulation' / 'frozen' / job
+    from .activate import _atomic_write
+    from .hf import scan_secret_payload
+    for n, b in payloads.items():
+        scan_secret_payload(b, n, secrets, schema_version=s.DATA)
+        # Only new/derived bytes need continuation copies; inherited packs already
+        # exist as exact frozen producer evidence or at pinned HF revisions.
+        if n.startswith('data/releases/') and n != pack['path']:
+            continue
+        target = frozen / relative_path(n)
+        _safe_path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(target, b)
+    destination = settings.snapshots_dir / job
+    _safe_path(destination)
+    if destination.exists():
+        p._verify_local(destination, m)
+    else:
+        materialize(m, destination, payloads.__getitem__, enabled=True)
+    store.record_snapshot(m, loader=payloads.__getitem__)
+    _atomic_write(settings.manifests_dir / (job + '.json'), dumps_manifest(m).encode())
+    data['snapshot_digest'] = manifest_digest(m)
+    store._connection.execute("UPDATE collection_jobs SET state='built',data=? WHERE job_id=?", (_dump(data), job))
+    return dict(state='validated', pairs=len(parts) // 2, bytes=sum(len(v) for v in changed.values()),
+                deferred_pairs=len(data.get('layout_s_deferred', [])))

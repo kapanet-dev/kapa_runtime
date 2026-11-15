@@ -447,7 +447,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "huggingface-hub", specifier = ">=0.26,<3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = "==2.3.0" },
-    { name = "pyarrow", specifier = ">=18" },
+    { name = "pyarrow", specifier = ">=26" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
     { name = "tzdata", specifier = ">=2024.1" },
 ]
