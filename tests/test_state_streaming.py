@@ -33,13 +33,17 @@ class DiskApi(MultiRepoApi):
             if isinstance(operation, CommitOperationDelete):
                 files.pop(operation.path_in_repo, None)
                 continue
-            assert isinstance(operation.path_or_fileobj, (str, Path)), 'upload must be file-backed'
-            source = Path(operation.path_or_fileobj)
-            assert source.is_file()
-            self.uploaded_paths.append(source)
             target = self.root / sha / operation.path_in_repo
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            if operation.path_in_repo == b.INDEX:
+                assert isinstance(operation.path_or_fileobj, bytes), 'index must be immutable bytes'
+                target.write_bytes(operation.path_or_fileobj)
+            else:
+                assert isinstance(operation.path_or_fileobj, (str, Path)), 'packs must be file-backed'
+                source = Path(operation.path_or_fileobj)
+                assert source.is_file()
+                self.uploaded_paths.append(source)
+                shutil.copyfile(source, target)
             files[operation.path_in_repo] = target
         repo.update(files=files, sha=sha)
         self.history[(repo_id, sha)] = dict(files)
@@ -66,8 +70,8 @@ def test_state_above_old_scaled_budget_has_fixed_memory_peak(state, monkeypatch,
     api = DiskApi(tmp_path / 'fake-hub')
     api.create_repo('owner/state', private=True)
     monkeypatch.setattr(b, 'IO_BUFFER', 64 * 1024)
-    monkeypatch.setattr(b, 'MAX_FILE', 1024 * 1024)
-    monkeypatch.setattr(b, 'PACK_TARGET', 1024 * 1024)
+    monkeypatch.setattr(b, 'MAX_FILE', 16 * 1024 * 1024)
+    monkeypatch.setattr(b, 'PACK_TARGET', 16 * 1024 * 1024)
     monkeypatch.setattr(b, 'MAX_TOTAL', 32 * 1024 * 1024)
     # Scale the old 512 MiB / 2 GiB ratio to 8 MiB / 32 MiB. The
     # 20 MiB input exceeds that old budget by 2.5x, using <=512 KiB files.
@@ -101,25 +105,70 @@ def test_state_above_old_scaled_budget_has_fixed_memory_peak(state, monkeypatch,
     assert all(not path.exists() for path in api.uploaded_paths)
     assert not list((settings.cache_dir / 'state-transfer').glob('push-*'))
     monkeypatch.setattr(Path, 'read_bytes', original)
+    index = b.validate_index(api.repos['owner/state']['files'][b.INDEX].read_bytes())
+    # Any implementation buffering a full pack must fail the fixed 8 MiB bound.
+    assert max(entry['size'] for entry in index['packs'].values()) > 15 * 1024 * 1024
     restored = copy_settings(settings, 'restored-large')
-    b.pull(restored, api=api)
+    for operation in (lambda: b.pull(restored, api=api), lambda: b.gc(restored, api=api)):
+        tracemalloc.start()
+        try:
+            operation()
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        print(f'streamed pull/GC peak={peak}')
+        assert peak < 8 * 1024 * 1024
     assert (restored.data_root / 'accumulation/raw/39.xml').stat().st_size > 500000
 
 
-@pytest.mark.parametrize('encoding', ['raw', 'utf16le', 'utf16be', 'hex', 'upperhex', 'base64', 'percent', 'quoted_percent'])
-def test_secret_spanning_stream_chunks_refuses(tmp_path, monkeypatch, encoding):
-    secret = 'TESTKEY+/not-real'
+def _boundary_forms(secret):
     raw = secret.encode()
     percent = lambda value: ''.join(f'%{byte:02X}' for byte in value).encode()
-    encoded = {'raw': raw, 'utf16le': secret.encode('utf-16-le'),
-               'utf16be': secret.encode('utf-16-be'), 'hex': raw.hex().encode(),
-               'upperhex': raw.hex().upper().encode(), 'base64': base64.b64encode(raw),
-               'percent': percent(raw), 'quoted_percent': percent(quote(secret, safe='').encode())}[encoding]
+    forms = {'raw': raw, 'utf16le': secret.encode('utf-16-le'),
+             'utf16be': secret.encode('utf-16-be'), 'hex': raw.hex().encode(),
+             'upperhex': raw.hex().upper().encode(), 'base64': base64.b64encode(raw),
+             'quoted': quote(secret, safe='').encode()}
+    return {**forms, **{'percent_' + key: percent(value) for key, value in forms.items()}}
+
+
+def _boundary_equivalence(tmp_path, secret, forms):
+    secrets = (Secret(secret),)
+    source, target = tmp_path / 'source', tmp_path / 'staged'
+    max_span = max(map(len, forms.values()))
+    mismatches = []
+    for label, wire in forms.items():
+        for offset in range(1024 - max_span, 1025):
+            payload = b'a' * offset + wire + b'z' * 1024
+            try:
+                b.scan_secret_payload(payload, 'state-bytes', secrets)
+                whole_refused = False
+            except PublishError:
+                whole_refused = True
+            source.write_bytes(payload)
+            try:
+                b._stage_source(source, target, 'daily/input', secrets)
+                streamed_refused = False
+            except PublishError:
+                streamed_refused = True
+            finally:
+                target.unlink(missing_ok=True)
+            if streamed_refused != whole_refused:
+                mismatches.append((label, offset))
+    return mismatches
+
+
+def test_all_secret_boundary_offsets_match_whole_scanner(tmp_path, monkeypatch):
     monkeypatch.setattr(b, 'IO_BUFFER', 1024)
-    source = tmp_path / 'source'
-    source.write_bytes(b'a' * 1021 + encoded + b'z' * 2048)
-    with pytest.raises(PublishError, match='Upload contains a configured secret'):
-        b._stage_source(source, tmp_path / 'staged', 'daily/input', (Secret(secret),))
+    secret = '테스트🔑+/not-real'
+    assert not _boundary_equivalence(tmp_path, secret, _boundary_forms(secret))
+
+
+def test_boundary_regression_detects_three_byte_overlap_mutant(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, 'IO_BUFFER', 1024)
+    monkeypatch.setattr(b, '_scan_overlap', lambda secrets: 3)
+    secret = '테스트🔑+/not-real'
+    # Mutation check: precisely the same exhaustive oracle must find misses.
+    assert _boundary_equivalence(tmp_path, secret, _boundary_forms(secret))
 
 
 def test_streamed_parquet_keeps_schema_and_decoded_secret_checks(state):
