@@ -150,10 +150,22 @@ payloads and packs in memory. It freezes a coherent SQLite/file snapshot under
 the ledger lock into `cache/state-transfer/push-*`, scans raw bytes with overlapping
 1 MiB windows, and checks Parquet schema/expansion/decoded secrets one file and
 batch at a time. Packs are hashed while streaming to files and uploaded by path.
-Reused ranges and new remote pack downloads are also verified as bounded streams.
-Temporary snapshots/packs are cleaned on success or failure, and verified pack
-cache downloads are disposable. This does not promise an exact process RSS bound:
-index/path metadata, SDK buffers and Arrow's bounded decode batches add overhead.
+Each pack is re-hashed immediately before SDK operation construction and checked
+again at the returned commit. A local mutation during SDK file reopening could
+still upload an invalid unreferenced object, but post-commit verification refuses
+before publishing its index; trusted single-writer permissions remain essential.
+The at-most-16-MiB index is committed from immutable scanned bytes and read back
+at the new head for size/SHA-256 verification before a success receipt is written.
+
+Reused ranges and new remote pack downloads are verified as bounded streams.
+Pull and GC now also stream packs and individually verified ranges (including
+legacy flat objects), rather than allocating whole packs: pull writes into the
+isolated root and GC discards checked chunks. Temporary snapshots/packs are
+cleaned on success or failure, and verified pack cache downloads are disposable.
+The regression uses >15 MiB packs with an 8 MiB allocation ceiling for each of
+push/pull/GC, so whole-pack buffering fails. This is not an exact process RSS bound:
+index/path metadata, SDK buffers and Arrow's bounded decode batches add overhead;
+published-snapshot reconstruction retains its separate preexisting file limits.
 
 Reserve temporary disk headroom of about **two logical-state copies** (up to
 4 GiB for frozen inputs + new packs), a SQLite backup up to 256 MiB, one pack
