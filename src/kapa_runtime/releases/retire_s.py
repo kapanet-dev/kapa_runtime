@@ -17,15 +17,15 @@ def retire_layout_s_migration(settings, *, release_id, apply=False, dry_run=True
         journal = _load(store, release_id)
         row = store._connection.execute('SELECT state FROM collection_jobs WHERE job_id=?', (release_id,)).fetchone()
         p._require(journal is not None and journal.get('migration') and
-                   (journal.get('rolled_back') or row and row[0] == 'blocked'), 'layout_s_retirement_not_eligible')
+                   (journal.get('rolled_back') or row and row[0] in ('blocked', 'operator-review')), 'layout_s_retirement_not_eligible')
         p._require(not store.pending_promotions(), 'layout_s_restore_resume_required')
         p._require(p._read_manifest(settings.active_manifest)['schema_version'] == 'kapa-runtime-release/2',
                    'layout_s_v2_active_required')
         spool = Spool(settings.state_db.parent / 'publication-spool')
         verified = []
         for phase in ('staging', 'public'):
-            # Read-only verification is permitted even after collection terms were revoked.
             writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
+            p._require(journal[phase]['repo'] == writer.repo_id, 'publication_target_changed')
             entries = journal[phase + '_restore']
             baseline = spool.replay(entries, inventory_digest(entries), writer)
             head, _ = writer._head_tree()
@@ -47,11 +47,12 @@ def retire_layout_s_migration(settings, *, release_id, apply=False, dry_run=True
         store._connection.execute('CREATE TABLE IF NOT EXISTS layout_s_retired_jobs (job_id TEXT PRIMARY KEY,document TEXT NOT NULL)')
         store._connection.execute('CREATE TABLE IF NOT EXISTS layout_s_tag_reuse '
             '(repo_id TEXT,restored_head TEXT,tag_head TEXT,baseline_digest TEXT,PRIMARY KEY(repo_id,restored_head))')
-        release = store.get_release(release_id)
-        if release and release['state'] in ('validated', 'uploaded-candidate'):
-            store.transition_release(release_id, 'quarantined', {'reason': 'layout_s_migration_retired'})
         store._connection.execute('BEGIN IMMEDIATE')
         try:
+            release = store.get_release(release_id)
+            if release and release['state'] in ('validated', 'uploaded-candidate'):
+                store.transition_release(release_id, 'quarantined', {'reason': 'layout_s_migration_retired'},
+                                         _transaction=True)
             store._connection.execute('INSERT INTO layout_s_retired_jobs VALUES (?,?)', (release_id, json.dumps(document)))
             store._connection.executemany('INSERT OR REPLACE INTO layout_s_tag_reuse VALUES (?,?,?,?)', verified)
             store._connection.execute("UPDATE collection_jobs SET state='retired' WHERE job_id=?", (release_id,))
