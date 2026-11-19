@@ -250,12 +250,14 @@ def finalize_published_s(settings, store, job, journal, final, api):
     spool = Spool(settings.state_db.parent / 'publication-spool')
     cache = settings.cache_dir / (job + '-recovery')
     pins = []
+    payloads = None
     for phase, ref in (('staging', final['staging_revision']), ('public', final['hugging_face_revisions'][0])):
         writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
         p._require(ref['repo_id'] == writer.repo_id == journal[phase]['repo'], 'publication_target_changed')
         record = journal.get(latest(journal, phase), {})
         p._require(ref['commit_sha'] == record.get('sha'), 'layout_s_recovery_unresolved')
-        payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
+        if payloads is None:
+            payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
         writer._verify_inventory(ref['commit_sha'], payloads, cache)
         pins.append((writer, ref['commit_sha']))
     for writer, sha in pins:
