@@ -607,11 +607,10 @@ Known implementation restrictions relative to the full decision:
   maintenance rewrite exists. The exceptional pack-rewrite authority/command is not
   exposed by ordinary daily publication or migration. Ambiguous legacy mappings,
   missing retained origins/bytes and unavailable previous links remain refusals.
-- Restoration is exact and capped. If restoring a deleted legacy inventory needs
-  more than 80 operations or 400 MiB in one commit, recovery stops with its journal
-  intact rather than silently granting a migration-only exception. The owner must
-  approve a separately reviewed bounded recovery plan. A frozen producer crossing
-  its UTC publication-year boundary also stops rather than changing immutable paths.
+- Automatic migration undo is limited to an acknowledged pre-cleanup overlap;
+  it cannot delete paths outside the frozen S inventory. After either cleanup
+  attempt, restoration from `v2-final` requires a separately reviewed owner plan.
+  A frozen producer crossing its UTC publication-year boundary still stops.
 
 `tests/test_layout_s*.py` covers deterministic logical multisets, physical/logical
 corruption, monthly groups, stable overflow routing, explicit apply consent, cap
@@ -636,26 +635,31 @@ that same size/hash/tree difference; confirmation bypasses receipts and prefetch
 metadata and uses a separate content-download cache. Inspection failures after an
 expected hash matches never become `InventoryMismatch`. Contradictory reads remain
 resumable (`layout_s_read_inconsistent`). The immutable public v2 parent is proven
-before any cleanup, and parent proof failure has its own resumable
+before any cleanup, with transient failures preserved; confirmed parent mismatch has its own resumable
 `layout_s_baseline_verification_failed` code, never owned-S recovery authority.
 A confirmed difference in our acknowledged S tree prefers a sealed, journal-bound
 forward repair of the exact frozen bytes (at most two attempts per destination).
 Public repair also requires private-verification promotion authority; immutable
 producer paths may be repaired only with their original exact expected bytes.
 Every exceptional repair retains the 80-op/400-MiB, visibility, current-secret and
-parent/CAS gates. Before repair or fallback restoration, unknown acknowledgements
-at both destinations are resolved by exact inventory comparison; foreign heads or
-unowned paths refuse. Only measured inability/exhaustion of forward repair permits
-bounded exact restoration. If that restore exceeds a cap,
-`layout_s_restore_budget_exceeded` preserves both journals for owner review.
-This policy also applies to private staging.
+parent/CAS gates. Verify the exact failed SHA and latest receipt; never repair a
+rewound head. Reject unowned paths even on exhaustion. A planning fault does not
+consume an attempt. After either cleanup attempt, exhaustion or a measured cap
+refusal enters non-destructive review: never automatically re-add the v2 tree.
+Only pre-cleanup migration undo is eligible and both baselines must be verified.
+An unknown write, including undo, cannot be assumed absent because the head is
+still its parent. Adoption requires complete tree equality, a per-request opaque
+commit-title marker and explicit immediate-parent resolution (`<sha>^1`, real
+Hub smoke pending); a chronological commit list is not parent evidence. Do not
+retire or report rollback complete with an unresolved attempt. See the RUNBOOK
+for the manual owner-approved tag recovery procedure.
 
 Three identical verification failures on byte-identical phase/commit contents enter
 an atomic, non-destructive `operator-review` job/journal state. Successful
 intermediate envelopes do not erase a deterministic final-envelope failure.
 `resume-layout-s-review` is the explicit operator preview/apply acknowledgement:
 it rechecks both configured targets against frozen inventories, refuses changed
-content or pending restoration, and atomically clears only this local review gate
+content or pending restoration, rechecks both heads, and atomically clears only this local review gate
 and its counters. It neither rewrites data nor changes the frozen intent or grants
 schema/secret-policy approval. Ordinary retries cannot bypass the terminal gate.
 The RUNBOOK gives the commands and same-ID retry procedure.
