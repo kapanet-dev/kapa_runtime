@@ -118,10 +118,10 @@ def main(argv=None) -> int:
     adjustment.add_argument('--input', type=Path, required=True, help='사건·선택 지수·사례 JSON')
     adjustment.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
     adjustment.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
-    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop", "migrate-layout-s", "retire-layout-s-migration", "resume-layout-s-review"):
+    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop", "migrate-layout-s", "retire-layout-s-migration", "resume-layout-s-review", "withdraw-layout-s"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
-        if name in ('migrate-layout-s', 'retire-layout-s-migration', 'resume-layout-s-review'):
+        if name in ('migrate-layout-s', 'retire-layout-s-migration', 'resume-layout-s-review', 'withdraw-layout-s'):
             command.add_argument('--release-id', required=True)
             mode = command.add_mutually_exclusive_group()
             mode.add_argument('--apply', action='store_true')
@@ -213,6 +213,10 @@ def main(argv=None) -> int:
                 from .releases.retire_s import retire_layout_s_migration
                 with redirect_stdout(sys.stderr):
                     output = retire_layout_s_migration(settings, **args)
+            elif name == 'withdraw-layout-s':
+                from .releases.withdraw_s import withdraw_layout_s
+                with redirect_stdout(sys.stderr):
+                    output = withdraw_layout_s(settings, **args)
             elif name == 'migrate-layout-s':
                 from .releases.migrate_s import migrate_layout_s
                 with redirect_stdout(sys.stderr):
