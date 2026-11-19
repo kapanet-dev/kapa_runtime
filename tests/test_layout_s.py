@@ -51,7 +51,16 @@ class SApi(MultiRepoApi):
         return result
 
     def list_repo_commits(self, repo_id, *, revision, **kwargs):
-        return [SimpleNamespace(commit_id=revision, title=self.commit_info[repo_id, revision][1])]
+        result = []
+        seen = set()
+        while revision not in seen:
+            seen.add(revision)
+            entry = self.commit_info.get((repo_id, revision))
+            result.append(SimpleNamespace(commit_id=revision, title=entry[1] if entry else 'Initial commit'))
+            if entry is None:
+                break
+            revision = entry[0]
+        return result
 
     def list_repo_refs(self, repo_id, **kwargs):
         return SimpleNamespace(tags=[SimpleNamespace(name=n, target_commit=sha)
@@ -62,8 +71,8 @@ class SApi(MultiRepoApi):
         self.tags[(repo_id, tag)] = revision
 
     def repo_info(self, repo_id, *, revision=None, **kwargs):
-        if revision and revision.endswith('^1'):
-            return SimpleNamespace(private=self.repos[repo_id]['private'], sha=self.commit_info[repo_id, revision[:-2]][0])
+        if revision and ('^' in revision or '~' in revision):
+            raise ValueError('Git parent expressions unsupported')
         if revision:
             return SimpleNamespace(private=self.repos[repo_id]['private'],
                 sha=self.tags[(repo_id, revision.removeprefix('refs/tags/'))])
