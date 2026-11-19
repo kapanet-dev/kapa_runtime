@@ -134,7 +134,7 @@ def _restore(settings, store, job, journal, writer, phase, cache, guard):
     name = phase + '_undo'
     if name not in journal:
         current = latest(journal, phase)
-        if head != (journal[current]['sha'] if current else journal[phase]['parent']):
+        if head != ((journal[current].get('sha') or journal[current].get('damaged_sha')) if current else journal[phase]['parent']):
             operator_stop(store, job, journal, 'restore_head_changed')
         if not current:
             writer._verify_inventory(head, baseline, cache)
@@ -173,7 +173,7 @@ def resume_rollback(settings, store, job, journal, api):
     if not journal.get('migration') or any(journal.get(k + '_cleanup', {}).get('attempted')
                                             for k in ('public', 'staging')):
         operator_stop(store, job, journal, 'post_cleanup_restore_forbidden')
-    if any(r.get('attempted') and not r.get('sha') for k, r in journal.items()
+    if any(r.get('attempted') and not (r.get('sha') or r.get('damaged_sha')) for k, r in journal.items()
            if isinstance(r, dict) and not k.endswith('_undo')):
         operator_stop(store, job, journal, 'unresolved_write')
     writers = {phase: p._publisher(settings, api, staging=phase == 'staging', read_only=True)
@@ -188,7 +188,7 @@ def resume_rollback(settings, store, job, journal, api):
             operator_stop(store, job, journal, 'unowned_path')
         name = latest(journal, phase)
         if not (name or '').endswith('_undo') or journal[name].get('sha'):
-            if head != (journal[name]['sha'] if name else journal[phase]['parent']):
+            if head != ((journal[name].get('sha') or journal[name].get('damaged_sha')) if name else journal[phase]['parent']):
                 operator_stop(store, job, journal, 'restore_head_changed')
         heads[phase] = head
     def guard():
@@ -212,6 +212,9 @@ def resume_rollback(settings, store, job, journal, api):
 
 def finalize_retirements(store, journal, job):
     if journal.get('migration'):
+        store._connection.execute('CREATE TABLE IF NOT EXISTS layout_s_destinations (repo_id TEXT PRIMARY KEY)')
+        store._connection.executemany('INSERT OR IGNORE INTO layout_s_destinations VALUES (?)',
+                                      [(journal[p]['repo'],) for p in ('staging', 'public')])
         store._connection.execute('CREATE TABLE IF NOT EXISTS layout_s_retirements '
                                   '(repo_id TEXT,path TEXT,release_id TEXT,PRIMARY KEY(repo_id,path))')
         for phase in ('staging', 'public'):
@@ -404,7 +407,10 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         return report
 
     def cleanup_record(phase, writer, overlap, parent):
-        if phase + '_cleanup' not in journal:
+        record = journal.get(phase + '_cleanup')
+        if record and record['parent'] != parent and record.get('attempted'):
+            operator_stop(store, job_id, journal, 'cleanup_parent_changed')
+        if not record or record['parent'] != parent:
             removed = sorted(set(overlap) - set(payloads))
             journal[phase + '_cleanup'] = dict(repo=writer.repo_id, parent=parent,
                 tombstones=removed, folders=_folders(removed))
@@ -426,7 +432,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         else:
             stage_sha = journal['staging_cleanup']['parent']
         stage_final = stage_sha
-        if stage_repair and stage_repair['target'] == 'selected':
+        if migration and stage_repair and stage_repair['target'] == 'selected':
             stage_final = repair_commit(store, job_id, journal, 'staging', staging, payloads,
                                         stage_overlap, cache, guard)
         elif migration:
@@ -457,7 +463,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             checked(public, public_sha, intermediate, public_overlap, retained)
         else:
             public_sha = journal['public_cleanup']['parent']
-        if public_repair and public_repair['target'] == 'selected':
+        if migration and public_repair and public_repair['target'] == 'selected':
             intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
             public_sha = repair_commit(store, job_id, journal, 'public', public, payloads,
                                        public_overlap, cache, promotion_guard, intent=intent)

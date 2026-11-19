@@ -285,6 +285,13 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
                 store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (release_id,))
                 store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
             return dict(state='published', release_id=release_id, commit_sha=sha)
+        pending_legacy = sorted(row['release_id'] for row in store.list_releases()
+                                if row['release_id'] != release_id and row['state'] in
+                                ('draft', 'collecting', 'collected', 'normalized', 'validated', 'uploaded-candidate'))
+        if pending_legacy:
+            p._require(dry_run, 'layout_s_pending_legacy_releases')
+            return dict(state='blocked', dry_run=True, release_id=release_id,
+                        pending_legacy_releases=pending_legacy)
         # No concurrent jobs, daily pending, promotion or arbitrary existing release is adopted.
         jobs = store._connection.execute("SELECT job_id FROM collection_jobs WHERE state IN "
                                         "('preparing','running','paused','built','blocked')").fetchall()
