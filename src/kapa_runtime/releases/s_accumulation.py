@@ -76,39 +76,111 @@ def require_no_withdrawal(store, parent):
                'layout_s_withdrawal_maintenance_required')
 
 
-def queued_inputs(store):
+ADMISSION = 'kapa-s-admission/2'
+
+
+def queue_record(store):
     con = store._connection
-    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_admission_queue'").fetchone():
-        return []
-    row = con.execute('SELECT job_id FROM layout_s_admission_queue WHERE slot=1').fetchone()
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='layout_s_admission_fifo'").fetchone():
+        return None
+    row = con.execute('SELECT data,digest FROM layout_s_admission_fifo WHERE slot=1').fetchone()
     if row is None:
-        return []
-    row = con.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state='published'", (row[0],)).fetchone()
-    if row is None:
-        from ..pipeline import PipelineError
-        raise PipelineError('layout_s_admission_changed')
-    return json.loads(row[0])['s_remaining']
+        return None
+    from .. import accumulation as a, pipeline as p
+    d = json.loads(row[0])
+    p._require(d.get('version') == ADMISSION and a.digest(d) == row[1], 'layout_s_admission_changed')
+    return d
+
+
+def queued_inputs(store):
+    from .. import pipeline as p
+    q = queue_record(store)
+    if q is not None:
+        return q['inputs']
+    con = store._connection
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='layout_s_admission_queue'").fetchone():
+        row = con.execute('SELECT job_id FROM layout_s_admission_queue WHERE slot=1').fetchone()
+        if row:
+            data = con.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state='published'", (row[0],)).fetchone()
+            p._require(data is not None and not json.loads(data[0]).get('s_remaining'), 'layout_s_admission_changed')
+    return []
+
+
+def save_queue(store, anchor, inputs):
+    from .. import accumulation as a
+    con = store._connection
+    con.execute('CREATE TABLE IF NOT EXISTS layout_s_admission_fifo '
+                '(slot INTEGER PRIMARY KEY CHECK(slot=1),data TEXT NOT NULL,digest TEXT NOT NULL)')
+    record = dict(version=ADMISSION, anchor=anchor, inputs=inputs)
+    con.execute('INSERT OR REPLACE INTO layout_s_admission_fifo VALUES (1,?,?)', (_dump(record), a.digest(record)))
+
+
+def _binding(data):
+    return {k: data.get(k) for k in ('s_admission','s_inputs','s_accepted','s_remaining','s_scope','parent_digest','plan_digest')}
+
+
+def check_admission(data, manifest):
+    from .. import accumulation as a, pipeline as p
+    proof = manifest['quality'].get('layout_s_admission')
+    if proof is None:
+        p._require(not data.get('s_admission') and not data.get('s_inputs') and not data.get('s_remaining'),
+                   'layout_s_admission_changed')
+        return False
+    p._require(proof.get('version') == data.get('s_admission') == ADMISSION and
+               proof.get('intent_sha256') == a.digest(_binding(data)), 'layout_s_admission_changed')
+    return True
 
 
 def finalize_job(store, job):
-    """Advance the FIFO exactly once, atomically with journal retirement."""
+    from .. import pipeline as p
+    from .batch import _load
     con = store._connection
-    row = con.execute('SELECT data FROM collection_jobs WHERE job_id=?', (job,)).fetchone()
-    data = json.loads(row[0]) if row else {}
     con.execute('BEGIN IMMEDIATE')
     try:
-        if data.get('s_admission') == 'kapa-s-admission/1':
-            from .. import pipeline as p
+        row = con.execute('SELECT data FROM collection_jobs WHERE job_id=?', (job,)).fetchone()
+        data = json.loads(row[0]) if row else {}
+        journal = _load(store, job)
+        p._require(journal and journal.get('kind') == 'layout-s' and journal.get('final_manifest'),
+                   'layout_s_admission_changed')
+        if check_admission(data, journal['manifest']):
             p._require(queued_inputs(store) == data['s_inputs'], 'layout_s_admission_changed')
-            con.execute('CREATE TABLE IF NOT EXISTS layout_s_admission_queue '
-                        '(slot INTEGER PRIMARY KEY CHECK(slot=1),job_id TEXT NOT NULL)')
-            con.execute('INSERT OR REPLACE INTO layout_s_admission_queue VALUES (1,?)', (job,))
+            save_queue(store, dict(release_id=job, digest=manifest_digest(journal['final_manifest'])), data['s_remaining'])
+        elif journal.get('withdrawal'):
+            from .withdraw_s import _filter_queue, verify_current_withdrawals
+            final = journal['final_manifest']
+            verify_current_withdrawals(store, final)
+            q = queue_record(store)
+            if q:
+                kept, dropped = _filter_queue(store, q['inputs'], set(final['withdrawn_observations']))
+                p._require(dropped == set(journal['withdrawal'].get('unpublished', [])), 'layout_s_admission_changed')
+                save_queue(store, q['anchor'], kept)
+            else:
+                p._require(not journal['withdrawal'].get('unpublished'), 'layout_s_admission_changed')
         con.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job,))
         con.execute('DELETE FROM batch_publications WHERE job_id=?', (job,))
         con.execute('COMMIT')
     except BaseException:
         con.execute('ROLLBACK')
         raise
+
+
+def check_queue(settings, store, parent, scope, inputs):
+    from .. import pipeline as p
+    if not inputs:
+        return
+    for source in {item['source_job'] for item in inputs}:
+        row = store._connection.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state IN ('published','withdrawal-retired')",
+                                        (source,)).fetchone()
+        p._require(row is not None and json.loads(row[0]).get('s_scope') == scope, 'layout_s_queued_scope_changed')
+    anchor = queue_record(store)['anchor']
+    cursor, seen = parent, set()
+    while (cursor['release_id'], manifest_digest(cursor)) != (anchor['release_id'], anchor['digest']):
+        p._require(cursor['schema_version'] == s.RELEASE and cursor['release_id'] not in seen,
+                   'layout_s_queued_parent_changed')
+        seen.add(cursor['release_id'])
+        link = cursor['parent_snapshot']
+        cursor = p._trusted_published_manifest(settings, store, link['release_id'])
+        p._require(manifest_digest(cursor) == link['digest'], 'layout_s_queued_parent_changed')
 
 
 def acquisition_scope(data, policy):
@@ -122,11 +194,6 @@ def admission_inputs(store, job, data):
     if data.get('s_inputs'):
         inputs = data['s_inputs']
         p._require([item['pair'] for item in inputs] == list(data['plan']['items']), 'layout_s_admission_changed')
-        for source in {item['source_job'] for item in inputs}:
-            row = store._connection.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state='published'",
-                                            (source,)).fetchone()
-            p._require(row is not None and json.loads(row[0]).get('s_scope') == data.get('s_scope'),
-                       'layout_s_queued_scope_changed')
         p._require(inputs == queued_inputs(store), 'layout_s_admission_changed')
     else:
         inputs = [{'source_job': job, 'pair': item, 'evidence_digest': a.digest(
@@ -207,26 +274,21 @@ def _candidate(settings, store, job, data, parent, resolved, parent_root, secret
         from ..planning import refresh_due_on
         day = datetime.fromisoformat(str(data['plan']['day'])).date()
         pairs = {key(part)[:2] for part in parts}
-        if data['s_inputs']:
-            from zoneinfo import ZoneInfo
-            coverage = a._coverage(resolved, store)
-            stamps = {}
-            for part in parts:
-                pair = key(part)[:2]
-                stamp = datetime.fromisoformat(part['fetched_at']).astimezone(ZoneInfo('Asia/Seoul')).date()
-                stamps[pair] = min(stamps.get(pair, stamp), stamp)
-            missed = data['plan']['refresh_due']
-            for (code, month), stamp in stamps.items():
-                prior = refresh_due_on(month, coverage.get((code, month)), day)
-                refreshed = refresh_due_on(month, stamp, day)
-                if (prior is not None and prior <= day and refreshed is not None and refreshed > day
-                        and data['plan']['overlap_start'] and data['plan']['overlap_end']
-                        and data['plan']['overlap_start'] <= month <= data['plan']['overlap_end']):
-                    missed -= 1
-        else:
-            missed = data['plan']['refresh_sla_shortfall'] + sum(
-                item['lane'] == 'refresh' and (item['lawd_code'], item['deal_ymd']) not in pairs
-                for item in data['plan']['items'])
+        from zoneinfo import ZoneInfo
+        coverage = a._coverage(resolved, store)
+        stamps = {}
+        for part in parts:
+            pair = key(part)[:2]
+            stamp = datetime.fromisoformat(part['fetched_at']).astimezone(ZoneInfo('Asia/Seoul')).date()
+            stamps[pair] = min(stamps.get(pair, stamp), stamp)
+        missed = data['plan']['refresh_due']
+        for (code, month), stamp in stamps.items():
+            prior = refresh_due_on(month, coverage.get((code, month)), day)
+            refreshed = refresh_due_on(month, min(stamp, day), day)
+            if (prior is not None and prior <= day and refreshed is not None and refreshed > day
+                    and data['plan']['overlap_start'] and data['plan']['overlap_end']
+                    and data['plan']['overlap_start'] <= month <= data['plan']['overlap_end']):
+                missed -= 1
         template['quality']['layout_s_admission'] = dict(version=data['s_admission'],
             carried_pairs=len(pairs) if data['s_inputs'] else 0,
             deferred_collected_pairs=len(data['plan']['items']) - len(pairs),
@@ -239,16 +301,22 @@ def _candidate(settings, store, job, data, parent, resolved, parent_root, secret
     payloads['README.md'] = notice
     # Exact local-baseline delta before freezing. Remote repair/control differences
     # are also measured at BOTH destinations before any publication intent.
-    changed = {n: b for n, b in payloads.items() if not (parent_root / relative_path(n)).exists() or
-               hashlib.sha256(b).hexdigest() != p._hash(parent_root / relative_path(n))}
-    removed = {f['path'] for f in s.inventory(parent)} - set(payloads) - {'manifests/release.json'}
-    size = sum(map(len, changed.values())) + len(dumps_manifest(m).encode())
-    if len(changed) + len(removed) + 1 > s.MAX_OPS or size > s.MAX_BYTES:
+    if data.get('s_admission'):
+        planned = admission_inputs(store, job, data)
+        length = len(parts) // 2
+        decision = {**data, 's_accepted': planned[:length], 's_remaining': planned[length:]}
+        m['quality']['layout_s_admission']['intent_sha256'] = a.digest(_binding(decision))
+    prior = {ref['path']: ref['sha256'] for ref in s.inventory(parent)}
+    changed = {n: b for n, b in payloads.items() if hashlib.sha256(b).hexdigest() != prior.get(n)}
+    removed = set(prior) - set(payloads) - {'manifests/release.json'}
+    root_size = len(dumps_manifest(m).encode())
+    size = sum(map(len, changed.values())) + root_size
+    if root_size > s.MAX_ROOT or len(changed) + len(removed) + 1 > s.MAX_OPS or size > s.MAX_BYTES:
         return None
     return m, payloads, size
 
 
-def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy):
+def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy, *, new_carry=False):
     from .. import accumulation as a, pipeline as p
     from .hf import scan_secret_payload
     require_no_withdrawal(store, parent)
@@ -268,14 +336,15 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     year = data.get('producer_utc_year')
     if year is None:
         year = data['producer_utc_year'] = datetime.now(timezone.utc).year
-        store._connection.execute('UPDATE collection_jobs SET data=? WHERE job_id=?', (_dump(data), job))
+        if not new_carry:
+            store._connection.execute('UPDATE collection_jobs SET data=? WHERE job_id=?', (_dump(data), job))
     # Test the leading pair explicitly: it must fit even if encoding another
     # pair alongside it could coalesce a deletion or change compressibility.
     def fit(length):
         try:
             return _candidate(settings, store, job, data, parent, resolved, parent_root,
                 secrets, policy, [entry for pair in pairs[:length] for entry in pair], year)
-        except s.PackCapacityError:
+        except s.CapacityError:
             return None
     single = fit(1)
     p._require(single is not None, 'layout_s_single_pair_budget_exceeded')
@@ -301,8 +370,11 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     prepared = {**data, 'snapshot_digest': manifest_digest(m), 's_candidate': spool.put_document(m),
                 's_files': entries, 's_files_digest': inventory_digest(entries),
                 's_accepted': inputs[:length], 's_remaining': inputs[length:], 's_bytes': size}
-    store._connection.execute("UPDATE collection_jobs SET state='preparing',data=? WHERE job_id=?",
-                              (_dump(prepared), job))
+    if new_carry:
+        store._connection.execute("INSERT INTO collection_jobs VALUES (?,'preparing',?)", (job, _dump(prepared)))
+    else:
+        store._connection.execute("UPDATE collection_jobs SET state='preparing',data=? WHERE job_id=?",
+                                  (_dump(prepared), job))
     return finish_admission(settings, store, job, prepared, parent_root)
 
 
@@ -312,6 +384,7 @@ def finish_admission(settings, store, job, data, parent_root):
     m = spool.read_document(data['s_candidate'])
     p._require(manifest_digest(m) == data['snapshot_digest'] and
                inventory_digest(data['s_files']) == data['s_files_digest'], 'layout_s_admission_changed')
+    check_admission(data, m)
     entries = {entry['path']: entry for entry in data['s_files']}
     def load(name):
         return spool.read(entries[name]) if name in entries else a._load(parent_root, name)
