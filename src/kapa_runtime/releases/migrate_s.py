@@ -285,9 +285,17 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
                 store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (release_id,))
                 store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
             return dict(state='published', release_id=release_id, commit_sha=sha)
-        pending_legacy = sorted(row['release_id'] for row in store.list_releases()
-                                if row['release_id'] != release_id and row['state'] in
-                                ('draft', 'collecting', 'collected', 'normalized', 'validated', 'uploaded-candidate'))
+        built = store._connection.execute("SELECT job_id,data FROM collection_jobs WHERE state IN ('built','preparing')")
+        # A frozen v2 batch can be validated locally before it has a release row.
+        legacy_jobs, migration_jobs = set(), set()
+        for rid, data in built:
+            if json.loads(data).get('kind') == 'layout-s-migration':
+                migration_jobs.add(rid)
+            else:
+                legacy_jobs.add(rid)
+        pending_legacy = sorted(legacy_jobs | {row['release_id'] for row in store.list_releases()
+            if row['release_id'] not in migration_jobs and row['state'] in
+            ('draft', 'collecting', 'collected', 'normalized', 'validated', 'uploaded-candidate')})
         if pending_legacy:
             p._require(dry_run, 'layout_s_pending_legacy_releases')
             return dict(state='blocked', dry_run=True, release_id=release_id,
@@ -322,8 +330,9 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as temporary:
                 m = prepare(settings, store, parent, Path(temporary) / 'snapshot', release_id=release_id, api=api)
-                return publish_s(settings, store, job_id=release_id, manifest=m,
-                                 root=Path(temporary) / 'snapshot', dry_run=True, api=api, migration=True)
+                preview = publish_s(settings, store, job_id=release_id, manifest=m,
+                                    root=Path(temporary) / 'snapshot', dry_run=True, api=api, migration=True)
+                return dict(preview, pending_legacy_releases=[])
         else:
             p._require(store.get_release(release_id) is None and not path.exists() and not destination.exists(),
                        'layout_s_migration_id_unavailable')

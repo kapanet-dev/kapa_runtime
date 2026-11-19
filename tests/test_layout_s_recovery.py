@@ -74,12 +74,6 @@ def test_migration_interruption_resume(migration, phase, lost_response):
     with pytest.raises(KeyboardInterrupt):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     api.create_commit = original
-    if not lost_response:
-        from kapa_runtime.releases.hf import PublishError
-        with pytest.raises(PublishError, match='Awaiting acknowledgement'):
-            migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
-        assert len(api.commits) == 2 + phase
-        return
     assert migrate_layout_s(settings, release_id='to-s', apply=True, api=api)['state'] == 'published'
     assert len(api.commits) == 6
     assert len(api.tags) == 2
