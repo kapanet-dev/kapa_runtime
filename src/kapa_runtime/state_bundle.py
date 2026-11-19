@@ -21,7 +21,7 @@ from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import dumps_manifest, manifest_digest, relative_path
+from .releases.manifest import manifest_digest, relative_path
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import materialize
 from .storage.parquet import _safe_path
@@ -524,22 +524,15 @@ def _reconstruct(settings, api):
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
-            final_candidate = None
             if manifest_digest(manifest) != data['snapshot_digest']:
-                # A journaled final envelope may be installed before the built
-                # job transitions. Reconstruct its candidate from the frozen
-                # manifest, only if the journal binds both exact documents.
+                # Final envelope installed but ledger still at validated: the
+                # frozen journal must bind BOTH documents, not just this ID.
                 from .releases.batch import _load
-                has_journal = store._connection.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
-                ).fetchone()
-                journal = _load(store, rid) if has_journal else None
-                frozen = journal.get('manifest') if journal else None
-                p._require(isinstance(frozen, dict) and frozen.get('release_id') == manifest['release_id'] == rid
-                           and frozen.get('schema_version') == manifest['schema_version'] == 'kapa-runtime-release/2'
-                           and manifest == journal.get('final_manifest')
-                           and manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
-                final_candidate = dumps_manifest(frozen).encode()
+                journal = _load(store, rid)
+                p._require(journal and journal.get('kind') == 'layout-s' and
+                           journal.get('final_manifest') == manifest, 'frozen_manifest_changed')
+                manifest = journal['manifest']
+                p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
             hashes = {ref['path']: ref['sha256'] for ref in
                       manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
             if manifest['schema_version'] == 'kapa-runtime-release/3':
@@ -547,8 +540,6 @@ def _reconstruct(settings, api):
                                for entry in resolve_snapshot_inventory(manifest, lambda name: _frozen_bytes(
                                    settings, rid, name, hashes[name]))})
             def load(name):
-                if final_candidate is not None and name == 'manifests/release.json':
-                    return final_candidate
                 return _frozen_bytes(settings, rid, name, hashes[name])
             for producer in sorted(producers(manifest, load)):
                 published(producer)

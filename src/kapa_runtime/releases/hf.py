@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from huggingface_hub.errors import RepositoryNotFoundError
 
-from .manifest import SHA, manifest_digest, relative_path, validate_manifest
+from .manifest import SHA, loads_manifest, manifest_digest, relative_path, validate_manifest
 
 
 class PublishError(ValueError):
@@ -31,7 +31,7 @@ class PublishError(ValueError):
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
                          "layout_s_tag_unverified", "layout_s_verification_incomplete",
                          "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
-                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_forward_repair_unavailable"})
+                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_legacy_writer_refused"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -537,8 +537,11 @@ class _HubWriter:
                 # Commit the scanned bytes, never reopen a mutable path at upload time.
                 operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
             if exact_inventory:
+                if evidence_store is None:
+                    raise PublishError('Ledger required for exact legacy writer', reason='layout_s_legacy_writer_refused')
                 payloads = {op.path_in_repo: op.path_or_fileobj for op in operations}
                 parent, remote = self._head_tree()
+                self._require_legacy_target(evidence_store, cache_dir, pinned=(parent, remote))
                 retained = {}
                 payload_versions = {}
                 for entry in previous_files:
@@ -600,17 +603,21 @@ class _HubWriter:
         except Exception as exc:
             raise PublishError("Candidate upload failed", reason=_error_reason(exc)) from None
 
-    def _proves_attempt(self, head, parent, marker):
-        # Never infer immediate parentage from date-sorted commit history.
-        if not isinstance(marker, str) or not re.fullmatch('[0-9a-f]{32}', marker):
+    def _proves_attempt(self, head, parent, markers):
+        # The opaque marker identifies OUR submitted CAS request. The linear
+        # history corroborates that receipt; history ordering alone is not proof.
+        if head == parent:
+            return False
+        titles = {_commit_title(marker) for marker in markers if marker is not None}
+        if not titles:
             return False
         try:
-            args = dict(repo_type='dataset', token=self._read_token)
-            info = self.api.repo_info(self.repo_id, revision=head + '^1', **args)
-            if info.sha != parent or info.private is not self.expected_private:
-                return False
-            commits = self.api.list_repo_commits(self.repo_id, revision=head, **args)
-            return any(c.commit_id == head and c.title == _commit_title(marker) for c in commits)
+            commits = self.api.list_repo_commits(self.repo_id, revision=head, repo_type='dataset',
+                                                 token=self._read_token)
+            ids = [c.commit_id for c in commits]
+            return (ids[:2] == [head, parent] and len(set(ids)) == len(ids)
+                    and all(isinstance(v, str) and SHA.fullmatch(v) for v in ids)
+                    and commits[0].title in titles)
         except Exception as exc:
             reason = _error_reason(exc)
             if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server'):
@@ -645,6 +652,51 @@ class _HubWriter:
             relative_path(name)
         return sha, remote
 
+    def _require_legacy_target(self, store, cache, *, pinned=None):
+        """Old exact writers must not retire S, even with a stale local ledger."""
+        if store is not None and store.s_bound(self.repo_id):
+            raise PublishError('Destination is S-bound', reason='layout_s_legacy_writer_refused')
+        head, paths = pinned or self._head_tree()
+        if any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in paths):
+            raise PublishError('Destination is S-bound', reason='layout_s_legacy_writer_refused')
+        if 'manifests/release.json' in paths:
+            if cache is None and store is not None:
+                cache = store.path.parent / 'legacy-target-check'
+            try:
+                body = download_bytes(self.api, self.repo_id, 'manifests/release.json',
+                    revision=head, cache_dir=cache, token=self._read_token)
+                root = loads_manifest(body.decode('utf-8'))
+                legacy = root['schema_version'] in ('kapa-runtime-release/1', 'kapa-runtime-release/2')
+            except Exception:
+                legacy = False
+            if not legacy:
+                raise PublishError('Legacy destination not proven', reason='layout_s_legacy_writer_refused')
+        self._require_head(head)
+
+    def _require_s_write(self, store, phase_key, parent, payloads):
+        # A public nonce identifies an attempt; it is NOT a legacy-gate bypass.
+        from .batch import _load
+        if store is None or not phase_key:
+            raise PublishError('Frozen S write authority required')
+        job, name = phase_key
+        journal = _load(store, job)
+        phase, _, action = name.partition('_')
+        record = journal.get(name, {}) if journal else {}
+        if (not journal or journal.get('kind') != 'layout-s' or journal.get('operator_review')
+                or phase not in ('staging', 'public') or action not in ('', 'cleanup', 'repair', 'undo')
+                or record.get('repo') != self.repo_id or record.get('parent') != parent):
+            raise PublishError('Frozen S write authority required')
+        if action == 'undo':
+            if self._restoration is None:
+                raise PublishError('Pre-cleanup undo requires restoration authority')
+            entries = journal[phase + '_restore']
+        elif journal.get('migration') and (not action or action == 'repair' and record['target'] == 'overlap'):
+            entries = journal.get('overlaps', {}).get(phase, journal.get('overlap'))
+        else:
+            entries = journal['inventory']
+        if {e['path']: e['sha256'] for e in entries} != {n: hashlib.sha256(b).hexdigest() for n,b in payloads.items()}:
+            raise PublishError('Write differs from frozen S inventory')
+
     def _promote_verified(self, staging, report, manifest, payloads, *, expected_parent,
                           evidence_store, cache_dir):
         intent = _verified_promotion(self.repo_id, staging, report, manifest, payloads)
@@ -670,7 +722,7 @@ class _HubWriter:
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None, marker=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None, marker=None, _s_phase=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
         if _repair is not None and (type(_repair) is not _SRepairIntent or
@@ -697,6 +749,11 @@ class _HubWriter:
         parent, remote = self._head_tree()
         if expected_parent is not None and parent != expected_parent:
             raise PublishError("Public baseline changed before promotion")
+        if _s_phase is not None:
+            self._require_s_write(evidence_store, _s_phase, parent, payloads)
+        else:
+            store = self._restoration._store if self._restoration is not None else evidence_store
+            self._require_legacy_target(store, cache_dir, pinned=(parent, remote))
         if preserve_attributes:
             digest = None
             if ".gitattributes" in remote:
