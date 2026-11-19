@@ -147,8 +147,14 @@ def test_legacy_publish_cannot_delete_s_after_migration(migration, monkeypatch):
     a.p.build(st, release_id='old-queued')
     preview = migrate_layout_s(st, release_id='to-s', api=api)
     assert preview['pending_legacy_releases'] == ['old-queued']
-    with pytest.raises(a.p.PipelineError, match='layout_s_pending_legacy_releases'):
+    block, = preview['blockers']
+    assert (block['kind'], block['state']) == ('legacy-release', 'validated')
+    assert 'No approved retirement' in block['guidance']
+    assert block['next_commands'] == ['kapa-runtime publish --release-id old-queued',
+                                      'kapa-runtime activate --release-id old-queued']
+    with pytest.raises(a.p.PipelineError, match='layout_s_pending_legacy_releases') as refusal:
         go(st, api)
+    assert refusal.value.blockers == preview['blockers']
     assert not api.tags and len(api.commits) == 2
     with StateStore(st.state_db) as store:
         store.transition_release('old-queued', 'quarantined', {'reason': 'fixture_retirement'})
