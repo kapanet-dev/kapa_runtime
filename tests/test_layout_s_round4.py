@@ -325,3 +325,29 @@ def test_unpublished_built_job_is_listed_before_cutover(migration):
     with pytest.raises(a.p.PipelineError, match='layout_s_pending_legacy_releases'):
         go(settings, api)
     assert not api.tags and len(api.commits) == 2
+
+
+
+def test_old_attempted_cleanup_parent_cannot_be_rebased(migration, monkeypatch):
+    from kapa_runtime.releases.batch import _save
+    settings, api = migration
+    actual = api.create_commit
+    def interrupted(repo, **kwargs):
+        if repo == STAGE and any(isinstance(op, CommitOperationDelete) for op in kwargs['operations']):
+            raise KeyboardInterrupt()
+        return actual(repo, **kwargs)
+    api.create_commit = interrupted
+    with pytest.raises(KeyboardInterrupt):
+        go(settings, api)
+    with StateStore(settings.state_db) as store:
+        journal = _load(store, 'to-s')
+        assert journal['staging_cleanup']['attempted']
+        journal['staging_cleanup']['parent'] = journal['staging']['parent']
+        _save(store, 'to-s', journal)
+    api.create_commit = actual
+    before = len(api.commits)
+    with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
+        go(settings, api)
+    with StateStore(settings.state_db) as store:
+        assert _load(store, 'to-s')['operator_review']['reason'] == 'cleanup_parent_changed'
+    assert len(api.commits) == before
