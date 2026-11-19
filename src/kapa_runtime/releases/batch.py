@@ -120,6 +120,9 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
                 return adopt(head)
             if getattr(getattr(exc, 'response', None), 'status_code', None) != 429:
                 raise
+            if is_s and record.get('attempted'):
+                # A status code without a landed commit is not a negative receipt.
+                raise PublishError('Awaiting acknowledgement', reason='layout_s_ack_pending') from None
             if attempt == 2:
                 raise PublishError('Rate limit exhausted', reason='hub_rate_limited') from None
             sleep(_retry_after(exc))
@@ -149,6 +152,7 @@ def _envelope(manifest, repo, sha, candidate_hash, staging=None):
 
 def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None):
     from .. import pipeline as p, accumulation as a
+    from .s_recovery import unresolved
     from .activate import _atomic_write
     p._id(job_id)
     p._require(settings.hf_namespace and settings.hf_repos.get('market'), 'hf_target_required')
@@ -185,10 +189,19 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
             spool = Spool(settings.state_db.parent / 'publication-spool')
             payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
-            sha = (final['hugging_face_revisions'][0]['commit_sha'] if journal.get('kind') == 'layout-s'
-                   else journal['public']['sha'])
+            if journal.get('kind') == 'layout-s':
+                p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
+                sha = final['hugging_face_revisions'][0]['commit_sha']
+                stage = p._publisher(settings, api, staging=True, read_only=True)
+                pin = final['staging_revision']
+                p._require(pin['repo_id'] == stage.repo_id == journal['staging']['repo'], 'publication_target_changed')
+                stage._verify_inventory(pin['commit_sha'], payloads, settings.cache_dir / (job_id + '-recovery'))
+            else:
+                sha = journal['public']['sha']
             writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
             writer._require_head(sha)
+            if journal.get('kind') == 'layout-s':
+                stage._require_head(pin['commit_sha'])
             store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
             store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
             return dict(state='published', release_id=job_id, commit_sha=sha)
