@@ -29,8 +29,8 @@ restores staging. Confirmed owned-S corruption first gets capped exact forward
 repair on the latest acknowledged, failed SHA (at most two attempts). After a
 cleanup attempt, exhaustion or over-cap repair requires operator review, never
 automatic restoration. Only an acknowledged pre-cleanup overlap can be undone,
-with frozen S deletions only. Lost acknowledgements remain unresolved until
-proven (including parent and commit marker); never retire or report rollback on
+with frozen S deletions only. Retry ambiguous writes only on their frozen CAS parent; preserve earlier markers
+and prove immediate parent, marker and tree before acknowledgement. Never retire or report rollback on
 one side alone. Manual recovery from `v2-final` needs the RUNBOOK's separate
 owner-approved plan. Three identical failures on byte-identical contents instead enter non-destructive `operator-review`;
 use the RUNBOOK's explicit `resume-layout-s-review` preview/apply after investigation,

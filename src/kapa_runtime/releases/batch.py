@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import time
+from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -64,17 +65,24 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             from .s_recovery import operator_stop
             operator_stop(store, job, journal, reason)
         raise PublishError('Default-branch head changed')
+    if record.get('parent') != parent:
+        stop('commit_parent_changed')
     def adopt(head):
-        if is_s and record.get('sha') is None and not writer._proves_attempt(head, parent, record.get('marker')):
+        prior = record.get('sha') or record.get('damaged_sha')
+        if is_s and not prior and not writer._proves_attempt(head, parent, record.get('markers', [record.get('marker')])):
             stop('unacknowledged_foreign_head')
         try:
             if journal.get('kind') == 'layout-s':
                 writer._verify_inventory_bytes(head, payloads, cache)
             else:
                 writer._verify_inventory(head, payloads, cache)
-        except InventoryMismatch:
-            if journal.get('kind') == 'layout-s' and record.get('sha') is None:
-                stop('unacknowledged_inventory_changed')
+        except InventoryMismatch as exc:
+            if is_s and not prior and exc.confirmed:
+                # Owned request (marker + parent), NOT a verified phase. Only
+                # recovery can use this receipt. Never advance to cleanup.
+                writer._require_head(head)
+                record['damaged_sha'] = head
+                _save(store, job, journal)
             raise
         try:
             writer._require_head(head)
@@ -82,34 +90,35 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             if is_s and exc.reason == 'layout_s_foreign_head':
                 stop('destination_head_changed')
             raise
+        record.pop('damaged_sha', None)
         record['sha'] = head
         _save(store, job, journal)
         return head
     for attempt in range(3):
         head, _ = writer._head_tree()
+        known = record.get('sha') or record.get('damaged_sha')
         if head != parent:
-            if not record.get('attempted') or record.get('sha') not in (None, head):
+            if not record.get('attempted') or known not in (None, head):
                 stop('destination_head_changed')
             return adopt(head)
         if record.get('sha') == head:
             return adopt(head)  # verified no-op
-        if record.get('sha') is not None:
+        if known is not None:
             stop('destination_head_changed')
-        if is_s and record.get('attempted'):
-            raise PublishError('Awaiting acknowledgement', reason='layout_s_ack_pending')
-        if is_s:
-            from uuid import uuid4
-            record['marker'] = uuid4().hex
+        marker = uuid4().hex if is_s else None
         def before_commit():
             guard()
             writer._require_head(parent)
+            if is_s:
+                previous = record.get('markers', [record['marker']] if record.get('marker') else [])
+                record.update(markers=[*previous, marker], marker=marker)
             record['attempted'] = True
             _save(store, job, journal)
         try:
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
                 tombstones=record['tombstones'], before_commit=before_commit,
-                folder_deletes=record.get('folders'), **({'marker': record['marker']} if is_s else {}),
+                folder_deletes=record.get('folders'), **({'marker': marker, '_s_phase': (job, phase)} if is_s else {}),
                 preserve_attributes=writer._restoration is None and repair is None,
                 **({'_repair': repair} if repair is not None else {}))
         except Exception as exc:
@@ -120,13 +129,21 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
                 return adopt(head)
             if getattr(getattr(exc, 'response', None), 'status_code', None) != 429:
                 raise
-            if is_s and record.get('attempted'):
-                # A status code without a landed commit is not a negative receipt.
-                raise PublishError('Awaiting acknowledgement', reason='layout_s_ack_pending') from None
             if attempt == 2:
                 raise PublishError('Rate limit exhausted', reason='hub_rate_limited') from None
             sleep(_retry_after(exc))
             continue
+        if is_s:
+            current, _ = writer._head_tree()
+            if current == parent and not record.get('attempted') and sha == parent:
+                # Local delta planner made no HTTP commit call.
+                writer._verify_inventory_bytes(parent, payloads, cache)
+            elif current != parent and record.get('attempted'):
+                # Even a successful SDK return can be an elided CAS or stale
+                # response. Reconcile the actual head exactly as on ambiguity.
+                return adopt(current)
+            else:
+                raise PublishError('Commit not acknowledged', reason='layout_s_ack_pending')
         record['sha'] = sha
         _save(store, job, journal)
         writer._require_head(sha)
@@ -163,10 +180,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         s_journal = _load(store, job_id)
         p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
-        if s_journal and s_journal.get('kind') == 'layout-s' and s_journal.get('rollback_requested'):
-            p._require(not dry_run, 'recovery_required')
-            from .publish_s import resume_rollback
-            resume_rollback(settings, store, job_id, s_journal, api)
+        p._require(not s_journal or not s_journal.get('rollback_requested'), 'layout_s_resume_original_command_required')
         if store.pending_promotions():
             p._require(not dry_run, 'recovery_required')
             p._restore_public(settings, store, job_id, api)
@@ -277,6 +291,8 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         if not dry_run:
             staging.ensure_private_repo()
             public.ensure_private_repo()
+            for writer in (staging, public):
+                writer._require_legacy_target(store, settings.cache_dir / 'legacy-target')
         spool = Spool(settings.state_db.parent / 'publication-spool')
         cache = settings.cache_dir / (job_id + '-batch')
         if journal is None:

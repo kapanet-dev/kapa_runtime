@@ -979,14 +979,18 @@ def publish(settings, *, release_id, dry_run=False, api=None):
         if dry_run:
             return {"release_id": release_id, "dry_run": True, "visibility": visibility, "repo_id": settings.hf_namespace + "/" + settings.hf_repos["market"], "allowlist": allowlist}
         publisher = _publisher(settings, api)
+        _require(not store.s_bound(publisher.repo_id), "layout_s_legacy_writer_refused")
         publisher.ensure_private_repo()
+        publisher._require_legacy_target(store, settings.cache_dir / "legacy-target")
         visibility_checked = publisher.api.repo_info(publisher.repo_id, repo_type="dataset", token=publisher._read_token).private is publisher.expected_private
         _require(visibility_checked, "repository_visibility_mismatch")
         staging_ref = None
         warnings = []
         if visibility == "public":
             staging = _publisher(settings, api, staging=True)
+            _require(not store.s_bound(staging.repo_id), "layout_s_legacy_writer_refused")
             staging.ensure_private_repo()
+            staging._require_legacy_target(store, settings.cache_dir / "legacy-target")
             restore, restore_parent = _public_restore_inventory(settings, store, publisher)
             # Public may retain partitions already lost (or tombstoned) in staging.
             # Bring those verified bytes through private verification again rather

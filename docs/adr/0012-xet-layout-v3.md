@@ -647,12 +647,23 @@ rewound head. Reject unowned paths even on exhaustion. A planning fault does not
 consume an attempt. After either cleanup attempt, exhaustion or a measured cap
 refusal enters non-destructive review: never automatically re-add the v2 tree.
 Only pre-cleanup migration undo is eligible and both baselines must be verified.
-An unknown write, including undo, cannot be assumed absent because the head is
-still its parent. Adoption requires complete tree equality, a per-request opaque
-commit-title marker and explicit immediate-parent resolution (`<sha>^1`, real
-Hub smoke pending); a chronological commit list is not parent evidence. Do not
-retire or report rollback complete with an unresolved attempt. See the RUNBOOK
-for the manual owner-approved tag recovery procedure.
+A lost acknowledgement, including undo, may be retried with the exact frozen
+intent and CAS parent. Application submissions retain all issued opaque title
+markers; SDK/HTTP retries of one submission reuse its marker. Verify every S
+commit return by issued marker and full tree. Corroborate the marker's journaled
+CAS parent with pinned linear Hub history: unique IDs, head first, CAS parent
+second. History alone does not establish ownership. The 2026-11-20 operator
+smoke found that `^1`, `~1` and `^` parent expressions return 404; do not use them. A parent/title-proven but
+corrupt head is an owned repair target only. An overlap repair can restore that
+destination's frozen overlap, even if its peer is clean; never re-add legacy
+paths to a destination after its own cleanup. See RUNBOOK for manual tag recovery.
+
+Operating assumption: one runtime process is the only writer of both repositories;
+migration is operator-supervised. Concurrent foreign writers are out of scope;
+detection is best-effort. In particular, a peer can change during private repair
+or cleanup, or between the sequential head checks of review reset/retirement.
+The local transaction does not make those remote checks atomic. Legacy exact
+writers refuse S-bound destinations based on ledger binding and pinned head.
 
 Three identical verification failures on byte-identical phase/commit contents enter
 an atomic, non-destructive `operator-review` job/journal state. Successful
