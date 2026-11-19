@@ -367,16 +367,12 @@ _WITHDRAWAL_SEAL = object()
 
 
 class _SWithdrawalIntent:
-    def __init__(self, seal, repo, parent, changes, *, job, phase, preview=False, inventory=None):
+    def __init__(self, seal, repo, parent, changes, *, job, phase, preview=False):
         if seal is not _WITHDRAWAL_SEAL:
             raise PublishError('Journal-bound withdrawal required')
         self.repo, self.parent, self.changes = repo, parent, changes
         self.phase_key = (job, phase)
-        self.preview, self.inventory = preview, inventory
-
-    def matches(self, repo, parent, payloads):
-        return (repo, parent) == (self.repo, self.parent) and self.inventory == {
-            name: (len(body), hashlib.sha256(body).hexdigest()) for name, body in payloads.items()}
+        self.preview = preview
 
     def allows(self, repo, parent, name, old, new):
         return (repo, parent) == (self.repo, self.parent) and self.changes.get(name) == (
@@ -384,7 +380,6 @@ class _SWithdrawalIntent:
 
 
 def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=False):
-    inventory = None
     if not preview:
         from .batch import _load
         journal = _load(store, job)
@@ -392,14 +387,9 @@ def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=Fa
                 journal[phase]['repo'] != writer.repo_id or journal[phase]['parent'] != parent or
                 journal['manifest']['quality'].get('layout_s_withdrawal') != proof):
             raise PublishError('Journal-bound withdrawal required')
-        from .spool import inventory_digest
-        entries = journal['inventory']
-        if inventory_digest(entries) != journal['inventory_digest']:
-            raise PublishError('Withdrawal inventory digest mismatch')
-        inventory = {v['path']: (v['size'], v['sha256']) for v in entries}
     return _SWithdrawalIntent(_WITHDRAWAL_SEAL, writer.repo_id, parent, {
         v['old']['path']: (v['old']['sha256'], v['new']['sha256']) for v in proof['packs']},
-        job=job, phase=phase, preview=preview, inventory=inventory)
+        job=job, phase=phase, preview=preview)
 
 
 class _HubWriter:
@@ -785,7 +775,7 @@ class _HubWriter:
         if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
                 _withdrawal.preview or marker is None or _s_phase != _withdrawal.phase_key or
                 not delta or _repair is not None or self._restoration is not None or
-                not _withdrawal.matches(self.repo_id, expected_parent, payloads)):
+                (_withdrawal.repo, _withdrawal.parent) != (self.repo_id, expected_parent)):
             raise PublishError('Journal-bound withdrawal required')
         if not self.expected_private and self._restoration is None:
             if type(_promotion) is not _VerifiedPromotion or not _promotion._matches(self.repo_id, payloads):
