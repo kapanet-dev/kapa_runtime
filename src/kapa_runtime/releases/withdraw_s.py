@@ -185,6 +185,7 @@ def _run(settings, release_id, apply, api):
         con.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                     '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         journal = _load(store, release_id)
+        p._require(not store.pending_promotions(), 'layout_s_recovery_unresolved')
         p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
         row = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (release_id,)).fetchone()
         data = json.loads(row[1]) if row else None
