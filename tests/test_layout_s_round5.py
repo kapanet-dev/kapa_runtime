@@ -239,3 +239,19 @@ def test_history_404_is_retryable(migration):
     assert error.value.reason == 'hub_not_found'
     api.list_repo_commits = read
     assert go(st, api)['state'] == 'published' and len(api.commits) == 6
+
+
+
+def test_paused_legacy_blocker_names_resume_publish_activate(migration):
+    st, api = migration
+    with StateStore(st.state_db) as store:
+        store.migrate_jobs()
+        store._connection.execute("INSERT INTO collection_jobs VALUES ('paused-v2','paused','{}')")
+    plan = migrate_layout_s(st, release_id='to-s', api=api)
+    block, = plan['blockers']
+    assert (block['job_id'], block['kind'], block['state']) == ('paused-v2', 'legacy-batch', 'paused')
+    assert block['next_commands'] == ['kapa-runtime collect-batch --job-id paused-v2',
+        'kapa-runtime publish-batch --job-id paused-v2', 'kapa-runtime activate --release-id paused-v2 --cumulative']
+    with pytest.raises(a.p.PipelineError) as refusal:
+        go(st, api)
+    assert refusal.value.blockers == plan['blockers'] and not api.tags
