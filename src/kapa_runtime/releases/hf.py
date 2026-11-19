@@ -335,6 +335,7 @@ class _SRepairIntent:
         if seal is not _REPAIR_SEAL:
             raise PublishError('Frozen S repair authority required')
         self.repo, self.parent = repo, parent
+        self.paths = None
         self.hashes = fp.hashes(payloads)
 
     def matches(self, repo, parent, payloads):
@@ -355,7 +356,10 @@ def _s_repair_intent(store, job, phase, writer, record, payloads):
         entries, inventory_digest(entries), writer, file_backed=True)
     if fp.hashes(payloads) != fp.hashes(expected):
         raise PublishError('Repair differs from frozen inventory')
-    return _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
+    intent = _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
+    if journal.get('withdrawal'):
+        intent.paths = frozenset(journal['withdrawal_paths'])
+    return intent
 
 
 def _commit_title(marker=None):
@@ -370,10 +374,11 @@ _WITHDRAWAL_SEAL = object()
 
 
 class _SWithdrawalIntent:
-    def __init__(self, seal, repo, parent, changes, *, job, phase, preview=False):
+    def __init__(self, seal, repo, parent, changes, *, job, phase, paths, preview=False):
         if seal is not _WITHDRAWAL_SEAL:
             raise PublishError('Journal-bound withdrawal required')
         self.repo, self.parent, self.changes = repo, parent, changes
+        self.paths = frozenset(paths)
         self.phase_key = (job, phase)
         self.preview = preview
 
@@ -382,7 +387,7 @@ class _SWithdrawalIntent:
             fp.identity(old)[1], fp.identity(new)[1])
 
 
-def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=False):
+def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=False, paths=None):
     if not preview:
         from .batch import _load
         journal = _load(store, job)
@@ -390,9 +395,10 @@ def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=Fa
                 journal[phase]['repo'] != writer.repo_id or journal[phase]['parent'] != parent or
                 journal['manifest']['quality'].get('layout_s_withdrawal') != proof):
             raise PublishError('Journal-bound withdrawal required')
+        paths = journal['withdrawal_paths']
     return _SWithdrawalIntent(_WITHDRAWAL_SEAL, writer.repo_id, parent, {
         v['old']['path']: (v['old']['sha256'], v['new']['sha256']) for v in proof['packs']},
-        job=job, phase=phase, preview=preview)
+        job=job, phase=phase, paths=paths, preview=preview)
 
 
 class _HubWriter:
@@ -902,6 +908,9 @@ class _HubWriter:
         for name in sorted(removed - covered):
             self._scan_path(name)
             operations.append(CommitOperationDelete(path_in_repo=name))
+        allowed = _withdrawal.paths if _withdrawal is not None else _repair.paths if repair_valid else None
+        if allowed is not None and not {op.path_in_repo for op in operations} <= allowed:
+            raise PublishError('Withdrawal delta exceeds its physical scope', reason='layout_s_unowned_path')
         is_s = folder_deletes is not None or any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in payloads)
         if is_s:
             from .layout_s import MAX_BYTES, MAX_OPS
