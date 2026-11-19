@@ -741,7 +741,12 @@ approved migration rather than creating another legacy release.
    uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --dry-run
    ```
 
-   A blocked preview lists pending unpublished legacy release IDs. Finish or
+   A blocked preview (and an apply refusal) lists each blocking job’s ID, kind,
+   state and ordered next commands. Run them with the same runtime configuration.
+   An orphan daily marker has no matching collection job or release; `clear-stop`
+   does not clear it. Preserve evidence, confirm no live writer and back up before
+   dealing with a stale marker. There is no approved retire command for an abandoned
+   validated legacy release: stop rather than editing the ledger. Finish or
    deliberately retire them with the existing reviewed process; apply refuses
    cutover while any remain. Legacy exact publication/restoration refuses an
    S-bound destination, independently of the command or release ID used.
@@ -816,12 +821,12 @@ approved migration rather than creating another legacy release.
    A successful SDK return is not proof. For a submitted write, verify a distinct
    head, an issued commit-title marker and the complete tree before recording
    success. The marker identifies our parent-CAS request; corroborate it with
-   the pinned linear Hub history: first entry = head, next = CAS parent, unique IDs. Even an SDK no-op return goes through this
+   the pinned linear Hub history: first entry = head, next = CAS parent, distinct IDs. Even an SDK no-op return goes through this
    check. A proven owned but corrupt commit is recovery evidence only, never
    permission for a normal cleanup or promotion. No unresolved request permits
    retirement or completion. The operator observed on 2026-11-20 that the Hub
    rejects Git parent expressions (`^1`, `~1`, `^`); never use them here. Missing
-   or malformed history stops in review; transient reads remain resumable. A destination still in
+   or inconclusive history is retried; only confirmed conflicts stop in review. A destination still in
    its overlap phase may repair its own frozen overlap even if its peer has
    cleaned: no legacy files may be re-added to a destination after *its own*
    cleanup. Markerless old submissions cannot be silently adopted.
@@ -851,7 +856,10 @@ approved migration rather than creating another legacy release.
    uv run --locked kapa-runtime resume-layout-s-review --config runtime.json --release-id layout-s-cutover --apply
    ```
 
-   This command verifies both configured destinations against known frozen trees,
+   Each new daily producer freezes the current UTC year when its pack is first built.
+   Same-ID recovery keeps that year even after New Year; never relabel a frozen pack.
+
+   `resume-layout-s-review` verifies both configured destinations against known frozen trees,
    rechecks both heads immediately before the local decision, refuses changed
    inventories or pending restoration, and atomically resets only
    the review counters/job gate. It sends no remote write, changes no frozen intent,
