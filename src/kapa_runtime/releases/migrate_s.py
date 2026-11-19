@@ -273,6 +273,14 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
                 p._require(not dry_run, 'layout_s_migration_resume_required')
                 p._require(journal.get('final_manifest') == final, 'layout_s_journal_conflict')
                 from .publish_s import finalize_retirements
+                from .s_recovery import unresolved
+                p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
+                stage = p._publisher(settings, api, staging=True, read_only=True)
+                pin = final['staging_revision']
+                p._require(pin['repo_id'] == stage.repo_id == journal['staging']['repo'] and
+                           writer.repo_id == journal['public']['repo'], 'publication_target_changed')
+                stage._require_head(pin['commit_sha'])
+                writer._require_head(sha)
                 finalize_retirements(store, journal, release_id)
                 store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (release_id,))
                 store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
