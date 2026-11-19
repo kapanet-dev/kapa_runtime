@@ -257,7 +257,8 @@ def _cutover_blockers(settings, store, release_id, pending, apply):
         if kind == 'legacy-batch' and state in ('built', 'running', 'paused'):
             cmd.append(f'kapa-runtime publish-batch --job-id {rid}')
         if releases.get(rid) == 'published':
-            cmd = []
+            pending_publish = store._connection.execute('SELECT 1 FROM batch_publications WHERE job_id=?', (rid,)).fetchone()
+            cmd = [f'kapa-runtime publish-batch --job-id {rid}'] if kind == 'legacy-batch' and pending_publish else []
         if cmd or releases.get(rid) == 'published':
             cmd.append(f'kapa-runtime activate --release-id {rid} --cumulative')
         if kind == 'layout-s-migration' and state in ('preparing', 'built'):
