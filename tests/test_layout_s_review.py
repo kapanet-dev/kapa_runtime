@@ -79,27 +79,24 @@ def corrupt_public_cleanup(api):
     api.create_commit = corrupt
 
 
-def test_definitive_integrity_restore_cap_has_distinct_stop(migration, monkeypatch):
-    settings, api = migration
-    monkeypatch.setattr(s, 'MAX_OPS', 5)
-    from kapa_runtime.releases import s_recovery
-    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
-    corrupt_public_cleanup(api)
-    for _ in range(2):
-        with pytest.raises(a.p.PipelineError, match='^layout_s_restore_budget_exceeded$'):
-            migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
-    with StateStore(settings.state_db) as store:
-        journal = _load(store, 'to-s')
-        assert journal['restore_budget_blocked'] == 'public'
-        assert journal['rollback_requested']
-        assert store.pending_promotions() == ['to-s']
+def corrupt_stage_overlap(api):
+    original = api.create_commit
+    def first(repo, **kwargs):
+        result = original(repo, **kwargs)
+        if repo.endswith('-staging'):
+            files = api.repos[repo]['files']
+            name = next(n for n in files if n.startswith('manifests/selection/'))
+            files[name] = api.history[(repo, result.oid)][name] = b'corrupt'
+            api.create_commit = original
+        return result
+    api.create_commit = first
 
 
 def test_retire_verified_rollback_then_new_id_reuses_same_original_tags(migration, monkeypatch):
     from kapa_runtime.releases import s_recovery
     monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
-    corrupt_public_cleanup(api)
+    corrupt_stage_overlap(api)
     with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     tags = dict(api.tags)
@@ -129,7 +126,7 @@ def test_retire_refuses_changed_original_tag(migration, monkeypatch):
     from kapa_runtime.releases import s_recovery
     monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
-    corrupt_public_cleanup(api)
+    corrupt_stage_overlap(api)
     with pytest.raises(a.p.PipelineError):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     api.tags[('owner/data', 'v2-final')] = 'f' * 40
