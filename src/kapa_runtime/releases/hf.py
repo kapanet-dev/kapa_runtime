@@ -616,8 +616,8 @@ class _HubWriter:
                 if rest and isinstance(rest[0].commit_id, str) and SHA.fullmatch(rest[0].commit_id):
                     if rest[0].commit_id != parent:
                         return False
-                    if head != parent and title in titles:
-                        return True
+                    if head != parent and isinstance(title, str) and title:
+                        return title in titles
         except Exception as exc:
             reason = _error_reason(exc)
             if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server', 'hub_not_found'):

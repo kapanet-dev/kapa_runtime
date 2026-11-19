@@ -143,11 +143,15 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     if destination.exists():
         # Only a matching subset of this job's frozen inventory is recoverable.
         # Never discard foreign files or silently replace changed bytes.
+        p._require(destination.is_dir(), 'layout_s_partial_snapshot_conflict')
         expected = {f['path']: f['sha256'] for f in s.inventory(m)}
+        directories = {parent for name in expected for parent in Path(name).parents}
         present = set()
         for path in destination.rglob('*'):
             _safe_path(path)
-            if not path.is_dir():
+            if path.is_dir():
+                p._require(path.relative_to(destination) in directories, 'layout_s_partial_snapshot_conflict')
+            else:
                 name = path.relative_to(destination).as_posix()
                 p._require(name in expected and path.is_file() and p._hash(path) == expected[name],
                            'layout_s_partial_snapshot_conflict')
