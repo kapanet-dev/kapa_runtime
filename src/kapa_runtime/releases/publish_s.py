@@ -10,9 +10,9 @@ import json
 from . import layout_s as s
 from .batch import _save, _load, _envelope, _commit
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
-                 _verify_s_baseline)
+                 _verify_s_baseline, _error_reason)
 from .s_recovery import (verification_failure, acknowledge_unknowns, repair_commit,
-                         prepare_forward_repair, operator_stop)
+                         prepare_forward_repair, operator_stop, latest, unresolved, error_category, TRANSIENT)
 from .manifest import dumps_manifest, manifest_digest, relative_path
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -120,87 +120,93 @@ def _transition(store, job, m, final=None):
         store.transition_release(job, state, evidence)
 
 
-def _restore(settings, store, job, journal, writer, phase, cache):
-    """Restore exact frozen bytes through the existing sealed restoration authority."""
+def _restore(settings, store, job, journal, writer, phase, cache, guard):
+    """Undo only acknowledged pre-cleanup migration writes and only owned S paths."""
     from .. import pipeline as p
-    spool = Spool(settings.state_db.parent / 'publication-spool')
-    restore = journal[phase + '_restore']
-    head, _ = writer._head_tree()
+    if not journal.get('migration') or journal.get(phase + '_cleanup', {}).get('attempted'):
+        operator_stop(store, job, journal, 'post_cleanup_restore_forbidden')
+    entries = journal[phase + '_restore']
+    baseline = Spool(store.path.parent / 'publication-spool').replay(entries, inventory_digest(entries), writer)
+    allowed = {e['path'] for e in journal['inventory']} - set(baseline)
+    head, remote = writer._head_tree()
+    if not set(remote) - set(baseline) <= allowed:
+        operator_stop(store, job, journal, 'unowned_path')
+    name = phase + '_undo'
+    if name not in journal:
+        current = latest(journal, phase)
+        if head != (journal[current]['sha'] if current else journal[phase]['parent']):
+            operator_stop(store, job, journal, 'restore_head_changed')
+        if not current:
+            writer._verify_inventory(head, baseline, cache)
+            return head
+        journal[name] = dict(repo=writer.repo_id, parent=head, tombstones=sorted(allowed), folders={})
+        _save(store, job, journal)
+    record = journal[name]
+    if record['repo'] != writer.repo_id or set(record['tombstones']) != allowed or record['folders']:
+        operator_stop(store, job, journal, 'restore_authority_changed')
+    parent = record['parent']
     pending = store.promotion(job)
-    restored = journal.get(phase + '_restored_sha')
-    if restored and pending is None:
-        p._require(head == restored, 'layout_s_recovery_expected_head_required')
-        payloads = spool.replay(restore, inventory_digest(restore), writer)
-        writer._verify_inventory(head, payloads, cache)
-        return
-    known = {record.get('sha') for name, record in journal.items()
-             if isinstance(record, dict) and record.get('repo') == writer.repo_id and record.get('sha')}
-    if journal.get('recovery_heads', {}).get(phase):
-        known.add(journal['recovery_heads'][phase])
-    if pending:
-        p._require(pending['repo_id'] == writer.repo_id and pending['public_commit_sha'] == head and
-                   pending.get('restore_digest') == inventory_digest(restore), 'layout_s_recovery_expected_head_required')
+    if pending is None:
+        store.save_promotion(job, dict(repo_id=writer.repo_id, public_commit_sha=parent,
+            restore_inventory=entries, restore_digest=inventory_digest(entries), layout_s=True))
     else:
-        p._require(head in known, 'layout_s_recovery_expected_head_required')
-        store.save_promotion(job, dict(repo_id=writer.repo_id, public_commit_sha=head,
-            restore_inventory=restore, restore_digest=inventory_digest(restore), layout_s=True))
-    authority = store._restoration_authority(job, writer.repo_id)
-    restoring = p._publisher(settings, writer.api, staging=phase == 'staging', restoration=authority)
-    payloads = spool.replay(restore, inventory_digest(restore), restoring)
-    # Exceptional restoration still has the S cap. A failure preserves the journal.
-    removed = set(restoring._head_tree()[1]) - set(payloads)
+        p._require(pending['repo_id'] == writer.repo_id and pending['public_commit_sha'] == parent and
+                   pending['restore_digest'] == inventory_digest(entries), 'layout_s_recovery_expected_head_required')
+    restoring = p._publisher(settings, writer.api, staging=phase == 'staging',
+                             restoration=store._restoration_authority(job, writer.repo_id))
     try:
-        restoring._delta_plan(payloads, head, cache, removed, folder_deletes={})
-        sha = restoring._restore_journal(bounded=True, cache_dir=cache)
+        sha = _commit(store, job, journal, name, restoring, baseline, parent, cache, guard)
     except PublishError as exc:
         if exc.reason == 'layout_s_commit_cap':
-            journal['restore_budget_blocked'] = phase
-            _save(store, job, journal)
-            raise p.PipelineError('layout_s_restore_budget_exceeded') from None
+            operator_stop(store, job, journal, 'pre_cleanup_restore_cap')
         raise
-    evidence = store.promotion(job)
-    evidence['public_commit_sha'] = sha
-    store.save_promotion(job, evidence)
-    restoring._verify_inventory(sha, payloads, cache)
+    restoring._verify_inventory(sha, baseline, cache)
     restoring._require_head(sha)
-    journal[phase + '_restored_sha'] = sha
-    journal['rolled_back'] = True
-    _save(store, job, journal)
     store.finish_promotion(job)
+    return sha
 
 
 def resume_rollback(settings, store, job, journal, api):
-    """Resume only journal-bound restoration; revoked collection terms do not block it."""
     from .. import pipeline as p
     p._require(journal.get('rollback_requested'), 'layout_s_recovery_not_requested')
-    for phase in ('public', 'staging'):
-        pending = store.promotion(job)
-        repo = journal[phase]['repo']
-        if pending and pending['repo_id'] != repo:
-            continue  # Finish the currently journaled destination first below.
-        if not pending and not journal.get(phase + '_restored_sha'):
-            records = [journal.get(phase + '_repair', {}), journal.get(phase + '_cleanup', {}), journal[phase]]
-            sha = journal.get('recovery_heads', {}).get(phase) or next((r.get('sha') for r in records if r.get('sha')), None)
-            if sha is None:
-                continue  # No acknowledged write at this destination.
-            entries = journal[phase + '_restore']
-            store.save_promotion(job, dict(repo_id=repo, public_commit_sha=sha,
-                restore_inventory=entries, restore_digest=inventory_digest(entries), layout_s=True))
-        authority = store._restoration_authority(job, repo) if store.promotion(job) else None
-        if authority is None:
-            # A completed restoration is still verified, with an authority for the
-            # exact same frozen inventory and acknowledged restored head.
-            entries = journal[phase + '_restore']
-            store.save_promotion(job, dict(repo_id=repo, public_commit_sha=journal[phase + '_restored_sha'],
-                restore_inventory=entries, restore_digest=inventory_digest(entries), layout_s=True))
-            authority = store._restoration_authority(job, repo)
-        writer = p._publisher(settings, api, staging=phase == 'staging', restoration=authority)
-        _restore(settings, store, job, journal, writer, phase, settings.cache_dir / (job + '-restore'))
-    # A pending staging restoration can cause the first public pass to skip.
-    if any(journal.get(name, {}).get('sha') and not journal.get(name + '_restored_sha')
-           for name in ('public', 'staging')):
-        return resume_rollback(settings, store, job, journal, api)
-    store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job,))
+    # No partial automatic fallback, including on older pending journals.
+    if not journal.get('migration') or any(journal.get(k + '_cleanup', {}).get('attempted')
+                                            for k in ('public', 'staging')):
+        operator_stop(store, job, journal, 'post_cleanup_restore_forbidden')
+    if any(r.get('attempted') and not r.get('sha') for k, r in journal.items()
+           if isinstance(r, dict) and not k.endswith('_undo')):
+        operator_stop(store, job, journal, 'unresolved_write')
+    writers = {phase: p._publisher(settings, api, staging=phase == 'staging', read_only=True)
+               for phase in ('public', 'staging')}
+    cache = settings.cache_dir / (job + '-restore')
+    heads = {}
+    for phase, writer in writers.items():
+        p._require(writer.repo_id == journal[phase]['repo'], 'publication_target_changed')
+        head, remote = writer._head_tree()
+        owned = {e['path'] for e in journal['inventory'] + journal[phase + '_restore']}
+        if set(remote) - owned:
+            operator_stop(store, job, journal, 'unowned_path')
+        name = latest(journal, phase)
+        if not (name or '').endswith('_undo') or journal[name].get('sha'):
+            if head != (journal[name]['sha'] if name else journal[phase]['parent']):
+                operator_stop(store, job, journal, 'restore_head_changed')
+        heads[phase] = head
+    def guard():
+        for phase, writer in writers.items():
+            writer._require_head(heads[phase])
+    for phase, writer in writers.items():
+        heads[phase] = _restore(settings, store, job, journal, writer, phase, cache, guard)
+    guard()
+    p._require(not unresolved(journal) and not store.pending_promotions(), 'layout_s_recovery_unresolved')
+    journal.update(rolled_back=True, public_restored_sha=heads['public'], staging_restored_sha=heads['staging'])
+    store._connection.execute('BEGIN IMMEDIATE')
+    try:
+        _save(store, job, journal)
+        store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job,))
+        store._connection.execute('COMMIT')
+    except BaseException:
+        store._connection.execute('ROLLBACK')
+        raise
     raise p.PipelineError('layout_s_publication_rolled_back')
 
 
@@ -343,8 +349,15 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         try:
             baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public)
             baseline_proof = _verify_s_baseline(public, journal['public']['parent'], baseline, cache)
-        except Exception:
-            raise p.PipelineError('layout_s_baseline_verification_failed') from None
+        except InventoryMismatch as exc:
+            if exc.confirmed:
+                raise p.PipelineError('layout_s_baseline_verification_failed') from None
+            raise
+        except Exception as exc:
+            reason = _error_reason(exc)
+            if reason in TRANSIENT and not isinstance(exc, PublishError):
+                raise PublishError('Baseline read unavailable', reason=reason) from None
+            raise
     if migration:
         for phase, writer in (('staging', staging), ('public', public)):
             # On resume, verify the original tag, not the partially advanced head.
@@ -353,15 +366,13 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             _save(store, job_id, journal)
     def checked(writer, sha, envelope, expected, retained=()):
         phase = 'staging' if writer.repo_id == staging.repo_id else 'public'
-        transient = {'hub_network', 'hub_rate_limited', 'hub_server', 'hub_auth', 'hub_not_found',
-                     'layout_s_read_inconsistent'}
         try:
             report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)
         except Exception as exc:
-            if isinstance(exc, PublishError) and exc.reason in transient:
+            if isinstance(exc, PublishError) and exc.reason in TRANSIENT:
                 raise
             writer._verify_inventory_bytes(sha, expected, cache)
-            verification_failure(store, job_id, journal, phase, sha, 'raised-' + type(exc).__name__)
+            verification_failure(store, job_id, journal, phase, sha, ['verify', error_category(exc)])
             raise PublishError('Byte-identical verification failed; resume same job',
                                reason='layout_s_verification_incomplete') from None
         if not report.passed:
@@ -375,12 +386,12 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
                 raise PublishError('Unconfirmed mismatch; resume same job',
                                    reason='layout_s_verification_incomplete') from None
             except Exception as exc:
-                if isinstance(exc, PublishError) and exc.reason in transient:
+                if isinstance(exc, PublishError) and exc.reason in TRANSIENT:
                     raise
                 # Inspection failure is not corruption. A separate physical-only
                 # proof can bound repeated deterministic failures without repair.
                 writer._verify_inventory_bytes(sha, expected, cache)
-                verification_failure(store, job_id, journal, phase, sha, 'inspect-' + type(exc).__name__)
+                verification_failure(store, job_id, journal, phase, sha, ['inspect', error_category(exc)])
                 raise PublishError('Byte-identical inspection failed; resume same job',
                                    reason='layout_s_verification_incomplete') from None
             category = hashlib.sha256(json.dumps(report.errors, sort_keys=True).encode()).hexdigest()
@@ -468,9 +479,13 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         writer = writers[phase]
         # Repair ONLY our acknowledged S commit from the exact frozen inventory.
         # Parent/baseline failures never reach this branch. Every repair is capped.
-        if prepare_forward_repair(store, job_id, journal, phase, writer, payloads, overlaps[phase], cache):
+        refused = prepare_forward_repair(store, job_id, journal, phase, writer, payloads, overlaps[phase],
+                                         cache, mismatch.commit_sha)
+        if not refused:
             return publish_s(settings, store, job_id=job_id, manifest=m, root=root,
                              api=api, migration=migration)
+        if not migration or any(journal.get(k + '_cleanup', {}).get('attempted') for k in writers):
+            operator_stop(store, job_id, journal, refused)
         journal['rollback_requested'] = True
         _save(store, job_id, journal)
         try:
@@ -479,6 +494,11 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             if exc.error_code == 'layout_s_publication_rolled_back':
                 raise p.PipelineError('layout_s_integrity_failure_restored') from None
             raise
+    except PublishError as exc:
+        if exc.reason in ('layout_s_foreign_head', 'layout_s_unowned_path'):
+            operator_stop(store, job_id, journal, exc.reason)
+        raise
+    p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
     public._require_head(public_sha)
     staging._require_head(stage_final)
     journal['final_manifest'] = final
