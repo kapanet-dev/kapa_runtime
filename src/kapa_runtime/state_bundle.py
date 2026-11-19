@@ -523,6 +523,15 @@ def _reconstruct(settings, api):
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
+            if manifest['schema_version'] == 'kapa-runtime-release/3' and manifest['state'] == 'published':
+                # The final envelope is written before the published ledger
+                # transition. A cold pull in that gap must reconstruct the
+                # candidate, without treating the unbound envelope as published.
+                from .releases.batch import _load
+                journal = _load(store, rid)
+                p._require(journal is not None and journal.get('final_manifest') == manifest,
+                           'frozen_manifest_changed')
+                manifest = journal['manifest']
             p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
             hashes = {ref['path']: ref['sha256'] for ref in
                       manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}

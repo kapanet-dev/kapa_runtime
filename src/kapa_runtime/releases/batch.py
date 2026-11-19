@@ -55,7 +55,7 @@ def _retry_after(exc):
 
 
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
-            sleep=time.sleep, repair=None):
+            sleep=time.sleep, repair=None, withdrawal=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
     record = journal[phase]
     def adopt(head):
@@ -93,7 +93,8 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
                 cache_dir=cache, _promotion=intent, delta=True,
                 tombstones=record['tombstones'], before_commit=before_commit,
                 folder_deletes=record.get('folders'),
-                **({'_repair': repair, 'preserve_attributes': False} if repair is not None else {}))
+                **({'_repair': repair, 'preserve_attributes': False} if repair is not None else {}),
+                **({'_withdrawal': withdrawal} if withdrawal is not None else {}))
         except Exception as exc:
             head, _ = writer._head_tree()
             if head != parent:
@@ -141,6 +142,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         s_journal = _load(store, job_id)
         p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
+        p._require(not s_journal or not s_journal.get('withdrawal'), 'layout_s_withdrawal_resume_required')
         if s_journal and s_journal.get('kind') == 'layout-s' and s_journal.get('rollback_requested'):
             p._require(not dry_run, 'recovery_required')
             from .publish_s import resume_rollback
@@ -156,10 +158,11 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             job = ('built', _dump(_preview[2]))
         p._require(job is not None and job[0] in ('built', 'published'), 'built_job_required')
         data = json.loads(job[1])
+        p._require(data.get('kind') != 'layout-s-withdrawal', 'layout_s_withdrawal_resume_required')
         p._require(a.digest(data['plan']) == data['plan_digest'], 'frozen_plan_changed')
         journal = _load(store, job_id)
         release = store.get_release(job_id)
-        if journal and release and release['state'] == 'published':
+        if journal and release and release['state'] in ('published', 'active'):
             final = p._trusted_published_manifest(settings, store, job_id)
             p._require(final == journal.get('final_manifest'), 'publication_ledger_conflict')
             writer = p._publisher(settings, api)
@@ -167,11 +170,20 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
             spool = Spool(settings.state_db.parent / 'publication-spool')
             payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
-            sha = journal['public']['sha']
+            sha = final['hugging_face_revisions'][0]['commit_sha']
             writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
             writer._require_head(sha)
-            store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
-            store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
+            if journal.get('kind') == 'layout-s':
+                staging = p._publisher(settings, api, staging=True)
+                ref = final['staging_revision']
+                p._require(staging.repo_id == ref['repo_id'] == journal['staging']['repo'], 'publication_target_changed')
+                staging._verify_inventory(ref['commit_sha'], payloads, settings.cache_dir / (job_id + '-recovery'))
+                staging._require_head(ref['commit_sha'])
+                from .s_accumulation import finalize_job
+                finalize_job(store, job_id)
+            else:
+                store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
+                store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
             return dict(state='published', release_id=job_id, commit_sha=sha)
         if job[0] == 'published':
             p._require(journal is None, 'unresolved_publication')
@@ -183,15 +195,19 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             from .publish_s import publish_s
             candidate = journal['manifest'] if journal else m
             p._require(manifest_digest(candidate) == data.get('snapshot_digest'), 'frozen_manifest_changed')
-            p._require(candidate['release_kind'] == 'batch' and
+            from .s_accumulation import admission_inputs, admitted_evidence
+            p._require(candidate['release_kind'] == 'batch' and data.get('kind') is None and
+                       'layout_s_withdrawal' not in candidate['quality'], 'frozen_batch_changed')
+            planned = admission_inputs(store, job_id, data)
+            accepted = data.get('s_accepted', planned)
+            p._require(planned == accepted + data.get('s_remaining', []) and
                        candidate['batch_scope']['declared_pairs'] == sorted([
-                           {n: item[n] for n in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']],
+                           {n: desc['pair'][n] for n in ('lawd_code', 'deal_ymd')} for desc in accepted],
                            key=lambda v: (v['lawd_code'], v['deal_ymd'])), 'frozen_batch_changed')
             selected_s = resolve_snapshot(candidate, lambda name: a._load(root, name))['selected_partitions']
-            for item in data['plan']['items']:
-                completed = a._completed(store, job_id, item['lawd_code'], item['deal_ymd'])
-                p._require(set(completed) == set(a.SERVICES), 'incomplete_pair')
-                for evidence in completed.values():
+            for desc in accepted:
+                item = desc['pair']
+                for evidence in admitted_evidence(store, desc):
                     a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], p._loaded_secrets(settings))
                     actual = next((v for v in selected_s if
                                    v['observation_id'] == evidence['partition']['observation_id']), None)
@@ -199,7 +215,10 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                     original = {n: v for n, v in actual.items() if n not in
                                 ('source_schema', 'source_files', 'logical_digest', 'pack_path')}
                     original.update(schema=actual['source_schema'], files=actual['source_files'], previous_observation=None)
-                    p._require(original == evidence['partition'], 'frozen_batch_changed')
+                    expected = dict(evidence['partition'])
+                    if data.get('s_admission') and expected['producer_release_id'] is None:
+                        expected['producer_release_id'] = job_id
+                    p._require(original == expected, 'frozen_batch_changed')
             return publish_s(settings, store, job_id=job_id, manifest=candidate, root=root,
                              dry_run=dry_run, api=api)
         p._require(m['schema_version'] == 'kapa-runtime-release/2', 'v2_snapshot_required')

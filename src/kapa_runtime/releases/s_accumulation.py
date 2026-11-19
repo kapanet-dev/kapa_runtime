@@ -6,6 +6,11 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
+from pathlib import Path
+import tempfile
+
+from .spool import Spool, inventory_digest
 
 from . import layout_s as s
 from .manifest import manifest_digest, dumps_manifest, relative_path
@@ -45,30 +50,121 @@ def admit_pairs(items, parent, *, pair_bytes=2 * 5 * 1024 * 1024):
     return accepted, list(items[len(accepted):])
 
 
-def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy):
+def withdrawals(store):
+    from .. import pipeline as p
+    result = set()
+    for row in store.list_releases():
+        for event in row['guard_evidence']:
+            evidence = event['evidence']
+            if evidence.get('reason') == 'observation_withdrawn':
+                oid = evidence.get('observation_id')
+                p._require(isinstance(oid, str), 'layout_s_ambiguous_tombstone')
+                s.identifier(oid)
+                result.add(oid)
+            elif evidence.get('reason') == 'retained_partition_removed':
+                path = evidence.get('removed_path', '')
+                if path.startswith('data/observations/'):
+                    result.add(path.split('/')[2])
+                elif path.startswith('data/releases/'):
+                    raise p.PipelineError('layout_s_ambiguous_tombstone')
+    return result
+
+
+def require_no_withdrawal(store, parent):
+    from .. import pipeline as p
+    p._require(withdrawals(store) <= set(parent['withdrawn_observations']),
+               'layout_s_withdrawal_maintenance_required')
+
+
+def queued_inputs(store):
+    con = store._connection
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_admission_queue'").fetchone():
+        return []
+    row = con.execute('SELECT job_id FROM layout_s_admission_queue WHERE slot=1').fetchone()
+    if row is None:
+        return []
+    row = con.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state='published'", (row[0],)).fetchone()
+    if row is None:
+        from ..pipeline import PipelineError
+        raise PipelineError('layout_s_admission_changed')
+    return json.loads(row[0])['s_remaining']
+
+
+def finalize_job(store, job):
+    """Advance the FIFO exactly once, atomically with journal retirement."""
+    con = store._connection
+    row = con.execute('SELECT data FROM collection_jobs WHERE job_id=?', (job,)).fetchone()
+    data = json.loads(row[0]) if row else {}
+    con.execute('BEGIN IMMEDIATE')
+    try:
+        if data.get('s_admission') == 'kapa-s-admission/1':
+            from .. import pipeline as p
+            p._require(queued_inputs(store) == data['s_inputs'], 'layout_s_admission_changed')
+            con.execute('CREATE TABLE IF NOT EXISTS layout_s_admission_queue '
+                        '(slot INTEGER PRIMARY KEY CHECK(slot=1),job_id TEXT NOT NULL)')
+            con.execute('INSERT OR REPLACE INTO layout_s_admission_queue VALUES (1,?)', (job,))
+        con.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job,))
+        con.execute('DELETE FROM batch_publications WHERE job_id=?', (job,))
+        con.execute('COMMIT')
+    except BaseException:
+        con.execute('ROLLBACK')
+        raise
+
+
+def acquisition_scope(data, policy):
+    from .. import accumulation as a
+    return a.digest([a._terms(policy), policy.get('accumulation_scope'), data['reference_digest'],
+                     data['exclude_parent_city_aggregates'], data['parser_version']])
+
+
+def admission_inputs(store, job, data):
+    from .. import accumulation as a, pipeline as p
+    if data.get('s_inputs'):
+        inputs = data['s_inputs']
+        p._require([item['pair'] for item in inputs] == list(data['plan']['items']), 'layout_s_admission_changed')
+        for source in {item['source_job'] for item in inputs}:
+            row = store._connection.execute("SELECT data FROM collection_jobs WHERE job_id=? AND state='published'",
+                                            (source,)).fetchone()
+            p._require(row is not None and json.loads(row[0]).get('s_scope') == data.get('s_scope'),
+                       'layout_s_queued_scope_changed')
+        p._require(inputs == queued_inputs(store), 'layout_s_admission_changed')
+    else:
+        inputs = [{'source_job': job, 'pair': item, 'evidence_digest': a.digest(
+            a._completed(store, job, item['lawd_code'], item['deal_ymd']))} for item in data['plan']['items']]
+    return inputs
+
+
+def admitted_evidence(store, descriptor):
+    from .. import accumulation as a, pipeline as p
+    item = descriptor['pair']
+    complete = a._completed(store, descriptor['source_job'], item['lawd_code'], item['deal_ymd'])
+    p._require(set(complete) == set(a.SERVICES), 'incomplete_pair')
+    p._require(a.digest(complete) == descriptor['evidence_digest'], 'layout_s_admission_changed')
+    for service, value in complete.items():
+        part = value['partition']
+        p._require(key(part) == (item['lawd_code'], item['deal_ymd'], service), 'layout_s_admission_changed')
+    return complete.values()
+
+
+def _candidate(settings, store, job, data, parent, resolved, parent_root, secrets, policy, inputs, year):
     from .. import accumulation as a, pipeline as p
     check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
                  active_path=settings.active_manifest)
     parts = []
     source_payloads = {}
-    for item in data['plan']['items']:
-        complete = a._completed(store, job, item['lawd_code'], item['deal_ymd'])
-        p._require(len(complete) == 2, 'incomplete_pair')
-        for evidence in complete.values():
-            a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], secrets)
-            parts.append(copy.deepcopy(evidence['partition']))
-            for f in evidence['partition']['files']:
-                source_payloads[f['path']] = a._load(settings.data_root / 'accumulation', f['path'])
-    if not parts:
-        store._connection.execute("UPDATE collection_jobs SET state='empty' WHERE job_id=?", (job,))
-        return {'state': 'empty', 'pairs': 0}
+    for evidence in inputs:
+        part = copy.deepcopy(evidence['partition'])
+        p._require(part['producer_release_id'] in (None, job), 'layout_s_admission_changed')
+        part['producer_release_id'] = job  # first and only assignment for queued observations
+        parts.append(part)
+        for f in part['files']:
+            source_payloads[f['path']] = a._load(settings.data_root / 'accumulation', f['path'])
     previous = {key(p): p for p in resolved['selected_partitions']}
     for part in parts:
         if key(part) in previous:
             old = previous[key(part)]
             part['previous_observation'] = dict(observation_id=old['observation_id'],
                 producer_release_id=old['producer_release_id'], digest=published_digest(store, old['producer_release_id']))
-    year = datetime.now(timezone.utc).year
     pack, body, fresh = s.make_pack(job, year, [(part, legacy_rows(part, source_payloads)) for part in parts])
     packs = copy.deepcopy(parent['release_packs']) + [pack]
     payloads = {r['path']: a._load(parent_root, r['path']) for r in parent['release_packs']}
@@ -101,10 +197,41 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
             'layout_s_migration_date': parent['quality'].get('layout_s_migration_date', parent['created_at'][:10]),
             'producer_bindings': {r['producer_release_id']: published_digest(store, r['producer_release_id'])
                                   for r in parent['release_packs']}})
+    if 'layout_s_tombstones' in parent['quality']:
+        template['quality']['layout_s_tombstones'] = copy.deepcopy(parent['quality']['layout_s_tombstones'])
     template.update(release_kind='batch', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': sorted([
-            {n: item[n] for n in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']],
+            {'lawd_code': code, 'deal_ymd': month} for code, month in {key(part)[:2] for part in parts} ],
             key=lambda v: (v['lawd_code'], v['deal_ymd']))})
+    if 's_admission' in data:
+        from ..planning import refresh_due_on
+        day = datetime.fromisoformat(str(data['plan']['day'])).date()
+        pairs = {key(part)[:2] for part in parts}
+        if data['s_inputs']:
+            from zoneinfo import ZoneInfo
+            coverage = a._coverage(resolved, store)
+            stamps = {}
+            for part in parts:
+                pair = key(part)[:2]
+                stamp = datetime.fromisoformat(part['fetched_at']).astimezone(ZoneInfo('Asia/Seoul')).date()
+                stamps[pair] = min(stamps.get(pair, stamp), stamp)
+            missed = data['plan']['refresh_due']
+            for (code, month), stamp in stamps.items():
+                prior = refresh_due_on(month, coverage.get((code, month)), day)
+                refreshed = refresh_due_on(month, stamp, day)
+                if (prior is not None and prior <= day and refreshed is not None and refreshed > day
+                        and data['plan']['overlap_start'] and data['plan']['overlap_end']
+                        and data['plan']['overlap_start'] <= month <= data['plan']['overlap_end']):
+                    missed -= 1
+        else:
+            missed = data['plan']['refresh_sla_shortfall'] + sum(
+                item['lane'] == 'refresh' and (item['lawd_code'], item['deal_ymd']) not in pairs
+                for item in data['plan']['items'])
+        template['quality']['layout_s_admission'] = dict(version=data['s_admission'],
+            carried_pairs=len(pairs) if data['s_inputs'] else 0,
+            deferred_collected_pairs=len(data['plan']['items']) - len(pairs),
+            deferred_uncollected_pairs=len(data['plan']['deferred_pairs']),
+            refresh_sla_shortfall=max(0, missed))
     m, payloads = s.build(template, list(selected.values()), list(declared.values()), packs,
         payloads, routing=parent['routing'], withdrawn=parent['withdrawn_observations'])
     notice = s.card(m)
@@ -115,31 +242,91 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     changed = {n: b for n, b in payloads.items() if not (parent_root / relative_path(n)).exists() or
                hashlib.sha256(b).hexdigest() != p._hash(parent_root / relative_path(n))}
     removed = {f['path'] for f in s.inventory(parent)} - set(payloads) - {'manifests/release.json'}
-    p._require(len(changed) + len(removed) + 1 <= s.MAX_OPS and
-               sum(map(len, changed.values())) + len(dumps_manifest(m).encode()) <= s.MAX_BYTES,
-               'layout_s_actual_pair_budget_exceeded')
+    size = sum(map(len, changed.values())) + len(dumps_manifest(m).encode())
+    if len(changed) + len(removed) + 1 > s.MAX_OPS or size > s.MAX_BYTES:
+        return None
+    return m, payloads, size
+
+
+def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy):
+    from .. import accumulation as a, pipeline as p
+    from .hf import scan_secret_payload
+    require_no_withdrawal(store, parent)
+    inputs = admission_inputs(store, job, data)
+    if not inputs:
+        store._connection.execute("UPDATE collection_jobs SET state='empty' WHERE job_id=?", (job,))
+        return {'state': 'empty', 'pairs': 0}
+    blocked = set(parent['withdrawn_observations'])
+    pairs = []
+    for desc in inputs:
+        item = desc['pair']
+        evidence = list(admitted_evidence(store, desc))
+        for value in evidence:
+            a._verify_result(settings, value, item['lawd_code'], item['deal_ymd'], secrets)
+            p._require(value['partition']['observation_id'] not in blocked, 'layout_s_queued_observation_withdrawn')
+        pairs.append(evidence)
+    year = datetime.now(timezone.utc).year
+    # Test the leading pair explicitly: it must fit even if encoding another
+    # pair alongside it could coalesce a deletion or change compressibility.
+    def fit(length):
+        try:
+            return _candidate(settings, store, job, data, parent, resolved, parent_root,
+                secrets, policy, [entry for pair in pairs[:length] for entry in pair], year)
+        except s.PackCapacityError:
+            return None
+    single = fit(1)
+    p._require(single is not None, 'layout_s_single_pair_budget_exceeded')
+    for length in range(len(pairs), 0, -1):
+        result = fit(length) if length > 1 else single
+        if result is not None:
+            break
+    if not data.get('s_admission'):
+        p._require(length == len(pairs), 'layout_s_actual_pair_budget_exceeded')
+    m, payloads, size = result
+    spool = Spool(settings.state_db.parent / 'publication-spool')
+    frozen_payloads = {}
+    inherited = {r['path'] for r in parent['release_packs']}
+    for name, body in payloads.items():
+        scan_secret_payload(body, name, secrets, schema_version=s.DATA)
+        if name not in inherited:
+            frozen_payloads[name] = body
+    scan_secret_payload(dumps_manifest(m).encode(), 'release.json', secrets)
+    entries = spool.freeze(frozen_payloads)
+    prepared = {**data, 'snapshot_digest': manifest_digest(m), 's_candidate': spool.put_document(m),
+                's_files': entries, 's_files_digest': inventory_digest(entries),
+                's_accepted': inputs[:length], 's_remaining': inputs[length:], 's_bytes': size}
+    store._connection.execute("UPDATE collection_jobs SET state='preparing',data=? WHERE job_id=?",
+                              (_dump(prepared), job))
+    return finish_admission(settings, store, job, prepared, parent_root)
+
+
+def finish_admission(settings, store, job, data, parent_root):
+    from .. import accumulation as a, pipeline as p
+    spool = Spool(settings.state_db.parent / 'publication-spool')
+    m = spool.read_document(data['s_candidate'])
+    p._require(manifest_digest(m) == data['snapshot_digest'] and
+               inventory_digest(data['s_files']) == data['s_files_digest'], 'layout_s_admission_changed')
+    entries = {entry['path']: entry for entry in data['s_files']}
+    def load(name):
+        return spool.read(entries[name]) if name in entries else a._load(parent_root, name)
     frozen = settings.data_root / 'accumulation' / 'frozen' / job
     from .activate import _atomic_write
-    from .hf import scan_secret_payload
-    for n, b in payloads.items():
-        scan_secret_payload(b, n, secrets, schema_version=s.DATA)
-        # Only new/derived bytes need continuation copies; inherited packs already
-        # exist as exact frozen producer evidence or at pinned HF revisions.
-        if n.startswith('data/releases/') and n != pack['path']:
-            continue
-        target = frozen / relative_path(n)
+    for name in entries:
+        target = frozen / relative_path(name)
         _safe_path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(target, b)
+        _atomic_write(target, load(name))
     destination = settings.snapshots_dir / job
     _safe_path(destination)
     if destination.exists():
         p._verify_local(destination, m)
     else:
-        materialize(m, destination, payloads.__getitem__, enabled=True)
-    store.record_snapshot(m, loader=payloads.__getitem__)
+        with tempfile.TemporaryDirectory(prefix='layout-s-admission-', dir=settings.snapshots_dir) as temporary:
+            candidate = Path(temporary) / 'snapshot'
+            materialize(m, candidate, load, enabled=True)
+            os.replace(candidate, destination)
+    store.record_snapshot(m, loader=load)
     _atomic_write(settings.manifests_dir / (job + '.json'), dumps_manifest(m).encode())
-    data['snapshot_digest'] = manifest_digest(m)
-    store._connection.execute("UPDATE collection_jobs SET state='built',data=? WHERE job_id=?", (_dump(data), job))
-    return dict(state='validated', pairs=len(parts) // 2, bytes=sum(len(v) for v in changed.values()),
-                deferred_pairs=len(data.get('layout_s_deferred', [])))
+    store._connection.execute("UPDATE collection_jobs SET state='built' WHERE job_id=?", (job,))
+    return dict(state='validated', pairs=len(data['s_accepted']), bytes=data['s_bytes'],
+                deferred_pairs=len(data['s_remaining']) + len(data['plan'].get('deferred_pairs', [])))

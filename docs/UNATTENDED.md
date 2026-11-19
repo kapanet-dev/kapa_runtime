@@ -13,8 +13,13 @@ files and the cutover spool/journal; cold reconstruction supports both v2 and S.
 Verify a fresh empty-root pull and read-only query/coverage after cutover. Keep the
 same public/staging/state identities. Ordinary S publication is one bounded commit
 per destination; its 80-operation / 400-MiB cap is separate from this document's
-90-operation private-state cap. New withdrawals or unexpected actual pair overflow
-stop for reviewed recovery; unattended runs never grant maintenance rewrite or cap
+90-operation private-state cap. Actual overflow admits a fitting complete-pair
+prefix and durably queues the collected suffix for the next publication. A
+carryover run uses no provider requests; the ledger, spool and original evidence
+must all survive state transfer. A leading pair that cannot fit on its own stops
+with `layout_s_single_pair_budget_exceeded`. A new permanent withdrawal stops
+routine work until supervised `withdraw-layout-s --apply` completes and activates
+its verified result. Unattended runs never grant maintenance rewrite or cap
 exceptions. Legacy v2 pending jobs must be finished before migration, not silently
 converted while a writer is running.
 
