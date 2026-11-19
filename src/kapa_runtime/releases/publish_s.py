@@ -264,7 +264,13 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     for ref in m['release_packs']:
         producer = ref['producer_release_id']
         if producer == job_id:
-            p._require(ref['path'].split('/')[2] == str(datetime.now(timezone.utc).year),
+            row = store._connection.execute('SELECT data FROM collection_jobs WHERE job_id=?', (job_id,)).fetchone()
+            frozen = json.loads(row[0]) if row else {}
+            # Existing built jobs predate producer_utc_year. Their ledger digest
+            # already binds the exact path/bytes; never re-date a frozen producer.
+            year = (frozen.get('producer_utc_year', ref['path'].split('/')[2])
+                    if frozen.get('snapshot_digest') == manifest_digest(m) else datetime.now(timezone.utc).year)
+            p._require(ref['path'].split('/')[2] == str(year),
                        'layout_s_publication_year_changed')
         else:
             bound = published_digest(store, producer)
