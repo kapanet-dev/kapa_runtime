@@ -363,6 +363,44 @@ def _commit_title(marker=None):
         title += ' [' + marker + ']'
     return title
 
+_WITHDRAWAL_SEAL = object()
+
+
+class _SWithdrawalIntent:
+    def __init__(self, seal, repo, parent, changes, *, job, phase, preview=False, inventory=None):
+        if seal is not _WITHDRAWAL_SEAL:
+            raise PublishError('Journal-bound withdrawal required')
+        self.repo, self.parent, self.changes = repo, parent, changes
+        self.phase_key = (job, phase)
+        self.preview, self.inventory = preview, inventory
+
+    def matches(self, repo, parent, payloads):
+        return (repo, parent) == (self.repo, self.parent) and self.inventory == {
+            name: (len(body), hashlib.sha256(body).hexdigest()) for name, body in payloads.items()}
+
+    def allows(self, repo, parent, name, old, new):
+        return (repo, parent) == (self.repo, self.parent) and self.changes.get(name) == (
+            hashlib.sha256(old).hexdigest(), hashlib.sha256(new).hexdigest())
+
+
+def _s_withdrawal_intent(store, job, phase, writer, parent, proof, *, preview=False):
+    inventory = None
+    if not preview:
+        from .batch import _load
+        journal = _load(store, job)
+        if (not journal or journal.get('migration') or journal.get('withdrawal') != proof or
+                journal[phase]['repo'] != writer.repo_id or journal[phase]['parent'] != parent or
+                journal['manifest']['quality'].get('layout_s_withdrawal') != proof):
+            raise PublishError('Journal-bound withdrawal required')
+        from .spool import inventory_digest
+        entries = journal['inventory']
+        if inventory_digest(entries) != journal['inventory_digest']:
+            raise PublishError('Withdrawal inventory digest mismatch')
+        inventory = {v['path']: (v['size'], v['sha256']) for v in entries}
+    return _SWithdrawalIntent(_WITHDRAWAL_SEAL, writer.repo_id, parent, {
+        v['old']['path']: (v['old']['sha256'], v['new']['sha256']) for v in proof['packs']},
+        job=job, phase=phase, preview=preview, inventory=inventory)
+
 
 class _HubWriter:
     def __init__(self, api, namespace: str, repo_name: str, *,
@@ -737,12 +775,18 @@ class _HubWriter:
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None, marker=None, _s_phase=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None,
+                      marker=None, _s_phase=None, _withdrawal=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
         if _repair is not None and (type(_repair) is not _SRepairIntent or
                 not _repair.matches(self.repo_id, expected_parent, payloads)):
             raise PublishError('Repair authority differs from frozen intent')
+        if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
+                _withdrawal.preview or marker is None or _s_phase != _withdrawal.phase_key or
+                not delta or _repair is not None or self._restoration is not None or
+                not _withdrawal.matches(self.repo_id, expected_parent, payloads)):
+            raise PublishError('Journal-bound withdrawal required')
         if not self.expected_private and self._restoration is None:
             if type(_promotion) is not _VerifiedPromotion or not _promotion._matches(self.repo_id, payloads):
                 raise PublishError("Public writes require private-verified promotion intent")
@@ -785,8 +829,9 @@ class _HubWriter:
         operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload)
                           for name, payload in sorted(payloads.items()))
         if delta:
+            extra = {'_withdrawal': _withdrawal} if _withdrawal is not None else {}
             operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
-                                             folder_deletes=folder_deletes, _repair=_repair)
+                                             folder_deletes=folder_deletes, _repair=_repair, **extra)
         self._private()
         if delta and not operations:
             self._require_head(parent)
@@ -802,7 +847,7 @@ class _HubWriter:
         return result.oid
 
     def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None,
-                    preview_tree=None, _repair=None):
+                    preview_tree=None, _repair=None, _withdrawal=None):
         repair_valid = (type(_repair) is _SRepairIntent and _repair.matches(self.repo_id, parent, payloads))
         if _repair is not None and not repair_valid:
             raise PublishError('Frozen repair authority required')
@@ -819,6 +864,9 @@ class _HubWriter:
             raise PublishError("Unowned remote path; explicit tombstone required", reason="layout_s_unowned_path")
         if set(tombstones) & set(payloads):
             raise PublishError("Tombstone resurrection refused")
+        if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
+                not set(_withdrawal.changes) <= set(remote) & payloads.keys()):
+            raise PublishError('Withdrawal baseline lacks an authorized pack')
         operations = []
         changed_bytes = 0
         self._prefetch_metadata(parent, set(payloads).intersection(remote))
@@ -829,9 +877,13 @@ class _HubWriter:
                 previous = (preview_tree[name] if preview_tree is not None else
                             self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
                                            unchanged=True))
+                authorized = _withdrawal is not None and name in _withdrawal.changes
+                if authorized and not _withdrawal.allows(self.repo_id, parent, name, previous, payload):
+                    raise PublishError('Withdrawal pack differs from pinned transition')
                 if previous == payload:
                     continue
-                if self._restoration is None and not repair_valid and name.startswith(('data/observations/', 'data/releases/')):
+                if (self._restoration is None and not repair_valid and not authorized and
+                        name.startswith(('data/observations/', 'data/releases/'))):
                     raise PublishError("Immutable path conflict")
             changed_bytes += len(payload)
             operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))

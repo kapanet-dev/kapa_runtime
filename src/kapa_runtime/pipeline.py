@@ -650,7 +650,9 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
             continue
         refs = manifest["hugging_face_revisions"] + ([manifest["staging_revision"]] if manifest.get("staging_revision") else [])
         if any(ref["repo_id"] == repo_id for ref in refs):
-            preferred = row['release_id'] == required_id
+            # S pack transitions must be checked in publication order even when
+            # ACTIVE still points at the parent of a just-published maintenance.
+            preferred = row['release_id'] == required_id and manifest['schema_version'] != 'kapa-runtime-release/3'
             published.append((preferred, order[0], row["release_id"], manifest))
     owners = {}
     immutable_evidence = {}
@@ -718,7 +720,9 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                 evidence = {**entry, 'producer_release_id': producer,
                             'envelopes_digest': ref['envelopes_digest']}
                 previous = immutable_evidence.get(entry['path'])
-                _require(previous is None or previous == evidence, 'immutable_path_conflict')
+                if previous is not None and previous != evidence:
+                    from .releases.withdraw_s import verify_retained_transition
+                    verify_retained_transition(settings, store, row, manifest, ref, previous)
                 immutable_evidence[entry['path']] = evidence
                 if row['state'] in ('published', 'active'):
                     owners[entry['path']] = (ref['producer_release_id'], manifest, entry)
