@@ -85,18 +85,17 @@ def test_delayed_public_ack(migration, monkeypatch):
     sha = api.repos[stage]['sha']
     n = next((n for n in files if n.startswith('manifests/selection/')))
     files[n] = api.history[stage, sha][n] = b'bad'
-    monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
-    with pytest.raises(PublishError, match='Awaiting acknowledgement'):
-        go(st, api)
-    assert len(api.commits) == 4
-    # The original public CAS request lands after recovery saw its parent.
-    orig(repo, **delayed.pop())
-    with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
-        go(st, api)
+    # Repair staging while the public CAS is still pending. The first public
+    # submission can land late, but never justifies v2 rollback or overwrite.
+    def finish_delayed(repo_id, **kwargs):
+        if repo_id == stage and delayed:
+            orig(repo, **delayed.pop())
+        return orig(repo_id, **kwargs)
+    api.create_commit = finish_delayed
+    assert go(st, api)['state'] == 'published'
+    assert not delayed
     with StateStore(st.state_db) as store:
-        journal = _load(store, 'to-s')
-        assert journal['public']['sha'] == api.repos[repo]['sha'] and (not journal.get('rolled_back'))
-        assert not store.pending_promotions()
+        assert not _load(store, 'to-s') and not store.pending_promotions()
 
 
 @pytest.mark.parametrize('evidence', ['wrong-parent', 'wrong-title', 'unresolved-parent'])
@@ -188,7 +187,7 @@ def test_repair_moved_head(migration, monkeypatch):
 
     def rewind(store, job, journal, *args):
         old = journal['public']['sha']
-        failed = journal['public_cleanup']['sha']
+        failed = journal['public_cleanup']['damaged_sha']
         assert failed == api.repos[r]['sha']
         api.repos[r].update(sha=old, files=dict(api.history[r, old]))
         rewinds.append((old, failed))
@@ -256,7 +255,7 @@ def test_repaired_batch_finalization(migration, monkeypatch):
     with StateStore(st.state_db) as store:
         j = _load(store, 'day')
         assert store.get_release('day')['state'] == 'published'
-        assert j['public_repair']['sha'] == api.repos[r]['sha'] != j['public']['sha']
+        assert j['public_repair']['sha'] == api.repos[r]['sha'] != j['public']['damaged_sha']
     assert publish_batch(st, job_id='day', api=api)['commit_sha'] == api.repos[r]['sha']
 
 @pytest.mark.parametrize('reason', ['hub_network', 'hub_rate_limited'])
