@@ -1055,8 +1055,12 @@ exception. This command does not record withdrawals or erase old commits, tags,
 caches or downloads.
 
 On interruption retry the **same release ID** with `--apply`; never edit the
-journal or restore the old pack. Exact forward repair is bounded. If it cannot
-complete, keep scheduling disabled and investigate the operator-review gate. Only
+journal or restore the old pack. The same S receipt rules apply: a landed write
+is adopted only with its issued title marker, the first two entries of pinned
+history, and the exact frozen tree. A never-landed write retries only on its
+original CAS parent with a fresh marker, retaining the earlier markers. Exact
+forward repair is bounded. If it cannot complete, keep scheduling disabled and
+investigate the operator-review gate. Only
 a byte-matching tree is eligible for `resume-layout-s-review`; that acknowledgement
 does not rewrite data. Verify ACTIVE coverage and cold private-state restore
 before resuming the daily writer.

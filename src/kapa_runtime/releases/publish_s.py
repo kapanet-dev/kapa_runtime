@@ -294,6 +294,10 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     if journal is None:
         stage_old, stage_parent, stage_retained = _baseline(settings, store, staging)
         public_old, public_parent, public_retained = _baseline(settings, store, public)
+        if withdrawal:
+            p._require(parent.get('staging_revision') == dict(repo_id=staging.repo_id, commit_sha=stage_parent)
+                       and parent['hugging_face_revisions'] == [dict(repo_id=public.repo_id, commit_sha=public_parent)],
+                       'layout_s_parent_head_changed')
         if not migration:
             # The local actual budget used this exact ACTIVE inventory. Prove
             # both live parents serve those same bytes before freezing a write.
