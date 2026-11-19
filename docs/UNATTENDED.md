@@ -251,7 +251,11 @@ push head; unfinished local changes/STOP may not have reached that index.
 A failed pull never triggers push; push is attempted after daily failure so STOP
 and pending survive. A failed push or forcibly terminated runner may prevent that
 persistence: inspect the run before retrying. Two HF repos and ephemeral runners
-cannot provide a cross-repository transaction.
+cannot provide a cross-repository transaction. **Keep unattended Actions disabled
+until a durable pre-write publication intent (including markers) is secured
+outside the ephemeral runner before any market commit.** An older state index
+cannot reconstruct an intent that was never pushed; supervised cutover is not
+approval to enable the schedule.
 
 ### Migration, compaction and explicit GC
 

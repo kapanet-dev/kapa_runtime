@@ -310,7 +310,12 @@ def test_cas_marker_requires_well_formed_pinned_linear_history(tmp_path, shape):
         assert revision == head and repo == writer.repo_id
         return [SimpleNamespace(commit_id=oid, title=_commit_title(marker)) for oid in ids]
     api.list_repo_commits = commits
-    assert writer._proves_attempt(head, parent, [marker]) is (shape == 'valid')
+    if shape in ('wrong-head', 'missing-parent'):
+        with pytest.raises(PublishError) as error:
+            writer._proves_attempt(head, parent, [marker])
+        assert error.value.reason == 'layout_s_history_inconclusive'
+    else:
+        assert writer._proves_attempt(head, parent, [marker])  # tail ignored
     with pytest.raises(ValueError, match='unsupported'):
         api.repo_info(writer.repo_id, revision=head + '^1')
 

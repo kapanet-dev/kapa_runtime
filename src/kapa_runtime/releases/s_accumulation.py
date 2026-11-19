@@ -6,6 +6,9 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
+from pathlib import Path
+import tempfile
 
 from . import layout_s as s
 from .manifest import manifest_digest, dumps_manifest, relative_path
@@ -68,7 +71,10 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
             old = previous[key(part)]
             part['previous_observation'] = dict(observation_id=old['observation_id'],
                 producer_release_id=old['producer_release_id'], digest=published_digest(store, old['producer_release_id']))
-    year = datetime.now(timezone.utc).year
+    year = data.get('producer_utc_year')
+    if year is None:
+        year = data['producer_utc_year'] = datetime.now(timezone.utc).year
+        store._connection.execute('UPDATE collection_jobs SET data=? WHERE job_id=?', (_dump(data), job))
     pack, body, fresh = s.make_pack(job, year, [(part, legacy_rows(part, source_payloads)) for part in parts])
     packs = copy.deepcopy(parent['release_packs']) + [pack]
     payloads = {r['path']: a._load(parent_root, r['path']) for r in parent['release_packs']}
@@ -133,10 +139,29 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
         _atomic_write(target, b)
     destination = settings.snapshots_dir / job
     _safe_path(destination)
+    complete = False
     if destination.exists():
-        p._verify_local(destination, m)
+        # Only a matching subset of this job's frozen inventory is recoverable.
+        # Never discard foreign files or silently replace changed bytes.
+        expected = {f['path']: f['sha256'] for f in s.inventory(m)}
+        present = set()
+        for path in destination.rglob('*'):
+            _safe_path(path)
+            if not path.is_dir():
+                name = path.relative_to(destination).as_posix()
+                p._require(name in expected and path.is_file() and p._hash(path) == expected[name],
+                           'layout_s_partial_snapshot_conflict')
+                present.add(name)
+        complete = present == set(expected)
+    if not complete:
+        with tempfile.TemporaryDirectory(dir=settings.snapshots_dir, prefix='s-build-') as temporary:
+            candidate = Path(temporary) / 'snapshot'
+            materialize(m, candidate, payloads.__getitem__, enabled=True)
+            if destination.exists():
+                os.replace(destination, Path(temporary) / 'old-partial')
+            os.replace(candidate, destination)
     else:
-        materialize(m, destination, payloads.__getitem__, enabled=True)
+        p._verify_local(destination, m)
     store.record_snapshot(m, loader=payloads.__getitem__)
     _atomic_write(settings.manifests_dir / (job + '.json'), dumps_manifest(m).encode())
     data['snapshot_digest'] = manifest_digest(m)
