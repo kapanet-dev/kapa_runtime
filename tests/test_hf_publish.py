@@ -233,9 +233,11 @@ def test_mismatching_download_never_decodes_parquet(tmp_path, monkeypatch):
     candidate.mkdir()
     (candidate / 'README.md').write_bytes(b'new candidate')
     repairs = []
-    writer.upload_candidate(candidate, ['README.md'], exact_inventory=True,
-        previous_files=manifest['files'], cache_dir=tmp_path / 'repair',
-        repair_retained=lambda name, entries: repairs.append(name))
+    from kapa_runtime.storage.state import StateStore
+    with StateStore(tmp_path / 'local.sqlite') as ledger:
+        writer.upload_candidate(candidate, ['README.md'], exact_inventory=True, evidence_store=ledger,
+            previous_files=manifest['files'], cache_dir=tmp_path / 'repair',
+            repair_retained=lambda name, entries: repairs.append(name))
     assert repairs == ['part.parquet']
 
 
