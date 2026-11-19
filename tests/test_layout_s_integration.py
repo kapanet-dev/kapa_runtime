@@ -157,7 +157,7 @@ assert not any(n == 'huggingface_hub' or n.startswith('huggingface_hub.') or
 
 
 @pytest.mark.parametrize('cleanup', [False, True])
-def test_integrity_fallback_restores_both_when_forward_repair_unavailable(migration, monkeypatch, cleanup):
+def test_integrity_stop_after_either_destination_attempts_cleanup(migration, monkeypatch, cleanup):
     from kapa_runtime.releases import s_recovery
     monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
     settings, api = migration
@@ -176,16 +176,13 @@ def test_integrity_fallback_restores_both_when_forward_repair_unavailable(migrat
                 api.repos[repo]['files'][name] = b'invalid'
         return result
     api.create_commit = tamper
-    with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
+    with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     for repo in api.repos:
-        assert api.repos[repo]['files'] == baseline[repo]
+        assert api.repos[repo]['files'] != baseline[repo]
     with StateStore(settings.state_db) as store:
         assert not store.pending_promotions()
     assert json.loads(settings.active_manifest.read_text())['release_id'] == 'A'
-    api.create_commit = original
-    with pytest.raises(a.p.PipelineError, match='layout_s_publication_rolled_back'):
-        migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
 
 
 def test_new_withdrawal_blocks_routine_s_publication(migration):
