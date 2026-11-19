@@ -284,7 +284,11 @@ A failed pull or fixture-evidence check never triggers push; once both pass,
 push is attempted after daily failure so STOP and pending survive. A failed push
 or forcibly terminated runner may prevent that persistence: inspect the run before
 retrying. Two HF repos and ephemeral runners cannot provide a cross-repository
-transaction.
+transaction. **Keep Actions disarmed until a durable pre-write publication intent
+(including markers) is secured outside the ephemeral runner before any market
+commit and resumable time-slicing is verified.** An older state index cannot
+reconstruct an intent that was never pushed; supervised cutover is not approval
+to enable the schedule. See [Arming GitHub Actions](#arming-github-actions).
 
 ### Migration, compaction and explicit GC
 
