@@ -11,6 +11,7 @@ import pyarrow as pa
 import httpx
 import re
 import stat
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
@@ -30,7 +31,7 @@ class PublishError(ValueError):
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
                          "layout_s_tag_unverified", "layout_s_verification_incomplete",
                          "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
-                         "layout_s_foreign_head", "layout_s_forward_repair_unavailable"})
+                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_forward_repair_unavailable"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -353,6 +354,15 @@ def _s_repair_intent(store, job, phase, writer, record, payloads):
     return _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
 
 
+def _commit_title(marker=None):
+    title = 'Replace verified release inventory'
+    if marker is not None:
+        if not isinstance(marker, str) or not re.fullmatch('[0-9a-f]{32}', marker):
+            raise PublishError('Invalid publication marker')
+        title += ' [' + marker + ']'
+    return title
+
+
 class _HubWriter:
     def __init__(self, api, namespace: str, repo_name: str, *,
                  role: str, terms_evidence=None,
@@ -589,6 +599,23 @@ class _HubWriter:
         except Exception as exc:
             raise PublishError("Candidate upload failed", reason=_error_reason(exc)) from None
 
+    def _proves_attempt(self, head, parent, marker):
+        # Never infer immediate parentage from date-sorted commit history.
+        if not isinstance(marker, str) or not re.fullmatch('[0-9a-f]{32}', marker):
+            return False
+        try:
+            args = dict(repo_type='dataset', token=self._read_token)
+            info = self.api.repo_info(self.repo_id, revision=head + '^1', **args)
+            if info.sha != parent or info.private is not self.expected_private:
+                return False
+            commits = self.api.list_repo_commits(self.repo_id, revision=head, **args)
+            return any(c.commit_id == head and c.title == _commit_title(marker) for c in commits)
+        except Exception as exc:
+            reason = _error_reason(exc)
+            if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server'):
+                raise PublishError('Commit evidence unavailable', reason=reason) from None
+            return False
+
     def _scan_path(self, name):
         relative_path(name)
         for value in (name, quote(name, safe=""), quote_plus(name, safe="")):
@@ -601,7 +628,7 @@ class _HubWriter:
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         if getattr(info, "sha", None) != expected:
-            raise PublishError("Default-branch head changed")
+            raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
 
     def _head_tree(self):
         info = self.api.repo_info(self.repo_id, repo_type="dataset", token=self._read_token)
@@ -634,19 +661,15 @@ class _HubWriter:
             return version
         return "kapa-runtime-data/2"
 
-    def _restore_journal(self, *, bounded=False, cache_dir=None):
+    def _restore_journal(self):
         if self._restoration is None:
             raise PublishError("State-store restoration authority required")
         payloads, parent = self._restoration._inventory(self.repo_id)
-        if bounded:
-            _, remote = self._head_tree()
-            return self._replace_files(payloads, preserve_attributes=False, expected_parent=parent,
-                delta=True, cache_dir=cache_dir, tombstones=set(remote) - set(payloads), folder_deletes={})
         return self._replace_files(payloads, preserve_attributes=False, expected_parent=parent)
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None, marker=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
         if _repair is not None and (type(_repair) is not _SRepairIntent or
@@ -659,6 +682,9 @@ class _HubWriter:
             journaled, parent = self._restoration._inventory(self.repo_id)
             if payloads != journaled or expected_parent != parent:
                 raise PublishError("Restoration differs from persisted journal")
+            allowed = self._restoration._s_undo_deletes(self.repo_id)
+            if allowed is not None and (not delta or folder_deletes != {} or set(tombstones) != allowed):
+                raise PublishError('Restoration exceeds frozen S delete authority')
         if self._restore_payloads is not None and (payloads != self._restore_payloads or preserve_attributes):
             raise PublishError("Restore-only publisher requires exact journaled inventory")
         for name, payload in payloads.items():
@@ -689,14 +715,15 @@ class _HubWriter:
             operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
                                              folder_deletes=folder_deletes, _repair=_repair)
         self._private()
+        if delta and not operations:
+            self._require_head(parent)
+            return parent  # no request to acknowledge
         if before_commit is not None:
             before_commit()
         if delta:
             self._require_head(parent)
-            if not operations:
-                return parent
         result = self.api.create_commit(self.repo_id, operations=operations, repo_type="dataset",
-            token=self._token, parent_commit=parent, commit_message="Replace verified release inventory")
+            token=self._token, parent_commit=parent, commit_message=_commit_title(marker))
         if not isinstance(result.oid, str) or not SHA.fullmatch(result.oid):
             raise PublishError("Hub did not return a full commit SHA")
         return result.oid
@@ -709,14 +736,14 @@ class _HubWriter:
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
-            raise PublishError("Default-branch head changed")
+            raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
         if preview_tree is not None:
             # Read-only hypothetical second boundary. The actual commit path never
             # supplies this argument and always enumerates its real pinned tree.
             remote = sorted(preview_tree)
         removed = set(remote) - set(payloads)
         if not removed <= set(tombstones):
-            raise PublishError("Unowned remote path; explicit tombstone required")
+            raise PublishError("Unowned remote path; explicit tombstone required", reason="layout_s_unowned_path")
         if set(tombstones) & set(payloads):
             raise PublishError("Tombstone resurrection refused")
         operations = []
@@ -786,7 +813,8 @@ class _HubWriter:
             raise PublishError("Full restoration revision required")
         def tree():
             values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
-            if not isinstance(values, list) or not all(isinstance(n, str) for n in values):
+            if (not isinstance(values, list) or not all(isinstance(n, str) for n in values)
+                    or len(set(values)) != len(values)):
                 raise PublishError('Inventory read incomplete', reason='hub_metadata_invalid')
             return tuple(sorted(relative_path(n) for n in values))
         expected_tree = tuple(sorted(payloads))
@@ -807,9 +835,13 @@ class _HubWriter:
             if actual != wanted:
                 # No invocation receipt, cached LFS proof, prefetched metadata or
                 # first download location can corroborate a suspect read.
-                second = download_bytes(self.api, self.repo_id, name, revision=sha,
-                    cache_dir=Path(cache_dir) / 'independent-confirmation', token=self._read_token,
-                    _force_download=True)
+                cache = Path(cache_dir).resolve()
+                # A Windows snapshot can be a regular copy, not a symlink:
+                # force_download refreshes the blob but can return the old copy.
+                _clean_download(cache, self.repo_id, sha, name, self._path_infos.get((sha, name)), None)
+                with tempfile.TemporaryDirectory(dir=cache) as fresh:
+                    second = download_bytes(self.api, self.repo_id, name, revision=sha,
+                        cache_dir=Path(fresh), token=self._read_token, _force_download=True)
                 if (len(second), hashlib.sha256(second).digest()) != actual:
                     raise PublishError('Independent content reads disagree', reason='layout_s_read_inconsistent')
                 raise InventoryMismatch('Restoration hash mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
