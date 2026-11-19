@@ -100,13 +100,24 @@ def test_private_verification_precedes_public_promotion(settings, failure):
         assert manifest['hugging_face_revisions'][0]['repo_id'] == 'owner/data'
         assert api.commits[0][2] == api.commits[1][2]
         p.activate(settings, release_id='r1', api=api)
+    elif failure == 'public_verify':
+        # A persistent read fault also prevents proving this is still a legacy
+        # destination. Preserve the pending restore rather than blindly deleting.
+        from kapa_runtime.releases.hf import PublishError
+        with pytest.raises(PublishError) as error:
+            p.publish(settings, release_id='r1', api=api)
+        assert error.value.reason == 'layout_s_legacy_writer_refused'
+        assert len([c for c in api.commits if c[0] == 'owner/data']) == 1
+        with StateStore(settings.state_db) as store:
+            assert store.promotion('r1') is not None
+        api.failure = None
+        with pytest.raises(p.PipelineError, match='public_promotion_restored_quarantined'):
+            p.publish(settings, release_id='r1', api=api)
+        assert api.repos['owner/data']['files'] == {}
     else:
         with pytest.raises(p.PipelineError):
             p.publish(settings, release_id='r1', api=api)
-        public = [c for c in api.commits if c[0] == 'owner/data']
-        assert len(public) == (0 if failure == 'staging_verify' else 2)
-        if public:
-            assert public[-1][2] == {}
+        assert not [c for c in api.commits if c[0] == 'owner/data']
         with StateStore(settings.state_db) as store:
             assert store.get_release('r1')['state'] == 'quarantined'
     assert api.repos['owner/data-staging']['private'] is True
