@@ -662,21 +662,25 @@ def _checkpoint(settings, writer, head, mode):
     _atomic_write(path, encoded({'repo': writer.repo_id, 'head': head, 'mode': mode}))
 
 
-def _write_head(settings, writer):
+def _write_head(settings, writer, mode):
     # Configuration may omit the market roles. Historical repo evidence and
     # the pinned remote tree are independent fences, including on initial push.
     market = settings.hf_repos.get('market')
     if market and writer.repo_id in {f'{settings.hf_namespace}/{n}' for n in
             (market, settings.hf_staging_names.get('market', market + '-staging'))}:
         raise StateBundleError('state_market_destination_refused')
-    with StateStore(settings.state_db) as store:
-        if store.s_bound(writer.repo_id) or store._connection.execute(
-                'SELECT 1 FROM repository_evidence WHERE repo_id=?', (writer.repo_id,)).fetchone():
-            raise StateBundleError('state_market_destination_refused')
     head, tree = writer._head_tree()  # includes the private visibility check
     if 'manifests/release.json' in tree or any(n.startswith(('data/', 'manifests/coverage/',
                                                              'manifests/selection/')) for n in tree):
         raise StateBundleError('state_market_destination_refused')
+    _start_transfer(settings, writer, head, tree, mode)
+    _safe_path(settings.state_db)
+    if not settings.state_db.is_file():
+        raise StateBundleError('state_local_ledger_required')
+    with StateStore(settings.state_db) as store:
+        if store.s_bound(writer.repo_id) or store._connection.execute(
+                'SELECT 1 FROM repository_evidence WHERE repo_id=?', (writer.repo_id,)).fetchone():
+            raise StateBundleError('state_market_destination_refused')
     return head, tree
 
 
@@ -909,11 +913,10 @@ def _snapshot_sources(settings, directory, secrets):
 def push(settings, *, initial=False, repack=False, api=None):
     with exclusive(settings):
         writer = _writer(settings, api)
-        head, tree = _write_head(settings, writer)
         if initial and repack:
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
-        _start_transfer(settings, writer, head, tree, mode)
+        head, tree = _write_head(settings, writer, mode)
         previous = validate_index(_read(writer, settings, head, INDEX)) if INDEX in tree else None
         secrets = tuple(writer.secret_values())
         transfer = settings.cache_dir / 'state-transfer'
@@ -981,8 +984,7 @@ def gc(settings, *, api=None):
     """Explicit current-tree GC only; never delete an index-referenced object."""
     with exclusive(settings):
         writer = _writer(settings, api)
-        head, tree = _write_head(settings, writer)
-        _start_transfer(settings, writer, head, tree, 'gc')
+        head, tree = _write_head(settings, writer, 'gc')
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
         index = validate_index(_read(writer, settings, head, INDEX))
