@@ -12,7 +12,7 @@ import tempfile
 from . import file_payload as fp, layout_s as s
 from .batch import _save, _load, _envelope, _commit
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
-                 _verify_s_baseline, _error_reason)
+                 _verify_s_baseline, _error_reason, _s_withdrawal_intent)
 from .s_recovery import (verification_failure, acknowledge_unknowns, repair_commit,
                          prepare_forward_repair, operator_stop, latest, unresolved, error_category, TRANSIENT)
 from .manifest import dumps_manifest, manifest_digest, relative_path
@@ -123,6 +123,9 @@ def _transition(store, job, m, final=None):
         evidence.update(job_id=job, validated_manifest_sha256=manifest_digest(m))
         if state == 'published':
             evidence['published_manifest_sha256'] = manifest_digest(final)
+            if 'layout_s_withdrawal' in m['quality']:
+                from ..accumulation import digest
+                evidence['layout_s_withdrawal_sha256'] = digest(m['quality']['layout_s_withdrawal'])
         store.transition_release(job, state, evidence)
 
 
@@ -228,8 +231,9 @@ def finalize_retirements(store, journal, job):
                 [(journal[phase]['repo'], name, job) for name in journal['retired']])
 
 
-def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=None, migration=False):
-    options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration)
+def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=None, migration=False,
+              withdrawal=False):
+    options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration, withdrawal=withdrawal)
     if not dry_run:
         return _publish_s(settings, store, **options)
     from ..storage.parquet import _safe_path
@@ -240,13 +244,23 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         return _publish_s(settings, store, **options, source_spool=Spool(Path(directory)))
 
 
-def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migration, source_spool=None):
+def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migration, withdrawal, source_spool=None):
     from .. import pipeline as p, accumulation as a
     from .activate import _atomic_write
     p._require(settings.hf_visibilities.get('market') == 'public', 'batch_requires_public_market')
     m = manifest
-    p._require(m['schema_version'] == s.RELEASE and (m['release_kind'] == 'migration') == migration,
+    proof = m['quality'].get('layout_s_withdrawal')
+    p._require(m['schema_version'] == s.RELEASE and (m['release_kind'] == 'migration') == migration and
+               (proof is not None) == withdrawal and not (withdrawal and migration),
                'layout_s_candidate_required')
+    if withdrawal:
+        p._verify_workspace(settings, m)
+    if withdrawal and not dry_run:
+        from .withdraw_s import KIND
+        row = store._connection.execute('SELECT data FROM collection_jobs WHERE job_id=?', (job_id,)).fetchone()
+        prepared = json.loads(row[0]) if row else {}
+        p._require(prepared.get('kind') == KIND and prepared.get('snapshot_digest') == manifest_digest(m),
+                   'layout_s_withdrawal_authority_changed')
     p._verify_local(root, m)
     parent = p._trusted_published_manifest(settings, store, m['parent_snapshot']['release_id'])
     p._require(manifest_digest(parent) == m['parent_snapshot']['digest'], 'layout_s_parent_untrusted')
@@ -254,31 +268,22 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         p._require(parent['schema_version'] == 'kapa-runtime-release/2', 'layout_s_v2_active_required')
     else:
         p._require(parent['schema_version'] == s.RELEASE, 'layout_s_migration_required')
-        inherited = [ref for ref in m['release_packs'] if ref['producer_release_id'] != job_id]
-        p._require(inherited == parent['release_packs'] and
-                   len(m['release_packs']) == len(inherited) + 1, 'layout_s_immutable_producer_conflict')
-        p._require(m['withdrawn_observations'] == parent['withdrawn_observations'],
-                   'layout_s_withdrawal_maintenance_required')
+        if not withdrawal:
+            inherited = [ref for ref in m['release_packs'] if ref['producer_release_id'] != job_id]
+            p._require(inherited == parent['release_packs'] and
+                       len(m['release_packs']) == len(inherited) + 1, 'layout_s_immutable_producer_conflict')
+            p._require(m['withdrawn_observations'] == parent['withdrawn_observations'] and
+                       s.tombstones(m) == s.tombstones(parent), 'layout_s_withdrawal_maintenance_required')
         for base, leaves in parent['routing'].items():
             p._require(base in m['routing'] and set(leaves) <= set(m['routing'][base]), 'layout_s_routing_changed')
     from .snapshot import published_digest
-    withdrawn = set()
-    for row in store.list_releases():
-        for event in row['guard_evidence']:
-            evidence = event['evidence']
-            if evidence.get('reason') == 'observation_withdrawn':
-                oid = evidence.get('observation_id')
-                p._require(isinstance(oid, str), 'layout_s_ambiguous_tombstone')
-                withdrawn.add(oid)
-            elif evidence.get('reason') == 'retained_partition_removed':
-                path = evidence.get('removed_path', '')
-                if path.startswith('data/observations/'):
-                    withdrawn.add(path.split('/')[2])
-                elif path.startswith('data/releases/'):
-                    raise p.PipelineError('layout_s_withdrawal_maintenance_required')
-    # Routine publication cannot authorize the exceptional immutable-pack rewrite.
-    # New withdrawals therefore block until a reviewed maintenance root exists.
-    p._require(withdrawn <= set(m['withdrawn_observations']), 'layout_s_withdrawal_maintenance_required')
+    from .s_accumulation import withdrawals
+    recorded = withdrawals(store)
+    if withdrawal:
+        before, after = set(parent['withdrawn_observations']), set(m['withdrawn_observations'])
+        p._require(before < after and after - before <= recorded, 'layout_s_withdrawal_authority_changed')
+    else:
+        p._require(recorded <= set(m['withdrawn_observations']), 'layout_s_withdrawal_maintenance_required')
     for ref in m['release_packs']:
         producer = ref['producer_release_id']
         if producer == job_id:
@@ -308,6 +313,14 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     if journal is None:
         stage_old, stage_parent, stage_retained = _baseline(settings, store, staging, source_spool=source_spool)
         public_old, public_parent, public_retained = _baseline(settings, store, public, source_spool=source_spool)
+        if not migration:
+            # The local actual budget used this exact ACTIVE inventory. Prove
+            # both live parents serve those same bytes before freezing a write.
+            # A byte-identical restoration can legitimately have a new SHA.
+            expected = {ref['path']: ref['sha256'] for ref in s.inventory(parent)}
+            for tree in (stage_old, public_old):
+                p._require({n: fp.identity(b)[1] for n, b in tree.items() if n != '.gitattributes'}
+                           == expected, 'layout_s_parent_head_changed')
         payloads = {f['path']: fp.FilePayload.checked(root / relative_path(f['path']), f['sha256']) for f in s.inventory(m)}
         payloads['manifests/release.json'] = dumps_manifest(m).encode()
         if '.gitattributes' in public_old:
@@ -322,6 +335,9 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         mapped_retirements = set().union(set(), *map(set, folders.values()))
         mapped_retirements.update(name for name in retired if name == 'quality/summary.json' or name.startswith('schemas/'))
         p._require(not migration or retired <= mapped_retirements, 'layout_s_unmapped_legacy_path')
+        if withdrawal:
+            from .withdraw_s import assert_transition
+            assert_transition(parent, m, public_old, payloads, store)
         for name in set(stage_old) & set(public_old):
             if name.startswith('data/'):
                 p._require(fp.equal(stage_old[name], public_old[name]), 'immutable_path_conflict')
@@ -331,7 +347,9 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                                            ('public', public, public_old, public_parent)):
             target = overlaps[phase] if migration else payloads
             tombstones = sorted(set(old) - set(target))
-            _, counts = writer._delta_plan(target, parent, cache, tombstones, folder_deletes={})
+            extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent, proof,
+                     preview=True)} if withdrawal else {}
+            _, counts = writer._delta_plan(target, parent, cache, tombstones, folder_deletes={}, **extra)
             cleanup = None
             if migration:
                 phase_retired = sorted(set(target) - set(payloads))
@@ -354,11 +372,14 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             retired=sorted(retired), folders=folders, staging_retained=stage_retained, public_retained=public_retained,
             staging=dict(repo=staging.repo_id, parent=stage_parent, tombstones=[] if migration else sorted(set(stage_old) - set(payloads))),
             public=dict(repo=public.repo_id, parent=public_parent, tombstones=[] if migration else sorted(set(public_old) - set(payloads))))
+        if withdrawal:
+            journal['withdrawal'] = proof
         _save(store, job_id, journal)
     else:
         p._require(not dry_run, 'recovery_required')
         p._require(journal.get('kind') == 'layout-s' and journal['manifest'] == m and
-                   journal['migration'] == migration and not journal.get('rolled_back'), 'layout_s_journal_conflict')
+                   journal['migration'] == migration and journal.get('withdrawal') == proof and
+                   not journal.get('rolled_back'), 'layout_s_journal_conflict')
         p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
                    'publication_target_changed')
     _transition(store, job_id, m)
@@ -443,6 +464,11 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             operator_stop(store, job_id, journal, 'cleanup_parent_changed')
         return overlap_sha
 
+    def withdrawal_authority(phase, writer):
+        if withdrawal:
+            return _s_withdrawal_intent(store, job_id, phase, writer, journal[phase]['parent'], proof)
+        return None
+
     def cleanup_record(phase, writer, overlap, parent):
         record = journal.get(phase + '_cleanup')
         if record and record['parent'] != parent and record.get('attempted'):
@@ -462,7 +488,7 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                                           stage_overlap, cache, guard)
             else:
                 stage_sha = _commit(store, job_id, journal, 'staging', staging, stage_overlap,
-                    journal['staging']['parent'], cache, guard)
+                    journal['staging']['parent'], cache, guard, withdrawal=withdrawal_authority('staging', staging))
             staged_overlap = _envelope(m, staging.repo_id, stage_sha, candidate_hash)
             retained = [f for f in journal['staging_retained'] if f['path'] in set(stage_overlap) - set(payloads)]
             report = checked(staging, stage_sha, staged_overlap, stage_overlap, retained)
@@ -494,7 +520,8 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                                            public_overlap, cache, promotion_guard, intent=intent)
             else:
                 public_sha = _commit(store, job_id, journal, 'public', public, public_overlap,
-                    journal['public']['parent'], cache, promotion_guard, intent=intent)
+                    journal['public']['parent'], cache, promotion_guard, intent=intent,
+                    withdrawal=withdrawal_authority('public', public))
             intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
             retained = [f for f in journal['public_retained'] if f['path'] in set(public_overlap) - set(payloads)]
             checked(public, public_sha, intermediate, public_overlap, retained)
@@ -526,7 +553,7 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                                          cache, mismatch.commit_sha)
         if not refused:
             return publish_s(settings, store, job_id=job_id, manifest=m, root=root,
-                             api=api, migration=migration)
+                             api=api, migration=migration, withdrawal=withdrawal)
         if not migration or any(journal.get(k + '_cleanup', {}).get('attempted') for k in writers):
             operator_stop(store, job_id, journal, refused)
         journal['rollback_requested'] = True
@@ -552,6 +579,6 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     store.record_snapshot(final, loader=lambda name: (root / relative_path(name)).read_bytes())
     _transition(store, job_id, m, final)
     finalize_retirements(store, journal, job_id)
-    store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
-    store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
+    from .s_accumulation import finalize_job
+    finalize_job(store, job_id)
     return dict(state='published', release_id=job_id, commit_sha=public_sha)

@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from kapa_runtime import accumulation as a, state_bundle as b
+from kapa_runtime.credentials import Secret
+from kapa_runtime.planning import PlannedPair
+from kapa_runtime.releases import layout_s as s, s_accumulation as admission, withdraw_s
+from kapa_runtime.releases.batch import publish_batch
+from kapa_runtime.releases.migrate_s import migrate_layout_s
+from kapa_runtime.storage.state import StateStore
+from test_accumulation import ZERO
+from test_layout_s import NOW, client, migration, setup
+
+
+def _cutover(migration):
+    settings, api = migration
+    migrate_layout_s(settings, release_id='to-s', api=api, apply=True)
+    assert a.p.activate(settings, release_id='to-s', api=api, cumulative=True)['state'] == 'active'
+    return settings, api
+
+
+def _state(settings, api, monkeypatch):
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    api.create_repo('owner/state', private=True)
+    monkeypatch.setattr(b, 'load_secret', lambda *args, **kwargs: Secret('TESTKEY-not-real'))
+    monkeypatch.setattr(a.p, '_loaded_secrets', lambda *args, **kwargs: [Secret('TESTKEY-not-real')])
+    return settings
+
+
+def _cold(settings, api, *, initial=True):
+    assert b.push(settings, initial=initial, api=api)['state'] == 'saved'
+    restored = replace(settings, data_root=settings.data_root.parent / ('cold-gate' if initial else 'cold-queue'))
+    assert b.pull(restored, api=api)['state'] == 'restored'
+    return restored
+
+
+def _ordered_plan(monkeypatch):
+    plan = a._plan
+    def complete(settings, store, resolved, policy, clock):
+        daily, budget, reference = plan(settings, store, resolved, policy, clock)
+        items = (PlannedPair('11110', '202611', 'refresh'), PlannedPair('26110', '202610', 'refresh'))
+        return replace(daily, items=items, refresh_due=2, refresh_sla_shortfall=0), budget, reference
+    monkeypatch.setattr(a, '_plan', complete)
+    # Simulate understated prediction; leave the exact build/Hub operation caps real.
+    monkeypatch.setattr(admission, 'admit_pairs', lambda items, parent: (items, []))
+
+
+@pytest.mark.parametrize('flags,apply', [([], False), (['--dry-run'], False), (['--apply'], True)])
+def test_withdraw_cli_consent(setup, monkeypatch, flags, apply):
+    from kapa_runtime import cli
+    calls = []
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda *args: setup)
+    monkeypatch.setattr(withdraw_s, 'withdraw_layout_s', lambda settings, **kw:
+                        (calls.append(kw) or {'state': 'planned'}))
+    assert cli.main(['withdraw-layout-s', '--release-id', 'withdrawal', *flags]) == 0
+    assert calls[0]['apply'] is apply
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['withdraw-layout-s', '--release-id', 'withdrawal', '--apply', '--dry-run'])
+    assert exc.value.code == 2
+
+
+def _withdraw(settings, observation):
+    with StateStore(settings.state_db) as store:
+        row = store.get_release('A')
+        row['guard_evidence'].append({'state': 'active', 'at': NOW.isoformat(),
+            'evidence': {'reason': 'observation_withdrawn', 'observation_id': observation}})
+        store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
+                                  (json.dumps(row['guard_evidence']), 'A'))
+
+
+def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
+    settings, api = _cutover(migration)
+    settings = _state(settings, api, monkeypatch)
+    _ordered_plan(monkeypatch)
+    monkeypatch.setattr(s, 'MAX_OPS', 3)
+    calls = []
+    def respond(request):
+        calls.append(request.url.params['DEAL_YMD'])
+        return httpx.Response(200, content=ZERO)
+    finish = admission.finish_admission
+    def crash(*args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(admission, 'finish_admission', crash)
+    with client(respond) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(settings, job_id='first', client=http, clock=lambda: NOW)
+    monkeypatch.setattr(admission, 'finish_admission', finish)
+    with client(respond) as http:
+        assert a.collect_batch(settings, job_id='first', client=http, clock=lambda: NOW)['pairs'] == 1
+    assert calls == ['202611', '202611', '202610', '202610']
+    finalize = admission.finalize_job
+    monkeypatch.setattr(admission, 'finalize_job', crash)
+    with pytest.raises(KeyboardInterrupt):
+        publish_batch(settings, job_id='first', api=api)
+    monkeypatch.setattr(admission, 'finalize_job', finalize)
+    settings = _cold(settings, api)
+    commits = len(api.operations)
+    assert publish_batch(settings, job_id='first', api=api)['state'] == 'published'
+    assert len(api.operations) == commits
+    assert a.p.activate(settings, release_id='first', api=api, cumulative=True)['state'] == 'active'
+    manifest = a.p._read_manifest(settings.active_manifest)
+    assert manifest['quality']['layout_s_admission']['deferred_collected_pairs'] == 1
+    assert manifest['quality']['layout_s_admission']['refresh_sla_shortfall'] == 1
+    assert manifest['batch_scope']['declared_pairs'] == [{'lawd_code': '11110', 'deal_ymd': '202611'}]
+    original = {f['path']: f['sha256'] for f in manifest['release_packs']}
+
+    settings = _cold(settings, api, initial=False)
+    with StateStore(settings.state_db) as store:
+        pending = admission.queued_inputs(store)
+        assert [v['source_job'] for v in pending] == ['first']
+        evidence = {v['partition']['observation_id']: v for v in admission.admitted_evidence(store, pending[0])}
+        assert all(v['partition']['producer_release_id'] is None for v in evidence.values())
+        quota = {v: store.reserved_requests(v, '2026-11-12') for v in a.SERVICES}
+    # The prior release's self-origin becomes an inherited publication binding.
+    monkeypatch.setattr(s, 'MAX_OPS', 4)
+    with client(respond) as http:
+        result = a.collect_batch(settings, job_id='second', client=http, clock=lambda: NOW)
+    assert result.get('pairs') == 1, result
+    assert len(calls) == 4
+    assert publish_batch(settings, job_id='second', api=api)['state'] == 'published'
+    assert publish_batch(settings, job_id='second', api=api)['state'] == 'published'
+    a.p.activate(settings, release_id='second', api=api, cumulative=True)
+    manifest = a.p._read_manifest(settings.active_manifest)
+    assert manifest['quality']['layout_s_admission']['carried_pairs'] == 1
+    assert {f['path']: f['sha256'] for f in manifest['release_packs'] if f['path'] in original} == original
+    resolved = s.resolve(manifest, lambda n: (settings.snapshots_dir / 'second' / n).read_bytes())
+    for part in resolved['selected_partitions']:
+        if part['observation_id'] in evidence:
+            prior = evidence.pop(part['observation_id'])['partition']
+            assert part['producer_release_id'] == 'second'
+            assert all(part[key] == prior[key] for key in ('run_id', 'fetched_at', 'evidence_digest'))
+    assert not evidence
+    with StateStore(settings.state_db) as store:
+        assert admission.queued_inputs(store) == []
+        assert {v: store.reserved_requests(v, '2026-11-12') for v in a.SERVICES} == quota
+
+
+def test_actual_overflow_one_pair_refuses(migration, monkeypatch):
+    settings, _ = _cutover(migration)
+    _ordered_plan(monkeypatch)
+    monkeypatch.setattr(s, 'MAX_OPS', 2)
+    with client() as http:
+        result = a.collect_batch(settings, job_id='oversized', client=http, clock=lambda: NOW)
+    assert result['state'] == 'blocked' and result['error_code'] == 'layout_s_single_pair_budget_exceeded'
+    with StateStore(settings.state_db) as store:
+        assert admission.queued_inputs(store) == []
+        assert len(a._completed(store, 'oversized', '11110', '202611')) == 2
+
+
+@pytest.mark.parametrize('interrupted', ['owner/data-staging', 'owner/data'])
+def test_withdrawal_preview_interruption_cold_and_no_resurrection(migration, monkeypatch, interrupted):
+    settings, api = _cutover(migration)
+    settings = _state(settings, api, monkeypatch)
+    fixtures = Path(__file__).parent / 'fixtures' / 'rtms'
+    def respond(request):
+        name = 'rent.xml' if 'Rent' in request.url.path else 'sale.xml'
+        body = (fixtures / name).read_bytes().replace(b'<numOfRows>1</numOfRows>', b'<numOfRows>1000</numOfRows>')
+        return httpx.Response(200, content=body)
+    original_plan = a._plan
+    def one(*args):
+        daily, budget, reference = original_plan(*args)
+        return replace(daily, items=(PlannedPair('11110', '202510', 'refresh'),)), budget, reference
+    monkeypatch.setattr(a, '_plan', one)
+    with client(respond) as http:
+        result = a.collect_batch(settings, job_id='produce', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    publish_batch(settings, job_id='produce', api=api)
+    a.p.activate(settings, release_id='produce', api=api, cumulative=True)
+    parent = a.p._read_manifest(settings.active_manifest)
+    parent_root = settings.snapshots_dir / 'produce'
+    before = s.resolve(parent, lambda name: (parent_root / name).read_bytes())
+    target = next(v['observation_id'] for v in before['selected_partitions'] if v['service_id'] == a.SERVICES[1])
+    survivor = next(v for v in before['selected_partitions'] if v['service_id'] == a.SERVICES[0])
+    assert survivor['rows'] == 1 and sum(v['rows'] for v in parent['current_files']) == 2
+    _withdraw(settings, target)
+    predecessor = survivor['previous_observation']['observation_id']
+    _withdraw(settings, predecessor)
+    with pytest.raises(a.p.PipelineError, match='layout_s_withdrawal_maintenance_required'):
+        a.plan(settings, clock=lambda: NOW)
+    start = len(api.operations)
+    preview = withdraw_s.withdraw_layout_s(settings, release_id='remove', dry_run=False, api=api)
+    assert preview['dry_run'] and preview['rewritten_packs'] == preview['withdrawn_observations'] == 2
+    assert not (settings.manifests_dir / 'remove.json').exists()
+    assert len(api.operations) == start
+    commit = api.create_commit
+    def crash(repo, **kwargs):
+        result = commit(repo, **kwargs)
+        if repo == interrupted:
+            raise KeyboardInterrupt
+        return result
+    monkeypatch.setattr(api, 'create_commit', crash)
+    with pytest.raises(KeyboardInterrupt):
+        withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)
+    assert [repo for repo, _ in api.operations[start:]] == (['owner/data-staging'] if interrupted.endswith('staging')
+                                                            else ['owner/data-staging', 'owner/data'])
+    with pytest.raises(a.p.PipelineError, match='layout_s_withdrawal_resume_required'):
+        publish_batch(settings, job_id='remove', api=api)
+    monkeypatch.setattr(api, 'create_commit', commit)
+    settings = _cold(settings, api)
+    start = len(api.operations)
+    assert withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)['state'] == 'active'
+    assert [repo for repo, _ in api.operations[start:]] == (['owner/data'] if interrupted.endswith('staging') else [])
+    m = a.p._read_manifest(settings.active_manifest)
+    assert m['withdrawn_observations'] == sorted([target, predecessor])
+    for repo in ('owner/data', 'owner/data-staging'):
+        files = api.repos[repo]['files']
+        pack = next(ref for ref in m['release_packs'] if ref['producer_release_id'] == 'produce')
+        archive = s.audit_pack(pack, files[pack['path']])
+        assert target not in archive
+        assert archive[survivor['observation_id']] == survivor
+        observed = s.verify(m, files.__getitem__, archive=True)['selected_partitions']
+        assert [p['observation_id'] for p in observed] == [survivor['observation_id']]
+        assert sum(v['rows'] for v in m['current_files']) == 1
+    with pytest.raises(a.p.PipelineError, match='active_target_not_served_at_head'):
+        a.p.rollback(settings, api=api, cumulative=True)
+    with client() as http:
+        assert a.collect_batch(settings, job_id='next', client=http, clock=lambda: NOW)['state'] == 'validated'
+    assert publish_batch(settings, job_id='next', api=api)['state'] == 'published'
+    assert a.p.activate(settings, release_id='next', api=api, cumulative=True)['state'] == 'active'
+    assert a.p._read_manifest(settings.active_manifest)['withdrawn_observations'] == sorted([target, predecessor])
