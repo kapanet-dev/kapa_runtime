@@ -16,7 +16,7 @@ import httpx
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
 from .normalization.rtms import normalize
-from .planning import Budget, ServiceRange, plan_day
+from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
 from .releases.hf import scan_secret_payload
 from .releases.manifest import GITHUB_ORG, build_manifest, dumps_manifest, manifest_digest, relative_path
@@ -82,10 +82,15 @@ def _parent(settings, store):
 
 def _coverage(resolved, store):
     coverage = {}
+    services = {}
     for part in resolved["selected_partitions"]:
         key = part["lawd_code"], part["deal_ymd"]
         stamp = datetime.fromisoformat(part["fetched_at"]).astimezone(ZoneInfo("Asia/Seoul")).date()
         coverage[key] = min(stamp, coverage.get(key, stamp))
+        services.setdefault(key, set()).add(part['service_id'])
+    if resolved.get('schema_version') == 'kapa-runtime-release/3':
+        # Collected, deferred and withdrawn evidence is not published coverage.
+        return {pair: stamp for pair, stamp in coverage.items() if services[pair] == set(SERVICES)}
     for row in store._connection.execute("SELECT job_id, lawd_code, deal_ymd FROM work_items WHERE state='complete'"):
         parts = _completed(store, row[0], row[1], row[2])
         if len(parts) == 2:
@@ -143,8 +148,17 @@ def _plan(settings, store, resolved, policy, clock):
         plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage,
                         budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
     if resolved.get('schema_version') == 'kapa-runtime-release/3':
-        from .releases.s_accumulation import admit_pairs
-        accepted, deferred = admit_pairs(list(plan.items), resolved)
+        from .releases.s_accumulation import admit_pairs, queued_inputs
+        queued = queued_inputs(store)
+        if queued:
+            # A carryover day does not start new provider work. Admission of
+            # the already validated rows uses actual encoding, not prediction.
+            items = tuple(PlannedPair(**item['pair']) for item in queued)
+            return replace(plan, items=items, reserved_requests_per_service=0,
+                           refresh_sla_shortfall=plan.refresh_due), budget, reference
+        ordered = sorted(plan.items, key=lambda item: item.deal_ymd, reverse=True)
+        accepted, deferred = admit_pairs(ordered, resolved)
+        plan = replace(plan, items=tuple(accepted))
         if deferred:
             # Retain planner order; coverage never advances for deferred pairs.
             # The ordinary planner will reconsider the same due keys next day.
@@ -161,12 +175,16 @@ def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul")), new_jo
         parent, resolved, _ = _parent(settings, store)
         if new_job:
             _require_s_layout_for_new_job(parent)
+        if parent['schema_version'] == 'kapa-runtime-release/3':
+            from .releases.s_accumulation import require_no_withdrawal
+            require_no_withdrawal(store, parent)
         policy = p._policy(settings)
         daily, budget, _ = _plan(settings, store, resolved, policy, clock)
         return {"state": "planned", "plan": asdict(daily),
                 "reservations_per_service": (daily.reserved_requests_per_service
                     if len({policy["services"][s]["max_requests"] for s in SERVICES}) == 1
-                    else {s: len(daily.items) * policy["services"][s]["max_requests"] for s in SERVICES}),
+                    else {s: (len(daily.items) if daily.reserved_requests_per_service else 0)
+                          * policy["services"][s]["max_requests"] for s in SERVICES}),
                 "requests_per_attempt": {s: policy["services"][s]["max_requests"] for s in SERVICES}}
 
 
@@ -240,7 +258,7 @@ def _verify_result(settings, evidence, code, month, secrets):
     p._require(sorted(expected, key=order) == sorted(actual, key=order), "verification_failed")
 
 
-def _save_result(settings, store, result, job, code, month, attempt, secrets):
+def _save_result(settings, store, result, job, code, month, attempt, secrets, *, unadmitted=False):
     obs = result.observation
     p._check_identifiers(secrets, obs.observation_id, obs.run_id, obs.service_id,
                          job, code, month, attempt)
@@ -296,7 +314,7 @@ def _save_result(settings, store, result, job, code, month, attempt, secrets):
             write_once(root, name, file.path.read_bytes(), file.sha256)
             files.append({"path": name, "sha256": file.sha256, "rows": file.rows})
     part = dict(service_id=obs.service_id, lawd_code=code, deal_ymd=month,
-        producer_release_id=job, origin_digest=None, observation_id=obs.observation_id,
+        producer_release_id=None if unadmitted else job, origin_digest=None, observation_id=obs.observation_id,
         run_id=obs.run_id, fetched_at=obs.fetched_at.isoformat(), status=str(obs.status),
         rows=len(records), parser_version=obs.parser_version, schema="kapa-runtime-data/2",
         previous_observation=None, evidence_digest=digest(evidence), files=files)
@@ -428,6 +446,10 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
         if row:
             data = json.loads(row[1])
             p._require(all(data.get(k) == v for k, v in binding.items()), "job_binding_changed")
+            p._require(data.get('kind') is None, 'resume_existing_job_required')
+            if row[0] == 'preparing' and data.get('s_candidate'):
+                from .releases.s_accumulation import finish_admission
+                return finish_admission(settings, store, job, data, parent_root)
             if row[0] == "built":
                 manifest = p._read_manifest(settings.manifests_dir / (job + ".json"))
                 p._require(manifest.get("quality", {}).get("plan_digest") == data["plan_digest"]
@@ -439,12 +461,25 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
         else:
             _require_s_layout_for_new_job(parent)
             _new_job_id(settings, store, parent, job)
-            _preflight(parent, resolved, [asdict(item) for item in daily.items], policy)
+            from .releases.s_accumulation import acquisition_scope, queued_inputs, require_no_withdrawal
+            is_s = parent['schema_version'] == 'kapa-runtime-release/3'
+            if is_s:
+                require_no_withdrawal(store, parent)
+            queued = queued_inputs(store) if is_s else []
+            if queued:
+                daily = replace(daily, items=tuple(PlannedPair(**v['pair']) for v in queued),
+                                deferred_pairs=(), reserved_requests_per_service=0,
+                                refresh_sla_shortfall=daily.refresh_due)
+            if not queued:
+                _preflight(parent, resolved, [asdict(item) for item in daily.items], policy)
             # Do not strand a completed unpublished batch by starting another job.
-            p._require(not con.execute("SELECT 1 FROM collection_jobs WHERE state IN ('preparing','running','paused','built')").fetchone(),
+            p._require(not con.execute("SELECT 1 FROM collection_jobs WHERE state IN ('preparing','running','paused','built','operator-review')").fetchone(),
                        "resume_existing_job_required")
             data = {**binding, "plan": asdict(daily), "plan_digest": digest(asdict(daily)),
                     "requests_per_attempt": {s: policy["services"][s]["max_requests"] for s in SERVICES}}
+            if is_s:
+                data.update(s_admission='kapa-s-admission/1', s_inputs=queued,
+                            s_scope=acquisition_scope(binding, policy))
             con.execute("BEGIN IMMEDIATE")
             try:
                 con.execute("INSERT INTO collection_jobs VALUES (?,'running',?)", (job, _dump(data)))
@@ -454,7 +489,8 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
             except BaseException:
                 con.execute("ROLLBACK")
                 raise
-        _preflight(parent, resolved, data['plan']['items'], policy)
+        if not data.get('s_inputs'):
+            _preflight(parent, resolved, data['plan']['items'], policy)
         if parent['schema_version'] == 'kapa-runtime-release/2':
             preflight_selection(parent, resolved, data['plan']['items'], lambda name: _load(parent_root, name))
         for path in (settings.manifests_dir / (job + '.json'), settings.snapshots_dir / job,
@@ -470,7 +506,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                 limits[service] = min(9000, configured, registry.get(service).quota["daily_limit"])
             p._require(digest(data["plan"]) == data["plan_digest"], "verification_failed")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
-            for item in data["plan"]["items"]:
+            for item in (() if data.get('s_inputs') else data['plan']['items']):
                 code, month = item["lawd_code"], item["deal_ymd"]
                 completed = _completed(store, job, code, month)
                 for evidence in completed.values():
@@ -508,11 +544,14 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                         result = perform(client)
                     p._require(result.observation.run_id == run and result.observation.service_id == service,
                                "verification_failed")
-                    completed[service] = _save_result(settings, store, result, job, code, month, attempt, secrets)
+                    completed[service] = _save_result(settings, store, result, job, code, month, attempt, secrets,
+                        unadmitted=bool(data.get('s_admission')))
                 con.execute("UPDATE work_items SET state='complete' WHERE job_id=? AND lawd_code=? AND deal_ymd=?",
                             (job, code, month))
             return _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy)
         except Exception as exc:
+            if con.execute('SELECT state FROM collection_jobs WHERE job_id=?', (job,)).fetchone()[0] == 'preparing':
+                raise  # Durable admitted intent; same-ID retry installs its exact bytes.
             code = exc.error_code if isinstance(exc, p.PipelineError) else "verification_failed"
             pause = code in ("quota_pause", "provider_pause")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))

@@ -36,6 +36,12 @@ MAX_BYTES = 400 * 1024 * 1024
 MAX_ENVELOPES = 16 * 1024 * 1024
 MAX_CURRENT_LOGICAL = 256 * 1024 * 1024
 MAX_AUDIT_ENVELOPES = 256 * 1024 * 1024
+
+
+class PackCapacityError(ValueError):
+    """An otherwise compatible producer candidate exceeds a pack resource cap."""
+
+
 SELECTION_SCHEMA = pa.schema([
     pa.field('lawd_code', pa.string()), pa.field('deal_ymd', pa.string()),
     pa.field('service_id', pa.string()), pa.field('declared', pa.bool_()),
@@ -243,8 +249,14 @@ def make_pack(producer, year, observations):
         parts.append(envelope)
         rows.extend(enriched)
     parts.sort(key=lambda p: (key(p), p['observation_id']))
-    payload = _write(sorted(rows, key=_sort), envelopes=parts)
-    _rows(payload, name)  # Enforce decoded/physical resource limits before admission.
+    try:
+        payload = _write(sorted(rows, key=_sort), envelopes=parts)
+        _rows(payload, name)  # Enforce decoded/physical resource limits before admission.
+    except ValueError as exc:
+        if str(exc) in ('S file size limit', 'S decoded payload limit', 'Pack envelope limit',
+                        'Parquet decoded limits exceeded'):
+            raise PackCapacityError('Producer pack capacity exceeded') from None
+        raise
     entry = _entry(payload, name, len(rows))
     entry.update(producer_release_id=producer, envelopes_digest=hashlib.sha256(_json(parts).encode()).hexdigest())
     return entry, payload, parts
@@ -300,6 +312,43 @@ def audit_pack(entry, source):
         return indexed
 
 
+def tombstones(m):
+    """Versioned metadata-only witnesses for removed predecessor/selection identities."""
+    proof = m['quality'].get('layout_s_tombstones')
+    if proof is None:
+        return {}
+    require(set(proof) == {'version', 'observations'} and proof['version'] == 'kapa-s-tombstones/1',
+            'Invalid S tombstone proof')
+    values = proof['observations']
+    require(isinstance(values, list) and len(values) <= MAX_KEYS, 'Invalid S tombstone proof')
+    result = {}
+    for part in values:
+        require(set(part) == KEY | {'observation_id', 'producer_release_id'}, 'Invalid S tombstone proof')
+        key(part)
+        oid = part['observation_id']
+        identifier(oid)
+        identifier(part['producer_release_id'])
+        require(oid not in result and oid in m['withdrawn_observations'], 'Invalid S tombstone proof')
+        result[oid] = part
+    require(list(result) == sorted(result), 'Unordered S tombstone proof')
+    return result
+
+
+def rewrite_pack(ref, payload, withdrawn):
+    """Remove only authorized identities; independently re-read every surviving digest."""
+    before = read_pack(ref, payload)
+    survivors = {oid: value for oid, value in before.items() if oid not in withdrawn}
+    require(survivors.keys() != before.keys(), 'Unaffected producer pack')
+    parts = sorted((part for part, _ in survivors.values()), key=lambda p: (key(p), p['observation_id']))
+    rows = sorted((row for _, rows in survivors.values() for row in rows), key=_sort)
+    body = _write(rows, envelopes=parts)
+    updated = {**_entry(body, ref['path'], len(rows)), 'producer_release_id': ref['producer_release_id'],
+               'envelopes_digest': hashlib.sha256(_json(parts).encode()).hexdigest()}
+    after = audit_pack(updated, body)
+    require(after == {oid: part for oid, (part, _) in survivors.items()}, 'Surviving pack proof changed')
+    return updated, body
+
+
 def validate_root(m):
     require(len((_json(m) + '\n').encode()) <= MAX_ROOT, 'S root limit')
     required = {'schema_version', 'release_id', 'state', 'created_at', 'source_runs', 'github_revisions',
@@ -320,6 +369,8 @@ def validate_root(m):
             m['withdrawn_observations'] == sorted(set(m['withdrawn_observations'])), 'Invalid tombstones')
     for oid in m['withdrawn_observations']:
         identifier(oid)
+    if 'layout_s_tombstones' in m['quality']:
+        tombstones(m)
     refs = m['selection_files'] + m['current_files'] + m['release_packs']
     require(len(refs) <= MAX_REFS, 'S reference limit')
     paths = []
@@ -414,7 +465,12 @@ def resolve(m, loader):
         require(stored_total <= MAX_METADATA and decoded_total <= MAX_METADATA, 'S metadata budget')
     parts.sort(key=key)
     domain.sort(key=key)
-    complete_pairs({key(p) for p in parts})
+    witnesses = tombstones(m)
+    selected_keys = {key(p) for p in parts}
+    witnessed_keys = {key(p) for p in witnesses.values()}
+    for code, month, service in selected_keys:
+        require(all((code, month, v) in selected_keys or (code, month, v) in witnessed_keys for v in SERVICES),
+                'Incomplete S selected pair without withdrawal witness')
     complete_pairs({key(p) for p in domain})
     observed = [{n: p[n] for n in KEY} for p in parts]
     selected = {key(p) for p in parts}
@@ -626,6 +682,7 @@ def verify(m, loader, *, archive=False, current_paths=None):
                     'Current/producer mismatch')
         # Validate each edge and cycle once, not once per descendant in a long chain.
         done = set()
+        witnesses = tombstones(m)
         for oid, p in original.items():
             chain = set()
             current = p
@@ -636,12 +693,15 @@ def verify(m, loader, *, archive=False, current_paths=None):
                 prev = current['previous_observation']
                 if prev is None:
                     break
-                require(prev['observation_id'] in original, 'Previous observation unavailable')
                 require(prev['digest'] == m['quality'].get('producer_bindings', {}).get(prev['producer_release_id']),
                         'Previous publication digest mismatch')
-                predecessor = original[prev['observation_id']]
+                oid = prev['observation_id']
+                predecessor = original.get(oid) or witnesses.get(oid)
+                require(predecessor is not None, 'Previous observation unavailable')
                 require(key(predecessor) == key(current) and predecessor['producer_release_id'] == prev['producer_release_id'],
                         'Previous observation origin mismatch')
+                if oid in witnesses:
+                    break  # The withdrawn predecessor is metadata-only, never a retained row source.
                 current = predecessor
             done.update(chain)
     return resolved
