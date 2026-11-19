@@ -1283,6 +1283,9 @@ def activate(settings, *, release_id, api=None, cumulative=False):
         _require(row is not None and row['state'] in ('published', 'active'), 'activation_state_mismatch')
         path = _manifest_path(settings, release_id)
         m = _trusted_published_manifest(settings, store, release_id)
+        if 'layout_s_withdrawal' in m['quality']:
+            from .releases.withdraw_s import verify_current_withdrawals
+            verify_current_withdrawals(store, m)
         _verify_workspace(settings, m)
         _prepare_cumulative(settings, store, m, api, cumulative)
         if settings.active_manifest.exists():
@@ -1296,6 +1299,8 @@ def activate(settings, *, release_id, api=None, cumulative=False):
                                                                       as_of=release_id), evidence_store=store)
         _require_target_served_at_head(settings, store, publisher, m)
         _verify_workspace(settings, m)
+        if 'layout_s_withdrawal' in m['quality']:
+            verify_current_withdrawals(store, m)
         replace_active(path, settings.active_manifest, report,
                        snapshot_root=settings.snapshots_dir / release_id)
         if row['state'] == 'published':
