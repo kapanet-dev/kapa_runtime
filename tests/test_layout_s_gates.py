@@ -14,7 +14,7 @@ from kapa_runtime.releases.batch import _load, publish_batch
 from kapa_runtime.releases.hf import _commit_title
 from kapa_runtime.releases.migrate_s import migrate_layout_s
 from kapa_runtime.storage.state import StateStore
-from test_accumulation import ZERO
+from test_accumulation import REAL_PLAN, ZERO
 from test_layout_s import NOW, client, migration, setup
 
 
@@ -40,15 +40,24 @@ def _cold(settings, api, *, initial=True):
     return restored
 
 
-def _ordered_plan(monkeypatch):
-    plan = a._plan
-    def complete(settings, store, resolved, policy, clock):
-        daily, budget, reference = plan(settings, store, resolved, policy, clock)
-        items = (PlannedPair('11110', '202611', 'refresh'), PlannedPair('26110', '202610', 'refresh'))
-        return replace(daily, items=items, refresh_due=2, refresh_sla_shortfall=0), budget, reference
-    monkeypatch.setattr(a, '_plan', complete)
-    # Simulate understated prediction; leave the exact build/Hub operation caps real.
-    monkeypatch.setattr(admission, 'admit_pairs', lambda items, parent: (items, []))
+def _real_scope(settings, monkeypatch, *, codes=('11110', '26110'), start='202610', end='202611', cap=3):
+    policy = a.p._policy(settings)
+    policy['accumulation_scope'] = dict(lawd_codes=list(codes), start=start, end=end, batch_cap=cap)
+    for service in a.SERVICES:
+        policy['services'][service]['daily_limit'] = cap * 3
+    a.p._json_write(settings.data_root / 'operator-policy.json', policy)
+    monkeypatch.setattr(a, '_plan', REAL_PLAN)
+
+
+def _actual_cap(monkeypatch, ops):
+    candidate = admission._candidate
+    def measure(*args):
+        # Real prediction runs first with the normal cap; inject a tight measured
+        # limit at the encode boundary without replacing the predictor or planner.
+        with monkeypatch.context() as bound:
+            bound.setattr(s, 'MAX_OPS', ops)
+            return candidate(*args)
+    monkeypatch.setattr(admission, '_candidate', measure)
 
 
 @pytest.mark.parametrize('flags,apply', [([], False), (['--dry-run'], False), (['--apply'], True)])
@@ -113,8 +122,12 @@ def _withdraw(settings, observation):
 def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     settings, api = _cutover(migration)
     settings = _state(settings, api, monkeypatch)
-    _ordered_plan(monkeypatch)
-    monkeypatch.setattr(s, 'MAX_OPS', 3)
+    _real_scope(settings, monkeypatch)
+    planned = a.plan(settings, clock=lambda: NOW)['plan']
+    assert [v['deal_ymd'] for v in planned['items']] == ['202611', '202611', '202610']
+    assert all(v['lane'] == 'backfill' for v in planned['items'])
+    candidate = admission._candidate
+    _actual_cap(monkeypatch, 3)
     calls = []
     def respond(request):
         calls.append(request.url.params['DEAL_YMD'])
@@ -128,7 +141,7 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     monkeypatch.setattr(admission, 'finish_admission', finish)
     with client(respond) as http:
         assert a.collect_batch(settings, job_id='first', client=http, clock=lambda: NOW)['pairs'] == 1
-    assert calls == ['202611', '202611', '202610', '202610']
+    assert calls == ['202611'] * 4 + ['202610'] * 2
     finalize = admission.finalize_job
     monkeypatch.setattr(admission, 'finalize_job', crash)
     with pytest.raises(KeyboardInterrupt):
@@ -140,29 +153,29 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     assert len(api.operations) == commits
     assert a.p.activate(settings, release_id='first', api=api, cumulative=True)['state'] == 'active'
     manifest = a.p._read_manifest(settings.active_manifest)
-    assert manifest['quality']['layout_s_admission']['deferred_collected_pairs'] == 1
-    assert manifest['quality']['layout_s_admission']['refresh_sla_shortfall'] == 1
+    assert manifest['quality']['layout_s_admission']['deferred_collected_pairs'] == 2
+    assert manifest['quality']['layout_s_admission']['refresh_sla_shortfall'] == 3
     assert manifest['batch_scope']['declared_pairs'] == [{'lawd_code': '11110', 'deal_ymd': '202611'}]
     original = {f['path']: f['sha256'] for f in manifest['release_packs']}
 
     settings = _cold(settings, api, initial=False)
     with StateStore(settings.state_db) as store:
         pending = admission.queued_inputs(store)
-        assert [v['source_job'] for v in pending] == ['first']
-        evidence = {v['partition']['observation_id']: v for v in admission.admitted_evidence(store, pending[0])}
+        assert [v['source_job'] for v in pending] == ['first', 'first']
+        evidence = {v['partition']['observation_id']: v for desc in pending for v in admission.admitted_evidence(store, desc)}
         assert all(v['partition']['producer_release_id'] is None for v in evidence.values())
         quota = {v: store.reserved_requests(v, '2026-11-12') for v in a.SERVICES}
     # The prior release's self-origin becomes an inherited publication binding.
-    monkeypatch.setattr(s, 'MAX_OPS', 4)
+    monkeypatch.setattr(admission, '_candidate', candidate)
     with client(respond) as http:
         result = a.collect_batch(settings, job_id='second', client=http, clock=lambda: NOW)
-    assert result.get('pairs') == 1, result
-    assert len(calls) == 4
+    assert result.get('pairs') == 2, result
+    assert len(calls) == 6
     assert publish_batch(settings, job_id='second', api=api)['state'] == 'published'
     assert publish_batch(settings, job_id='second', api=api)['state'] == 'published'
     a.p.activate(settings, release_id='second', api=api, cumulative=True)
     manifest = a.p._read_manifest(settings.active_manifest)
-    assert manifest['quality']['layout_s_admission']['carried_pairs'] == 1
+    assert manifest['quality']['layout_s_admission']['carried_pairs'] == 2
     assert {f['path']: f['sha256'] for f in manifest['release_packs'] if f['path'] in original} == original
     resolved = s.resolve(manifest, lambda n: (settings.snapshots_dir / 'second' / n).read_bytes())
     for part in resolved['selected_partitions']:
@@ -178,8 +191,8 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
 
 def test_actual_overflow_one_pair_refuses(migration, monkeypatch):
     settings, _ = _cutover(migration)
-    _ordered_plan(monkeypatch)
-    monkeypatch.setattr(s, 'MAX_OPS', 2)
+    _real_scope(settings, monkeypatch)
+    _actual_cap(monkeypatch, 2)
     with client() as http:
         result = a.collect_batch(settings, job_id='oversized', client=http, clock=lambda: NOW)
     assert result['state'] == 'blocked' and result['error_code'] == 'layout_s_single_pair_budget_exceeded'
