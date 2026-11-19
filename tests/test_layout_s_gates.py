@@ -10,7 +10,8 @@ from kapa_runtime import accumulation as a, state_bundle as b
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import PlannedPair
 from kapa_runtime.releases import layout_s as s, s_accumulation as admission, withdraw_s
-from kapa_runtime.releases.batch import publish_batch
+from kapa_runtime.releases.batch import _load, publish_batch
+from kapa_runtime.releases.hf import _commit_title
 from kapa_runtime.releases.migrate_s import migrate_layout_s
 from kapa_runtime.storage.state import StateStore
 from test_accumulation import ZERO
@@ -62,6 +63,42 @@ def test_withdraw_cli_consent(setup, monkeypatch, flags, apply):
     with pytest.raises(SystemExit) as exc:
         cli.main(['withdraw-layout-s', '--release-id', 'withdrawal', '--apply', '--dry-run'])
     assert exc.value.code == 2
+
+
+def test_withdrawal_never_landed_retries_but_unmarked_same_tree_stops(migration, monkeypatch):
+    settings, api = _cutover(migration)
+    _withdraw(settings, 'A-11110-rent')
+    staged = 'owner/data-staging'
+    original = api.create_commit
+    heads = {repo: value['sha'] for repo, value in api.repos.items()}
+    def no_response(repo, **kw):
+        assert repo == staged
+        raise KeyboardInterrupt
+    with monkeypatch.context() as fault:
+        fault.setattr(api, 'create_commit', no_response)
+        with pytest.raises(KeyboardInterrupt):
+            withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)
+    assert {repo: value['sha'] for repo, value in api.repos.items()} == heads
+    with StateStore(settings.state_db) as store:
+        before = _load(store, 'remove')['staging']
+    assert len(before['markers']) == 1 and not before.get('sha')
+
+    def wrong_title(repo, **kw):
+        assert repo == staged
+        assert kw['parent_commit'] == heads[staged]
+        assert kw['commit_message'] != _commit_title(before['marker'])
+        result = original(repo, **kw)
+        api.commit_info[repo, result.oid] = heads[staged], 'Unrelated title'
+        return result
+    monkeypatch.setattr(api, 'create_commit', wrong_title)
+    with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
+        withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)
+    with StateStore(settings.state_db) as store:
+        journal = _load(store, 'remove')
+        assert journal['staging']['markers'] == [before['marker'], journal['staging']['marker']]
+        assert 'sha' not in journal['staging'] and not journal.get('rollback_requested')
+        assert not journal['public'].get('attempted')
+    assert api.repos['owner/data']['sha'] == heads['owner/data']
 
 
 def _withdraw(settings, observation):
@@ -197,6 +234,12 @@ def test_withdrawal_preview_interruption_cold_and_no_resurrection(migration, mon
         withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)
     assert [repo for repo, _ in api.operations[start:]] == (['owner/data-staging'] if interrupted.endswith('staging')
                                                             else ['owner/data-staging', 'owner/data'])
+    phase = 'staging' if interrupted.endswith('staging') else 'public'
+    with StateStore(settings.state_db) as store:
+        receipt = _load(store, 'remove')[phase]
+        assert receipt['attempted'] and 'sha' not in receipt
+        landed = api.repos[interrupted]['sha']
+        assert api.commit_info[interrupted, landed] == (receipt['parent'], _commit_title(receipt['marker']))
     with pytest.raises(a.p.PipelineError, match='layout_s_withdrawal_resume_required'):
         publish_batch(settings, job_id='remove', api=api)
     monkeypatch.setattr(api, 'create_commit', commit)
