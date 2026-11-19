@@ -244,6 +244,8 @@ def main(argv=None) -> int:
         output, code = {"status": "error", "error_code": "configuration_error"}, 2
     except pipeline.PipelineError as exc:
         output, code = {"status": "error", "error_code": exc.error_code}, 1
+        if hasattr(exc, "blockers"):
+            output["blockers"] = exc.blockers
     except PublishError as exc:
         output, code = {"status": "error", "error_code": "publish_error", "reason": exc.reason}, 1
     except Exception:
