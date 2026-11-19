@@ -226,7 +226,7 @@ def finalize_retirements(store, journal, job):
 
 
 def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=None, migration=False,
-              withdrawal=False):
+              withdrawal=False, withdrawal_queue=None, superseded=()):
     from .. import pipeline as p, accumulation as a
     from .activate import _atomic_write
     p._require(settings.hf_visibilities.get('market') == 'public', 'batch_requires_public_market')
@@ -236,6 +236,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
                (proof is not None) == withdrawal and not (withdrawal and migration),
                'layout_s_candidate_required')
     if withdrawal:
+        from .withdraw_s import verify_current_withdrawals
         p._verify_workspace(settings, m)
     if withdrawal and not dry_run:
         from .withdraw_s import KIND
@@ -263,7 +264,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     recorded = withdrawals(store)
     if withdrawal:
         before, after = set(parent['withdrawn_observations']), set(m['withdrawn_observations'])
-        p._require(before < after and after - before <= recorded, 'layout_s_withdrawal_authority_changed')
+        p._require(before < after and after == before | recorded, 'layout_s_withdrawal_reconciliation_required')
     else:
         p._require(recorded <= set(m['withdrawn_observations']), 'layout_s_withdrawal_maintenance_required')
     for ref in m['release_packs']:
@@ -289,7 +290,10 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     journal = _load(store, job_id)
     p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
-        check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id)
+        if withdrawal:
+            verify_current_withdrawals(store, m)
+        check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id,
+                     preview_superseded=superseded if dry_run and withdrawal else ())
     guard()
     if journal is None:
         stage_old, stage_parent, stage_retained = _baseline(settings, store, staging)
@@ -322,7 +326,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         p._require(not migration or retired <= mapped_retirements, 'layout_s_unmapped_legacy_path')
         if withdrawal:
             from .withdraw_s import assert_transition
-            assert_transition(parent, m, public_old, payloads, store)
+            withdrawal_paths = assert_transition(parent, m, public_old, payloads, store, queue=withdrawal_queue)
         for name in set(stage_old) & set(public_old):
             if name.startswith('data/'):
                 p._require(stage_old[name] == public_old[name], 'immutable_path_conflict')
@@ -333,7 +337,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             target = overlaps[phase] if migration else payloads
             tombstones = sorted(set(old) - set(target))
             extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent, proof,
-                     preview=True)} if withdrawal else {}
+                     preview=True, paths=withdrawal_paths)} if withdrawal else {}
             _, counts = writer._delta_plan(target, parent, cache, tombstones, folder_deletes={}, **extra)
             cleanup = None
             if migration:
@@ -359,6 +363,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             public=dict(repo=public.repo_id, parent=public_parent, tombstones=[] if migration else sorted(set(public_old) - set(payloads))))
         if withdrawal:
             journal['withdrawal'] = proof
+            journal['withdrawal_paths'] = withdrawal_paths
         _save(store, job_id, journal)
     else:
         p._require(not dry_run, 'recovery_required')
@@ -553,6 +558,8 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         if exc.reason in ('layout_s_foreign_head', 'layout_s_unowned_path'):
             operator_stop(store, job_id, journal, exc.reason)
         raise
+    if withdrawal:
+        verify_current_withdrawals(store, m)
     p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
     public._require_head(public_sha)
     staging._require_head(stage_final)

@@ -587,7 +587,7 @@ Retirement evidence remains distinct from observation withdrawal evidence.
 
 Implemented admission and withdrawal gates:
 
-- `kapa-s-admission/1` separates collection identity from publication admission.
+- `kapa-s-admission/2` separates collection identity from publication admission.
   Complete sale+rent pairs are ordered newest requested month first, retaining
   planner order within a month. Raw/normalized evidence, observation IDs, source
   job, run and fetch time are fixed at collection. Evidence collected by this
@@ -604,7 +604,7 @@ Implemented admission and withdrawal gates:
   `layout_s_single_pair_budget_exceeded`. Exact destination preflight must still
   succeed on both pinned ACTIVE parents before any writes.
 - `withdraw-layout-s` previews by default and requires explicit apply. A
-  `kapa-s-withdrawal/1` journal and published ledger receipt bind the exact
+  `kapa-s-withdrawal/2` journal and published ledger receipt bind the exact
   old/new producer-pack references and withdrawn IDs. No producer changes;
   a wholly withdrawn pack becomes an empty pack at its original path. Current
   and archive logical proofs preserve every survivor (including duplicate rows).
@@ -615,7 +615,10 @@ Implemented admission and withdrawal gates:
   the withdrawal gap or predecessor rule. Ordinary collection still admits only
   complete pairs. Maintenance honors the same caps, verifies private before public, and only
   recovers forward once writes begin. Neither migration nor daily publication
-  acquires overwrite authority. Historical pinned bytes are not erased.
+  acquires overwrite authority. Historical pinned bytes are not erased. Unaffected current
+  files and selection shards retain their exact bytes. `kapa-s-carried-selection/1`
+  binds reused selection shards whose original self-origin remains physically null.
+  The reader resolves those origins through the root's trusted producer binding.
 
 Known implementation restrictions relative to the full decision:
 - Canonical transaction payload is capped at 256 MiB **per physical file**, not

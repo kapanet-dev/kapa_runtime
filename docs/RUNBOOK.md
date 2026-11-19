@@ -893,8 +893,10 @@ approved migration rather than creating another legacy release.
    only when that pair is admitted. `quality.layout_s_admission` separates collected
    and uncollected deferrals and reports publication refresh shortfall. If the
    leading pair alone cannot fit, `layout_s_single_pair_budget_exceeded` stops and
-   preserves evidence. Older jobs already tied to their producer cannot use the
-   queue. A moved or unverified destination head is not an admission signal.
+   preserves evidence. If the leading pair was already in the FIFO, the run
+   pauses without creating a job and retries after the limit is corrected. Scope
+   or ACTIVE ancestry mismatch likewise refuses before creating the carryover job.
+   Older jobs already tied to their producer cannot use the queue. A moved or unverified destination head is not an admission signal.
 
 ### Ambiguous legacy batch restoration receipt
 
@@ -1012,7 +1014,7 @@ starts persist and are never silently merged.
 
 A newly recorded permanent observation withdrawal blocks ordinary publishing with
 `layout_s_withdrawal_maintenance_required`. Stop the scheduler and all other writers;
-resolve pending daily work before maintenance. Back up private state, upgrade S
+back up private state, upgrade S
 readers for withdrawal-created gaps, and retain the same configured private
 staging and public destinations. Review the exact ledger
 withdrawal records and use a new maintenance release ID:
@@ -1043,3 +1045,24 @@ investigate the operator-review gate. Only
 a byte-matching tree is eligible for `resume-layout-s-review`; that acknowledgement
 does not rewrite data. Verify ACTIVE coverage and cold private-state restore
 before resuming the daily writer.
+
+An unsubmitted built S admission job can be retired by this command during
+explicit apply. Preview does not retire it. Collected complete pairs are kept
+in order and re-admitted from their original evidence after maintenance. If a
+recorded withdrawal names either observation of an unpublished pair, the entire
+pair is removed from the FIFO atomically at verified maintenance finalization.
+Raw observations, attempts, original plans, snapshots and journals are not deleted.
+A matching daily pending marker is cleared only after maintenance activation;
+clear a prior STOP separately under the usual supervised procedure. Pending
+ordinary writes, unfinished collections, and legacy producer-bound jobs are not
+retired automatically.
+
+If the withdrawal set grows, the old ID stops with
+`layout_s_withdrawal_reconciliation_required` rather than writing or reporting
+success. Preview and apply with a new ID covering all outstanding withdrawals.
+An unlanded stale intent can be superseded only when both original parents are
+still at head and the full old trees verify. Stop if an outstanding write still
+might land. If a stale intent already landed or its receipts are uncertain, keep
+all writers stopped. Reconciliation from its verified marked heads requires a
+separately reviewed forward plan; this command does not roll back the old packs
+or automatically supersede a landed stale journal.

@@ -322,9 +322,10 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             from .publish_s import publish_s
             candidate = journal['manifest'] if journal else m
             p._require(manifest_digest(candidate) == data.get('snapshot_digest'), 'frozen_manifest_changed')
-            from .s_accumulation import admission_inputs, admitted_evidence
+            from .s_accumulation import admission_inputs, admitted_evidence, check_admission
             p._require(candidate['release_kind'] == 'batch' and data.get('kind') is None and
                        'layout_s_withdrawal' not in candidate['quality'], 'frozen_batch_changed')
+            check_admission(data, candidate)
             planned = admission_inputs(store, job_id, data)
             accepted = data.get('s_accepted', planned)
             p._require(planned == accepted + data.get('s_remaining', []) and

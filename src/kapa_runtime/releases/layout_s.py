@@ -38,7 +38,11 @@ MAX_CURRENT_LOGICAL = 256 * 1024 * 1024
 MAX_AUDIT_ENVELOPES = 256 * 1024 * 1024
 
 
-class PackCapacityError(ValueError):
+class CapacityError(ValueError):
+    """A measured candidate encoding limit, not an integrity failure."""
+
+
+class PackCapacityError(CapacityError):
     """An otherwise compatible producer candidate exceeds a pack resource cap."""
 
 
@@ -371,6 +375,17 @@ def validate_root(m):
         identifier(oid)
     if 'layout_s_tombstones' in m['quality']:
         tombstones(m)
+    carried = m['quality'].get('layout_s_carried_selection')
+    if carried is not None:
+        require('layout_s_withdrawal' in m['quality'] and isinstance(carried, dict) and
+                set(carried) == {'version', 'files'} and carried['version'] == 'kapa-s-carried-selection/1' and
+                isinstance(carried['files'], dict), 'Invalid carried selection proof')
+        hashes = {r['path']: r['sha256'] for r in m['selection_files']}
+        for name, proof in carried['files'].items():
+            require(name in hashes and set(proof) == {'sha256', 'producer'} and proof['sha256'] == hashes[name],
+                    'Invalid carried selection proof')
+            identifier(proof['producer'])
+            digest(m['quality'].get('producer_bindings', {}).get(proof['producer']))
     refs = m['selection_files'] + m['current_files'] + m['release_packs']
     require(len(refs) <= MAX_REFS, 'S reference limit')
     paths = []
@@ -454,6 +469,13 @@ def resolve(m, loader):
                     p['observation_id'] not in seen_obs and p['observation_id'] not in m['withdrawn_observations'], 'Selection observation mismatch')
             seen_obs.add(p['observation_id'])
             require(p['pack_path'] in packs and packs[p['pack_path']]['producer_release_id'] == p['producer_release_id'], 'Missing producer pack')
+            if p['origin_digest'] is None and p['producer_release_id'] != m['release_id']:
+                origins = m['quality'].get('layout_s_carried_selection', {}).get('files', {})
+                inherited = origins.get(ref['path'])
+                require(inherited is not None and inherited['sha256'] == ref['sha256'] and
+                        inherited['producer'] == p['producer_release_id'], 'Origin binding mismatch')
+                p['origin_digest'] = m['quality'].get('producer_bindings', {}).get(inherited['producer'])
+                digest(p['origin_digest'])
             require((p['origin_digest'] is None) == (p['producer_release_id'] == m['release_id']), 'Origin binding mismatch')
             if p['origin_digest'] is not None:
                 require(p['origin_digest'] == m['quality'].get('producer_bindings', {}).get(p['producer_release_id']),
@@ -504,14 +526,26 @@ def _route(row, leaves):
     return max(leaf for leaf in leaves if leaf <= value)
 
 
-def build(template, selected, declared, pack_refs, pack_payloads, *, routing=None, withdrawn=()):
+def _check_candidate_file(body, name):
+    try:
+        _rows(body, name)
+    except ValueError as exc:
+        if str(exc) in ('S file size limit', 'S decoded payload limit', 'Parquet decoded limits exceeded'):
+            raise CapacityError(str(exc)) from None
+        raise
+
+
+def build(template, selected, declared, pack_refs, pack_payloads, *, routing=None, withdrawn=(),
+          preserve=None):
     """Build projections from verified packs, spilling across current base groups."""
     from ..storage.s_stream import CurrentGroups
     with CurrentGroups() as groups:
-        return _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups)
+        return _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups, preserve)
 
 
-def _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups):
+def _build(template, selected, declared, pack_refs, pack_payloads, routing, withdrawn, groups, preserve):
+    # Maintenance can carry exact parent projection files outside its rewrite scope.
+    untouched_current, untouched_selection = preserve or ({}, {})
     selected = sorted(copy.deepcopy(selected), key=key)
     blocked = set(withdrawn)
     require(not blocked & {p['observation_id'] for p in selected}, 'Tombstone resurrection refused')
@@ -531,10 +565,14 @@ def _build(template, selected, declared, pack_refs, pack_payloads, routing, with
             require({**expected, 'origin_digest': p['origin_digest']} == p, 'Selected origin envelope mismatch')
             found.add(oid)
             for row in observation_rows:
-                groups.add(_base(row), row)
+                if _base(row) not in untouched_current:
+                    groups.add(_base(row), row)
         del values  # Do not retain historical transaction rows across packs.
     require(found == set(selected_ids), 'Selected producer observation unavailable')
     refs, payloads = [], dict(pack_payloads)
+    for ref, body in (entry for values in untouched_current.values() for entry in values):
+        refs.append(ref)
+        payloads[ref['path']] = body
     routing = copy.deepcopy(routing or {})
     for base, values in groups.items():
         values.sort(key=_sort)
@@ -543,7 +581,7 @@ def _build(template, selected, declared, pack_refs, pack_payloads, routing, with
             body = _write(values)
             if not _current_oversize(body, values):
                 name = base + '.parquet'
-                _rows(body, name)
+                _check_candidate_file(body, name)
                 payloads[name] = body
                 refs.append(_entry(body, name, len(values)))
                 continue
@@ -560,14 +598,15 @@ def _build(template, selected, declared, pack_refs, pack_payloads, routing, with
                 index = leaves.index(leaf)
                 start = int(leaf, 16)
                 end = int(leaves[index + 1], 16) if index + 1 < len(leaves) else 256
-                require(end - start > 1, 'Current bucket limit exceeded')
+                if end - start <= 1:
+                    raise CapacityError('Current bucket limit exceeded')
                 leaves.append(f'{(start + end) // 2:02x}')
                 leaves.sort()
             require(len(leaves) <= 256, 'Current bucket reference limit')
         routing[base] = leaves  # Never merge or remove empty interval starts.
         for leaf, body in sorted(encoded.items()):
             name = base + '/bucket=' + leaf + '.parquet'
-            _rows(body, name)
+            _check_candidate_file(body, name)
             payloads[name] = body
             refs.append(_entry(body, name, len(buckets[leaf])))
     domain = {key(p): {n: p[n] for n in KEY} for p in declared}
@@ -579,21 +618,33 @@ def _build(template, selected, declared, pack_refs, pack_payloads, routing, with
         selection[k[0][:2]].append(dict(zip(('lawd_code', 'deal_ymd', 'service_id'), k)) |
             dict(declared=k in domain, status=p['status'] if p else 'not_collected', envelope=_json(p) if p else None))
     selection_refs = []
+    for ref, body in untouched_selection.values():
+        selection_refs.append(ref)
+        payloads[ref['path']] = body
     for sido, values in sorted(selection.items()):
+        if sido in untouched_selection:
+            continue
         name = f'manifests/selection/sido={sido}.parquet'
         payload = _write(values, selection=True)
-        require(len(payload) <= MAX_SELECTION and sum(len(_json(v).encode()) for v in values) <= MAX_SELECTION,
-                'Selection limit exceeded')
+        if len(payload) > MAX_SELECTION or sum(len(_json(v).encode()) for v in values) > MAX_SELECTION:
+            raise CapacityError('Selection limit exceeded')
         payloads[name] = payload
         selection_refs.append(_entry(payload, name, len(values)))
     m = copy.deepcopy(template)
     for n in ('selected_partitions', 'coverage_shards'):
         m.pop(n, None)
-    m.update(schema_version=RELEASE, data_schema_version=DATA, selection_files=selection_refs,
+    m.update(schema_version=RELEASE, data_schema_version=DATA, selection_files=sorted(selection_refs, key=lambda r: r['path']),
         current_files=sorted(refs, key=lambda r: r['path']), release_packs=sorted(pack_refs, key=lambda r: r['path']),
         routing=routing, withdrawn_observations=sorted(blocked), current_digest=view_digest(selected),
         coverage={'scope': 'selection-index', 'complete': set(domain) <= {key(p) for p in selected}})
-    verify(m, payloads.__getitem__, archive=True)
+    from .manifest import ManifestError
+    try:
+        verify(m, payloads.__getitem__, archive=True)
+    except ManifestError as exc:
+        if str(exc) in {'S root limit', 'S reference limit', 'S key budget', 'S metadata budget',
+                        'Archive envelope audit limit', 'Selection decoded limit'}:
+            raise CapacityError(str(exc)) from None
+        raise
     return m, payloads
 
 
