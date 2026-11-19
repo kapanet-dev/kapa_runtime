@@ -23,12 +23,16 @@ failures: keep the same job ID and retry pinned S verification. A daily STOP may
 still require the normal supervised clear-stop procedure; do not retire a sound
 S tree to bypass it. Only independently confirmed physical differences authorize
 recovery; inspection/allocation/scanner faults on hash-matching bytes do not.
-The public parent is checked before cleanup and its distinct
-`layout_s_baseline_verification_failed` stop never restores staging. Confirmed
-owned-S corruption first gets capped exact forward repair (at most two attempts).
-Fallback integrity restoration exceeding its budget reports
-`layout_s_restore_budget_exceeded` with both journals intact. Three identical
-failures on byte-identical contents instead enter non-destructive `operator-review`;
+The public parent is checked before cleanup: transient reasons pass through,
+confirmed mismatches report `layout_s_baseline_verification_failed`. Neither
+restores staging. Confirmed owned-S corruption first gets capped exact forward
+repair on the latest acknowledged, failed SHA (at most two attempts). After a
+cleanup attempt, exhaustion or over-cap repair requires operator review, never
+automatic restoration. Only an acknowledged pre-cleanup overlap can be undone,
+with frozen S deletions only. Lost acknowledgements remain unresolved until
+proven (including parent and commit marker); never retire or report rollback on
+one side alone. Manual recovery from `v2-final` needs the RUNBOOK's separate
+owner-approved plan. Three identical failures on byte-identical contents instead enter non-destructive `operator-review`;
 use the RUNBOOK's explicit `resume-layout-s-review` preview/apply after investigation,
 then retry the original job ID. Cold state pull reconstructs the exact frozen
 snapshot for review jobs while retaining the terminal gate; the fixture-revision

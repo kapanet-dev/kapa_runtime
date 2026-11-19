@@ -58,7 +58,15 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             sleep=time.sleep, repair=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
     record = journal[phase]
+    is_s = journal.get('kind') == 'layout-s'
+    def stop(reason):
+        if is_s:
+            from .s_recovery import operator_stop
+            operator_stop(store, job, journal, reason)
+        raise PublishError('Default-branch head changed')
     def adopt(head):
+        if is_s and record.get('sha') is None and not writer._proves_attempt(head, parent, record.get('marker')):
+            stop('unacknowledged_foreign_head')
         try:
             if journal.get('kind') == 'layout-s':
                 writer._verify_inventory_bytes(head, payloads, cache)
@@ -66,23 +74,32 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
                 writer._verify_inventory(head, payloads, cache)
         except InventoryMismatch:
             if journal.get('kind') == 'layout-s' and record.get('sha') is None:
-                raise PublishError('Unacknowledged head differs from frozen tree', reason='layout_s_foreign_head') from None
+                stop('unacknowledged_inventory_changed')
             raise
-        writer._require_head(head)
+        try:
+            writer._require_head(head)
+        except PublishError as exc:
+            if is_s and exc.reason == 'layout_s_foreign_head':
+                stop('destination_head_changed')
+            raise
         record['sha'] = head
         _save(store, job, journal)
         return head
     for attempt in range(3):
         head, _ = writer._head_tree()
         if head != parent:
-            if not record.get('attempted'):
-                raise PublishError('Default-branch head changed before commit')
-            if record.get('sha') is not None and record['sha'] != head:
-                raise PublishError('Journaled commit head changed')
-            # A lost response is accepted only for the exact frozen full tree.
+            if not record.get('attempted') or record.get('sha') not in (None, head):
+                stop('destination_head_changed')
             return adopt(head)
+        if record.get('sha') == head:
+            return adopt(head)  # verified no-op
         if record.get('sha') is not None:
-            raise PublishError('Journaled commit head changed')
+            stop('destination_head_changed')
+        if is_s and record.get('attempted'):
+            raise PublishError('Awaiting acknowledgement', reason='layout_s_ack_pending')
+        if is_s:
+            from uuid import uuid4
+            record['marker'] = uuid4().hex
         def before_commit():
             guard()
             writer._require_head(parent)
@@ -92,13 +109,14 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
                 tombstones=record['tombstones'], before_commit=before_commit,
-                folder_deletes=record.get('folders'),
-                **({'_repair': repair, 'preserve_attributes': False} if repair is not None else {}))
+                folder_deletes=record.get('folders'), **({'marker': record['marker']} if is_s else {}),
+                preserve_attributes=writer._restoration is None and repair is None,
+                **({'_repair': repair} if repair is not None else {}))
         except Exception as exc:
             head, _ = writer._head_tree()
             if head != parent:
                 if not record.get('attempted'):
-                    raise PublishError('Default-branch head changed before commit') from None
+                    stop('destination_head_changed')
                 return adopt(head)
             if getattr(getattr(exc, 'response', None), 'status_code', None) != 429:
                 raise
@@ -167,7 +185,8 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
             spool = Spool(settings.state_db.parent / 'publication-spool')
             payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
-            sha = journal['public']['sha']
+            sha = (final['hugging_face_revisions'][0]['commit_sha'] if journal.get('kind') == 'layout-s'
+                   else journal['public']['sha'])
             writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
             writer._require_head(sha)
             store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))

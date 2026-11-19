@@ -752,7 +752,7 @@ approved migration rather than creating another legacy release.
    Never adopt a moved head or switch IDs to bypass recovery. Once cleanup has been
    attempted, transport/rate-limit/download/metadata failures leave a resumable job:
    rerun the same ID to finish verification **forward** at the exact S head, adopted
-   only by matching the frozen full inventory. They do not request v2 restoration.
+   only with the parent, marker and inventory proofs below. These failures do not request v2 restoration.
    A hash/size/inventory difference is definitive only after an independent second
    pinned read confirms the same difference, bypassing receipts/prefetched metadata
    and using a separate download cache for content confirmation. Contradictory reads
@@ -760,7 +760,8 @@ approved migration rather than creating another legacy release.
    hash-matching bytes (including Arrow, allocation and secret-scanner failures) are
    never evidence of corruption and never authorize a destructive action.
    The immutable public v2 parent is verified **before any cleanup**. Its failures
-   report `layout_s_baseline_verification_failed`, remain resumable, and never enter
+   retain their transient reason; a confirmed baseline mismatch reports
+   `layout_s_baseline_verification_failed`. Neither can enter
    owned-S repair/restoration. A private-verified overlay consumes that earlier
    baseline proof; it does not re-download the parent after staging cleanup.
    For a confirmed difference in our acknowledged S tree, try an exact frozen-tree
@@ -769,12 +770,40 @@ approved migration rather than creating another legacy release.
    at most two forward repairs per destination. These are exceptional recovery
    commits, not extra daily collection quota or permission to re-encode a producer
    pack. Already authorized legacy folder retirement can be coalesced in a repair.
-   Only when forward repair cannot fit or is exhausted may bounded exact v2
-   restoration run. Unknown acknowledgements at BOTH destinations are first
-   resolved by exact physical inventory comparison; foreign heads/paths refuse.
-   Interrupted restoration resumes from its acknowledged journal head. If it cannot
-   fit the cap, `layout_s_restore_budget_exceeded` preserves both journals for an
-   owner-reviewed recovery plan; never bypass it with a new ID.
+   A repair may use only the exact failed SHA, which must still be the latest
+   acknowledged head for that phase. Rewound/foreign heads and unowned paths
+   stop for operator review. A failed planning read consumes no attempt. Once
+   **either cleanup has been attempted**, exhaustion (`forward_repair_exhausted`)
+   or over-cap repair (`forward_repair_cap`) stops in review, with no automatic
+   v2 restore at either destination. Ordinary post-migration jobs likewise do
+   not automatically undo their publication on repair exhaustion.
+
+   Before either cleanup, an acknowledged migration overlap can be undone only
+   against its journaled parent, deleting exclusively frozen S paths. Both v2
+   inventories and heads must be proven before declaring rollback complete.
+   Lost acknowledgements (including undo) are not proof of non-execution. If
+   the head is still the request parent, `layout_s_ack_pending` requires waiting;
+   never resubmit blindly, retire, or declare completion. To adopt a landed
+   write, verify its exact tree, the journal's opaque commit-title marker and
+   its immediate parent. The SDK's dated commit list alone is not parentage.
+   Resolution of `<sha>^1` on the real Hub is **unverified until an authorized
+   smoke**; missing evidence stops in review. Old markerless attempts cannot be
+   silently adopted. No nonce carries job or operator information.
+
+   **Manual recovery after cleanup (owner approval required):** stop all writers
+   and scheduling; preserve both heads, the closed ledger/spool and backups.
+   Resolve each original `v2-final` tag, verify its SHA and complete frozen v2
+   inventory, and independently inspect both live heads. Account for every
+   in-flight write; if an acknowledgement or ownership remains unknown, stop.
+   Prefer finishing verified S forward. If a v2 return is necessary, prepare a
+   separately reviewed plan identifying exact parents, allowed paths, bytes and
+   per-commit limits. Obtain explicit owner approval; do not move tags, force
+   reset branches, delete foreign files or bypass caps. Start with private
+   staging, verify each replacement at its returned SHA before any retirement,
+   then public; verify both final v2 inventories/heads and original tags before
+   considering local retirement. No command here performs that manual recovery.
+   Preserve the incident for individual review if a pending journal prevents
+   retirement. Never edit the ledger or fabricate an acknowledgement.
    Three identical verification failures on the same byte-identical phase/commit
    enter the non-destructive terminal `operator-review` job state and return
    `layout_s_operator_review_required`. Intermediate successful checks do not reset
@@ -787,7 +816,8 @@ approved migration rather than creating another legacy release.
    ```
 
    This command verifies both configured destinations against known frozen trees,
-   refuses changed inventories or pending restoration, and atomically resets only
+   rechecks both heads immediately before the local decision, refuses changed
+   inventories or pending restoration, and atomically resets only
    the review counters/job gate. It sends no remote write, changes no frozen intent,
    and does not declare publication successful. Then retry the ORIGINAL migration
    command/ID (or `publish-batch --job-id` for a daily S job). Repeated failure will
