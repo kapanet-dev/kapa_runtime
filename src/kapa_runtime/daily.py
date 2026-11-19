@@ -63,7 +63,7 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                 job = p._id(pending.read_text(encoding='utf-8').strip())
             else:
                 # Planning is coverage-aware and retains refresh/backfill/audit lanes.
-                accumulation.plan(settings, clock=clock)
+                accumulation.plan(settings, clock=clock, new_job=True)
                 job = 'daily-' + clock().strftime('%Y%m%d-%H%M%S')
                 _atomic_write(pending, job.encode())
             from .storage.state import StateStore

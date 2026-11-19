@@ -554,6 +554,20 @@ class _HubApi:
     def __getattr__(self, name):
         return getattr(self.api, name)
 
+    def commit_prefix(self, repo_id, *, revision, repo_type, token):
+        # list_repo_commits eagerly exhausts pagination and exposes no limit.
+        # Use its pinned dataset endpoint and lazy SDK paginator, never request
+        # a later page after obtaining the pair. Do not rely on an undocumented
+        # server-side page-size parameter.
+        from itertools import islice
+        from types import SimpleNamespace
+        from huggingface_hub.hf_api import paginate
+        from .releases.manifest import SHA
+        _require(repo_type == 'dataset' and SHA.fullmatch(revision), 'pinned_dataset_required')
+        items = paginate(f'{self.api.endpoint}/api/datasets/{repo_id}/commits/{revision}',
+                         headers=self.api._build_hf_headers(token=token), params={})
+        return [SimpleNamespace(commit_id=item.get('id'), title=item.get('title')) for item in islice(items, 2)]
+
     def hf_hub_download(self, *args, **kwargs):
         return hf_hub_download(*args, **kwargs)
 

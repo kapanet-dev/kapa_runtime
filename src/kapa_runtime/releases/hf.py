@@ -31,7 +31,7 @@ class PublishError(ValueError):
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
                          "layout_s_tag_unverified", "layout_s_verification_incomplete",
                          "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
-                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_legacy_writer_refused"})
+                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_history_inconclusive", "layout_s_legacy_writer_refused"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -605,23 +605,24 @@ class _HubWriter:
     def _proves_attempt(self, head, parent, markers):
         # The opaque marker identifies OUR submitted CAS request. The linear
         # history corroborates that receipt; history ordering alone is not proof.
-        if head == parent:
-            return False
         titles = {_commit_title(marker) for marker in markers if marker is not None}
-        if not titles:
-            return False
         try:
-            commits = self.api.list_repo_commits(self.repo_id, revision=head, repo_type='dataset',
-                                                 token=self._read_token)
-            ids = [c.commit_id for c in commits]
-            return (ids[:2] == [head, parent] and len(set(ids)) == len(ids)
-                    and all(isinstance(v, str) and SHA.fullmatch(v) for v in ids)
-                    and commits[0].title in titles)
+            read = getattr(self.api, 'commit_prefix', None) or self.api.list_repo_commits
+            first, *rest = read(self.repo_id, revision=head, repo_type='dataset', token=self._read_token)[:2]
+            if getattr(first, 'commit_id', None) == head:
+                title = getattr(first, 'title', None)
+                if isinstance(title, str) and title and title not in titles and titles:
+                    return False
+                if rest and isinstance(rest[0].commit_id, str) and SHA.fullmatch(rest[0].commit_id):
+                    if rest[0].commit_id != parent:
+                        return False
+                    if head != parent and title in titles:
+                        return True
         except Exception as exc:
             reason = _error_reason(exc)
-            if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server'):
+            if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server', 'hub_not_found'):
                 raise PublishError('Commit evidence unavailable', reason=reason) from None
-            return False
+        raise PublishError('Commit evidence incomplete', reason='layout_s_history_inconclusive')
 
     def _scan_path(self, name):
         relative_path(name)

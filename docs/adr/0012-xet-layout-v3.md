@@ -610,7 +610,8 @@ Known implementation restrictions relative to the full decision:
 - Automatic migration undo is limited to an acknowledged pre-cleanup overlap;
   it cannot delete paths outside the frozen S inventory. After either cleanup
   attempt, restoration from `v2-final` requires a separately reviewed owner plan.
-  A frozen producer crossing its UTC publication-year boundary still stops.
+  Each new producer freezes its UTC year before building the pack; crossing New Year
+  while resuming it never changes the frozen path.
 
 `tests/test_layout_s*.py` covers deterministic logical multisets, physical/logical
 corruption, monthly groups, stable overflow routing, explicit apply consent, cap
@@ -651,8 +652,9 @@ A lost acknowledgement, including undo, may be retried with the exact frozen
 intent and CAS parent. Application submissions retain all issued opaque title
 markers; SDK/HTTP retries of one submission reuse its marker. Verify every S
 commit return by issued marker and full tree. Corroborate the marker's journaled
-CAS parent with pinned linear Hub history: unique IDs, head first, CAS parent
-second. History alone does not establish ownership. The 2026-11-20 operator
+CAS parent with pinned linear Hub history: head first, CAS parent second. Ignore
+all later entries. Inconclusive or unavailable evidence is retried; a conflicting
+head title or corroborating parent is not adopted. History alone does not establish ownership. The 2026-11-20 operator
 smoke found that `^1`, `~1` and `^` parent expressions return 404; do not use them. A parent/title-proven but
 corrupt head is an owned repair target only. An overlap repair can restore that
 destination's frozen overlap, even if its peer is clean; never re-add legacy

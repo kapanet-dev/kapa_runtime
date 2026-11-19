@@ -154,11 +154,13 @@ def _plan(settings, store, resolved, policy, clock):
     return plan, budget, reference
 
 
-def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
+def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul")), new_job=False):
     """No network/credentials; takes the same lock for a coherent ledger view."""
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
-        _, resolved, _ = _parent(settings, store)
+        parent, resolved, _ = _parent(settings, store)
+        if new_job:
+            _require_s_layout_for_new_job(parent)
         policy = p._policy(settings)
         daily, budget, _ = _plan(settings, store, resolved, policy, clock)
         return {"state": "planned", "plan": asdict(daily),

@@ -235,6 +235,77 @@ def _finish_preparation(settings, store, parent, release_id, m, *, source=None, 
     store._connection.execute("UPDATE collection_jobs SET state='built' WHERE job_id=?", (release_id,))
 
 
+def _cutover_blockers(settings, store, release_id, pending, apply):
+    from .. import pipeline as p
+    migration_jobs = set()
+    blockers = {}
+    releases = {row['release_id']: row['state'] for row in store.list_releases()}
+    jobs = store._connection.execute('SELECT job_id,state,data FROM collection_jobs').fetchall()
+    for rid, state, raw in jobs:
+        data = json.loads(raw)
+        if data.get('kind') == 'layout-s-migration':
+            migration_jobs.add(rid)
+            if rid == release_id:
+                continue
+        if state not in ('running', 'paused', 'built', 'preparing', 'blocked', 'operator-review') and releases.get(rid) != 'published':
+            continue
+        p._id(rid)
+        kind = 'layout-s-migration' if data.get('kind') == 'layout-s-migration' else 'legacy-batch'
+        cmd = []
+        if kind == 'legacy-batch' and state in ('running', 'paused'):
+            cmd.append(f'kapa-runtime collect-batch --job-id {rid}')
+        if kind == 'legacy-batch' and state in ('built', 'running', 'paused'):
+            cmd.append(f'kapa-runtime publish-batch --job-id {rid}')
+        if releases.get(rid) == 'published':
+            cmd = []
+        if cmd or releases.get(rid) == 'published':
+            cmd.append(f'kapa-runtime activate --release-id {rid} --cumulative')
+        if kind == 'layout-s-migration' and state in ('preparing', 'built'):
+            cmd = [f'kapa-runtime migrate-layout-s --release-id {rid} --apply']
+        if kind == 'layout-s-migration' and state == 'operator-review':
+            cmd = [f'kapa-runtime resume-layout-s-review --release-id {rid} --dry-run']
+        if kind == 'layout-s-migration' and state == 'blocked':
+            cmd = [f'kapa-runtime retire-layout-s-migration --release-id {rid} --dry-run']
+        blockers[rid] = dict(job_id=rid, kind=kind, state=state, next_commands=cmd,
+                             guidance='Use the same config.' if cmd else 'Stop for operator investigation.')
+    for rid, state in releases.items():
+        if rid in blockers or rid in migration_jobs or state not in (
+                'draft','collecting','collected','normalized','validated','uploaded-candidate','published'):
+            continue
+        p._id(rid)
+        blockers[rid] = dict(job_id=rid, kind='legacy-release', state=state, next_commands=[],
+                             guidance='If abandoned, stop. No approved retirement command exists. Only run the listed commands if this release is approved to publish.')
+        if state in ('published','validated'):
+            manifest_path = settings.manifests_dir / (rid + '.json')
+            if not manifest_path.exists():
+                continue  # still report the stranded release; no invented command
+            m = p._read_manifest(manifest_path)
+            if m['schema_version'] == 'kapa-runtime-release/1':
+                commands = [f'kapa-runtime publish --release-id {rid}'] if state == 'validated' else []
+                blockers[rid]['next_commands'] = commands + [f'kapa-runtime activate --release-id {rid}']
+    if pending.exists():
+        rid = p._id(pending.read_text(encoding='utf-8').strip())
+        if rid in blockers:
+            blockers[rid]['daily_pending'] = True
+            blockers[rid]['guidance'] += ' Daily marker names this ID; finish with the same daily-run before cutover.'
+        else:
+            known = rid in releases or any(row[0] == rid for row in jobs)
+            blockers[rid] = dict(job_id=rid, kind='daily-pending-marker', state='recorded' if known else 'orphan',
+                next_commands=['kapa-runtime daily-run'] if known else [],
+                guidance='Investigate STOP and resume the same daily job.' if known else
+                    'Marker has no collection job or release. Stop writers, inspect local evidence and back up before clearing a proven stale marker; do not start a replacement job.')
+    if blockers:
+        code = 'layout_s_daily_pending' if pending.exists() else 'layout_s_pending_legacy_releases'
+        result = dict(state='blocked', dry_run=not apply, error_code=code, release_id=release_id,
+                      pending_legacy_releases=sorted(blockers), blockers=[blockers[k] for k in sorted(blockers)])
+        if apply:
+            error = p.PipelineError(code)
+            error.blockers = result['blockers']
+            raise error
+        return result
+    return None
+
+
 def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=None):
     from .. import pipeline as p
     p._id(release_id)
@@ -244,13 +315,15 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
         raise p.PipelineError('identifier_scan_failed') from None
     pending = settings.data_root / 'daily' / 'pending-job.txt'
     _safe_path(pending)
-    p._require(not pending.exists(), 'layout_s_daily_pending')
     # Only explicit apply grants write mode. dry_run=False alone is not consent.
     dry_run = not apply
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
         store._connection.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
+        blocked = _cutover_blockers(settings, store, release_id, pending, apply)
+        if blocked:
+            return blocked
         parent = p._read_manifest(settings.active_manifest)
         from .batch import _load
         journal = _load(store, release_id)
@@ -285,25 +358,6 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
                 store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (release_id,))
                 store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
             return dict(state='published', release_id=release_id, commit_sha=sha)
-        built = store._connection.execute("SELECT job_id,data FROM collection_jobs WHERE state IN ('built','preparing')")
-        # A frozen v2 batch can be validated locally before it has a release row.
-        legacy_jobs, migration_jobs = set(), set()
-        for rid, data in built:
-            if json.loads(data).get('kind') == 'layout-s-migration':
-                migration_jobs.add(rid)
-            else:
-                legacy_jobs.add(rid)
-        pending_legacy = sorted(legacy_jobs | {row['release_id'] for row in store.list_releases()
-            if row['release_id'] not in migration_jobs and row['state'] in
-            ('draft', 'collecting', 'collected', 'normalized', 'validated', 'uploaded-candidate')})
-        if pending_legacy:
-            p._require(dry_run, 'layout_s_pending_legacy_releases')
-            return dict(state='blocked', dry_run=True, release_id=release_id,
-                        pending_legacy_releases=pending_legacy)
-        # No concurrent jobs, daily pending, promotion or arbitrary existing release is adopted.
-        jobs = store._connection.execute("SELECT job_id FROM collection_jobs WHERE state IN "
-                                        "('preparing','running','paused','built','blocked')").fetchall()
-        p._require(not set(r[0] for r in jobs) - {release_id}, 'resume_existing_job_required')
         check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
                      active_path=settings.active_manifest, publication_job=release_id)
         path = settings.manifests_dir / (release_id + '.json')
