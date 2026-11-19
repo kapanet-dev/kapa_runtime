@@ -20,7 +20,7 @@ from kapa_runtime.releases.retire_s import retire_layout_s_migration
 from kapa_runtime.releases.spool import Spool, inventory_digest
 from kapa_runtime.storage.state import StateStore
 from test_layout_s import migration, setup, SApi, candidate
-from test_layout_s_review import corrupt_public_cleanup
+from test_layout_s_review import corrupt_stage_overlap
 
 
 def cleaned(api, repo):
@@ -75,7 +75,7 @@ def test_parent_read_failure_precedes_cleanup_and_never_restores(migration, monk
     def fault(self, sha, payloads, cache):
         if self.repo_id == 'owner/data' and sha == parent and not fired:
             fired.append(1)
-            raise InventoryMismatch('single suspect parent read')
+            raise InventoryMismatch('confirmed parent mismatch', confirmed=True)
         return original(self, sha, payloads, cache)
     monkeypatch.setattr(_HubWriter, '_verify_inventory', fault)
     with pytest.raises(a.p.PipelineError, match='^layout_s_baseline_verification_failed$'):
@@ -193,7 +193,7 @@ def test_forward_repair_reuses_complete_legacy_folder_authority(migration, monke
     assert any(isinstance(op, CommitOperationDelete) and op.is_folder for op in api.operations[-1][1])
 
 
-def test_exhausted_forward_repairs_keep_distinct_restore_cap_stop(migration, monkeypatch):
+def test_exhausted_forward_repairs_stop_without_restore(migration, monkeypatch):
     settings, api = migration
     monkeypatch.setattr(s, 'MAX_OPS', 5)
     original = api.create_commit
@@ -206,28 +206,28 @@ def test_exhausted_forward_repairs_keep_distinct_restore_cap_stop(migration, mon
             api.repos[repo]['files'][name] = api.history[(repo, result.oid)][name] = b'corrupt'
         return result
     api.create_commit = corrupt
-    with pytest.raises(a.p.PipelineError, match='^layout_s_restore_budget_exceeded$'):
+    with pytest.raises(a.p.PipelineError, match='^layout_s_operator_review_required$'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     assert len(damaged) == 3  # cleanup + two bounded forward-repair attempts
     before = len(api.commits)
-    with pytest.raises(a.p.PipelineError, match='^layout_s_restore_budget_exceeded$'):
+    with pytest.raises(a.p.PipelineError, match='^layout_s_operator_review_required$'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     assert len(api.commits) == before
     with StateStore(settings.state_db) as store:
-        assert store.pending_promotions() == ['to-s']
-        assert _load(store, 'to-s')['restore_budget_blocked'] == 'public'
+        assert not store.pending_promotions()
+        assert _load(store, 'to-s')['operator_review']['reason'] == 'forward_repair_exhausted'
 
 
 def rolled_back(migration, monkeypatch):
     settings, api = migration
     monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
-    corrupt_public_cleanup(api)
+    corrupt_stage_overlap(api)
     with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     return settings, api
 
 
-def test_unknown_ack_destination_is_adopted_before_fallback_rollback(migration, monkeypatch):
+def test_unknown_ack_destination_is_adopted_before_post_cleanup_stop(migration, monkeypatch):
     settings, api = migration
     baseline = {r: dict(v['files']) for r, v in api.repos.items()}
     original = api.create_commit
@@ -250,12 +250,13 @@ def test_unknown_ack_destination_is_adopted_before_fallback_rollback(migration, 
     name = next(n for n in api.repos[repo]['files'] if n.startswith('manifests/selection/'))
     api.repos[repo]['files'][name] = api.history[(repo, sha)][name] = b'corrupt'
     monkeypatch.setattr(s_recovery, 'FORWARD_REPAIR_LIMIT', 0)
-    with pytest.raises(a.p.PipelineError, match='layout_s_integrity_failure_restored'):
+    with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
-    assert all(api.repos[r]['files'] == baseline[r] for r in baseline)
+    assert all(api.repos[r]['files'] != baseline[r] for r in baseline)
     with StateStore(settings.state_db) as store:
-        assert not store.pending_promotions()
-        assert _load(store, 'to-s')['public'].get('sha')
+        journal = _load(store, 'to-s')
+        assert not store.pending_promotions() and not journal.get('rolled_back')
+        assert journal['public']['sha'] == api.repos['owner/data']['sha']
 
 
 @pytest.mark.parametrize('phase', ['staging', 'public'])
@@ -384,14 +385,16 @@ def test_foreign_head_during_commit_adoption_is_not_acknowledged(tmp_path, monke
     api, writer, payloads, landed = simple_writer()
     with StateStore(tmp_path / 'state.sqlite') as store:
         store._connection.execute('CREATE TABLE batch_publications (job_id TEXT PRIMARY KEY,data TEXT,digest TEXT)')
-        journal = dict(kind='layout-s', public=dict(repo=writer.repo_id, parent='a' * 40, attempted=True))
+        journal = dict(kind='layout-s', public=dict(repo=writer.repo_id, parent='a' * 40, attempted=True, marker='c' * 32))
+        api.commit_info[writer.repo_id, landed] = 'a' * 40, hf._commit_title('c' * 32)
         _save(store, 'job', journal)
         original = writer._verify_inventory_bytes
         def changed(sha, expected, cache):
             original(sha, expected, cache)
             api.create_commit(writer.repo_id, operations=[CommitOperationAdd(path_in_repo='foreign.txt', path_or_fileobj=b'foreign')])
         monkeypatch.setattr(writer, '_verify_inventory_bytes', changed)
-        with pytest.raises(PublishError, match='head changed'):
+        store.migrate_jobs()
+        with pytest.raises(a.p.PipelineError, match='layout_s_operator_review_required'):
             _commit(store, 'job', journal, 'public', writer, payloads, 'a' * 40, tmp_path, lambda: None)
         assert not _load(store, 'job')['public'].get('sha')
     assert len(api.commits) == 2
