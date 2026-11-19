@@ -32,6 +32,7 @@ class SApi(MultiRepoApi):
         super().__init__()
         self.tags = {}
         self.operations = []
+        self.commit_info = {}
 
     def create_commit(self, repo_id, *, operations, **kwargs):
         assert kwargs.get('parent_commit', self.repos[repo_id]['sha']) == self.repos[repo_id]['sha']
@@ -44,7 +45,13 @@ class SApi(MultiRepoApi):
                                 if n.startswith(op.path_in_repo))
             else:
                 expanded.append(op)
-        return super().create_commit(repo_id, operations=expanded, **kwargs)
+        parent = self.repos[repo_id]['sha']
+        result = super().create_commit(repo_id, operations=expanded, **kwargs)
+        self.commit_info[repo_id, result.oid] = parent, kwargs.get('commit_message')
+        return result
+
+    def list_repo_commits(self, repo_id, *, revision, **kwargs):
+        return [SimpleNamespace(commit_id=revision, title=self.commit_info[repo_id, revision][1])]
 
     def list_repo_refs(self, repo_id, **kwargs):
         return SimpleNamespace(tags=[SimpleNamespace(name=n, target_commit=sha)
@@ -55,6 +62,8 @@ class SApi(MultiRepoApi):
         self.tags[(repo_id, tag)] = revision
 
     def repo_info(self, repo_id, *, revision=None, **kwargs):
+        if revision and revision.endswith('^1'):
+            return SimpleNamespace(private=self.repos[repo_id]['private'], sha=self.commit_info[repo_id, revision[:-2]][0])
         if revision:
             return SimpleNamespace(private=self.repos[repo_id]['private'],
                 sha=self.tags[(repo_id, revision.removeprefix('refs/tags/'))])
