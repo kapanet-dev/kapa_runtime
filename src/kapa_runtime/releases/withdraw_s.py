@@ -15,13 +15,14 @@ from .batch import _load, finalize_published_s
 from .manifest import build_manifest, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import KEY
 from .publish_s import publish_s
-from .s_accumulation import install_snapshot, withdrawals
+from .s_accumulation import (admission_inputs, admitted_evidence, check_admission, install_snapshot,
+                             queue_record, queued_inputs, save_queue, withdrawals)
 from .snapshot import check_parent, materialize, published_digest
 from .spool import Spool, inventory_digest
 from ..storage.parquet import _safe_path
 from ..storage.state import StateStore, _dump
 
-VERSION = 'kapa-s-withdrawal/1'
+VERSION = 'kapa-s-withdrawal/2'
 KIND = 'layout-s-withdrawal'
 
 
@@ -32,7 +33,7 @@ def _pack_map(m):
 def verify_retained_transition(settings, store, row, manifest, new, previous):
     from .. import pipeline as p, accumulation as a
     proof = manifest['quality'].get('layout_s_withdrawal')
-    if not isinstance(proof, dict) or proof.get('version') != VERSION:
+    if not isinstance(proof, dict) or proof.get('version') not in ('kapa-s-withdrawal/1', VERSION):
         raise p.PipelineError('immutable_path_conflict')
     bound = a.digest(proof)
     p._require(any(event['state'] == 'published' and event['evidence'].get('commit_reread') is True and
@@ -63,7 +64,123 @@ def _witness(part):
     return {n: part[n] for n in KEY | {'observation_id', 'producer_release_id'}}
 
 
-def assert_transition(parent, m, old, new, store):
+def verify_current_withdrawals(store, manifest):
+    from .. import pipeline as p
+    p._require(withdrawals(store) <= set(manifest['withdrawn_observations']),
+               'layout_s_withdrawal_reconciliation_required')
+
+
+def _scope(parts):
+    return ({s.current_base(p) for p in parts if p['rows']},
+            {p['lawd_code'][:2] for p in parts})
+
+
+def _current_base(name):
+    return name.split('/bucket=')[0].removesuffix('.parquet')
+
+
+def _sido(name):
+    return name.rsplit('=', 1)[1].removesuffix('.parquet')
+
+
+def _carried_selection(parent, resolved, changed_sidos):
+    inherited = parent['quality'].get('layout_s_carried_selection', {}).get('files', {})
+    self_sidos = {part['lawd_code'][:2] for part in resolved['selected_partitions']
+                  if part['origin_digest'] is None}
+    files = {}
+    for ref in parent['selection_files']:
+        name, sha = ref['path'], ref['sha256']
+        sido = _sido(name)
+        if sido not in changed_sidos:
+            if name in inherited:
+                files[name] = inherited[name]
+            elif sido in self_sidos:
+                files[name] = dict(producer=parent['release_id'], sha256=sha)
+    return files
+
+
+def _filter_queue(store, inputs, removed):
+    keep, dropped = [], set()
+    for descriptor in inputs:
+        ids = {v['partition']['observation_id'] for v in admitted_evidence(store, descriptor)}
+        if ids & removed:
+            dropped.update(ids & removed)
+        else:
+            keep.append(descriptor)
+    return keep, dropped
+
+
+def reconcile_local(settings, store, parent, release_id, *, apply, api, pending=None):
+    """Retire only unpublished intent; do not retire an unresolved remote write."""
+    from .. import pipeline as p
+    con = store._connection
+    removed = withdrawals(store) - set(parent['withdrawn_observations'])
+    q = queued_inputs(store)
+    retired = []
+    for rid, state, raw in con.execute("SELECT job_id,state,data FROM collection_jobs WHERE job_id!=? AND "
+            "state IN ('preparing','running','paused','built','blocked','operator-review')", (release_id,)).fetchall():
+        data = json.loads(raw)
+        journal = _load(store, rid)
+        if data.get('kind') == KIND:
+            frozen = (journal['manifest'] if journal else
+                      Spool(settings.state_db.parent / 'publication-spool').read_document(data['manifest_blob']))
+            p._require(bool(withdrawals(store) - set(frozen['withdrawn_observations'])), 'resume_existing_job_required')
+            for phase in (('staging', 'public') if journal else ()):
+                writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
+                record = journal[phase]
+                p._require(writer.repo_id == record['repo'] and writer._head_tree()[0] == record['parent'],
+                           'layout_s_withdrawal_reconciliation_required')
+                p._require(not record.get('sha') and not record.get('damaged_sha') and
+                           not journal.get(phase + '_repair'), 'layout_s_withdrawal_reconciliation_required')
+                spool = Spool(settings.state_db.parent / 'publication-spool')
+                entries = journal[phase + '_restore']
+                body = spool.replay(entries, inventory_digest(entries), writer)
+                writer._verify_inventory(record['parent'], body, settings.cache_dir / 'layout-s-supersede')
+                writer._require_head(record['parent'])
+            p._require(bool(removed), 'layout_s_no_pending_withdrawal')
+            retired.append((rid, journal))
+        elif state == 'built' and data.get('s_admission') and not data.get('kind') and journal is None:
+            p._require(bool(removed) and store.get_release(rid) is None and
+                       data['parent_digest'] == manifest_digest(parent), 'resume_existing_job_required')
+            m = p._read_manifest(settings.manifests_dir / (rid + '.json'))
+            p._require(manifest_digest(m) == data['snapshot_digest'], 'frozen_manifest_changed')
+            check_admission(data, m)
+            inputs = admission_inputs(store, rid, data)
+            if data['s_inputs']:
+                p._require(inputs == q, 'layout_s_admission_changed')
+            else:
+                p._require(not q, 'layout_s_admission_changed')
+                q = inputs
+            retired.append((rid, None))
+        else:
+            raise p.PipelineError('resume_existing_job_required')
+    eligible = {rid for rid, _ in retired}
+    if pending is not None and pending not in eligible:
+        prior = con.execute('SELECT state FROM collection_jobs WHERE job_id=?', (pending,)).fetchone()
+        p._require(prior is not None and prior[0] == 'withdrawal-retired', 'layout_s_daily_pending')
+    if retired and apply:
+        spool = Spool(settings.state_db.parent / 'publication-spool')
+        archived = [(rid, _dump(spool.put_document(j))) for rid, j in retired if j is not None]
+        con.execute('BEGIN IMMEDIATE')
+        try:
+            con.execute('CREATE TABLE IF NOT EXISTS layout_s_withdrawal_superseded (job_id TEXT PRIMARY KEY,document TEXT NOT NULL)')
+            con.executemany('INSERT INTO layout_s_withdrawal_superseded VALUES (?,?)', archived)
+            for rid, journal in retired:
+                release = store.get_release(rid)
+                if release and release['state'] in ('validated', 'uploaded-candidate'):
+                    store.transition_release(rid, 'quarantined', {'reason': 'layout_s_withdrawal_superseded'}, _transaction=True)
+                con.execute("UPDATE collection_jobs SET state='withdrawal-retired' WHERE job_id=?", (rid,))
+                con.execute('DELETE FROM batch_publications WHERE job_id=?', (rid,))
+            anchor = (queue_record(store) or {}).get('anchor') or dict(release_id=parent['release_id'], digest=manifest_digest(parent))
+            save_queue(store, anchor, q)
+            con.execute('COMMIT')
+        except BaseException:
+            con.execute('ROLLBACK')
+            raise
+    return q, eligible
+
+
+def assert_transition(parent, m, old, new, store, *, queue=None):
     """Independent proof over both the authenticated input and the frozen output."""
     from .. import pipeline as p
     proof = m['quality']['layout_s_withdrawal']
@@ -84,18 +201,29 @@ def assert_transition(parent, m, old, new, store):
         found.update(dropped)
         witnesses.update({oid: _witness(a[oid]) for oid in dropped})
         changes.append(dict(old=before[name], new=after[name], removed=sorted(dropped)))
-    p._require(removed == found and s.tombstones(m) == witnesses and
-               proof == dict(version=VERSION, packs=changes), 'layout_s_withdrawal_equivalence_failed')
+    _, unpublished = _filter_queue(store, queued_inputs(store) if queue is None else queue, removed)
+    p._require(removed == found | unpublished and not found & unpublished and s.tombstones(m) == witnesses and
+               proof == dict(version=VERSION, packs=changes, unpublished=sorted(unpublished)), 'layout_s_withdrawal_equivalence_failed')
     old_resolved = s.resolve(parent, old.__getitem__)
     new_resolved = s.resolve(m, new.__getitem__)
     old_view = _selection(old_resolved, store)
+    bases, sidos = _scope([part for oid, part in old_view.items() if oid in removed])
+    p._require(m['quality'].get('layout_s_carried_selection', {}).get('files', {}) ==
+               _carried_selection(parent, old_resolved, sidos), 'layout_s_withdrawal_equivalence_failed')
+    allowed = {'README.md', 'manifests/release.json'} | {v['old']['path'] for v in changes}
+    for root in (parent, m):
+        allowed.update(r['path'] for r in root['current_files'] if _current_base(r['path']) in bases)
+        allowed.update(r['path'] for r in root['selection_files'] if _sido(r['path']) in sidos)
+    physical_delta = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
+    p._require(physical_delta <= allowed, 'layout_s_withdrawal_collateral_change')
     p._require(_selection(new_resolved, store) == {oid: part for oid, part in old_view.items() if oid not in removed},
                'layout_s_withdrawal_equivalence_failed')
     p._require(old_resolved['coverage']['declared'] == new_resolved['coverage']['declared'],
                'layout_s_withdrawal_equivalence_failed')
+    return sorted(allowed)
 
 
-def prepare(settings, store, parent, *, release_id):
+def prepare(settings, store, parent, *, release_id, queue=None):
     from .. import pipeline as p, accumulation as a
     root = settings.snapshots_dir / parent['release_id']
     p._verify_local(root, parent)
@@ -117,11 +245,23 @@ def prepare(settings, store, parent, *, release_id):
             witnesses.update({oid: _witness(original[oid]) for oid in matched})
         refs.append(ref)
         pack_bytes[ref['path']] = body
-    p._require(removed <= witnesses.keys(), 'layout_s_withdrawal_observation_unbound')
+    _, unpublished = _filter_queue(store, queued_inputs(store) if queue is None else queue, removed)
+    p._require(removed <= witnesses.keys() | unpublished, 'layout_s_withdrawal_observation_unbound')
     resolved = s.resolve(parent, lambda name: a._load(root, name))
-    selected = [{n: v for n, v in part.items() if n != 'files'} | {
-                    'origin_digest': published_digest(store, part['producer_release_id'])}
-                for part in resolved['selected_partitions'] if part['observation_id'] not in removed]
+    selected = [part for oid, part in _selection(resolved, store).items() if oid not in removed]
+    bases, sidos = _scope([part for part in resolved['selected_partitions'] if part['observation_id'] in removed])
+    keep_current, keep_selection = {}, {}
+    for ref in parent['current_files']:
+        name = ref['path']
+        base = _current_base(name)
+        if base not in bases:
+            keep_current.setdefault(base, []).append((ref, a._load(root, name)))
+    for ref in parent['selection_files']:
+        name = ref['path']
+        sido = _sido(name)
+        if sido not in sidos:
+            keep_selection[sido] = (ref, a._load(root, name))
+    carried = _carried_selection(parent, resolved, sidos)
     revision = p._git_revision(settings)
     siblings, _ = p.workspace_guard.capture(settings)
     policy = p._policy(settings)
@@ -131,7 +271,9 @@ def prepare(settings, store, parent, *, release_id):
         layout_s_migration_date=parent['quality'].get('layout_s_migration_date', parent['created_at'][:10]),
         producer_bindings={ref['producer_release_id']: published_digest(store, ref['producer_release_id'])
                            for ref in refs})
-    quality['layout_s_withdrawal'] = dict(version=VERSION, packs=changes)
+    if carried:
+        quality['layout_s_carried_selection'] = dict(version='kapa-s-carried-selection/1', files=carried)
+    quality['layout_s_withdrawal'] = dict(version=VERSION, packs=changes, unpublished=sorted(unpublished))
     quality['layout_s_tombstones'] = dict(version='kapa-s-tombstones/1',
                                          observations=[witnesses[oid] for oid in sorted(witnesses)])
     template = build_manifest(release_id=release_id, state='validated', files=[],
@@ -140,7 +282,8 @@ def prepare(settings, store, parent, *, release_id):
     template.update(release_kind='batch', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, payloads = s.build(template, selected, resolved['coverage']['declared'], refs,
-        pack_bytes, routing=parent['routing'], withdrawn=recorded | set(parent['withdrawn_observations']))
+        pack_bytes, routing=parent['routing'], withdrawn=recorded | set(parent['withdrawn_observations']),
+        preserve=(keep_current, keep_selection))
     notice = s.card(m)
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
@@ -177,7 +320,7 @@ def _run(settings, release_id, apply, api):
     p._check_identifiers(p._loaded_secrets(settings), release_id)
     pending = settings.data_root / 'daily' / 'pending-job.txt'
     _safe_path(pending)
-    p._require(not pending.exists(), 'layout_s_daily_pending')
+    pending_id = p._id(pending.read_text(encoding='utf-8').strip()) if pending.exists() else None
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
         con = store._connection
@@ -189,27 +332,29 @@ def _run(settings, release_id, apply, api):
         row = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (release_id,)).fetchone()
         data = json.loads(row[1]) if row else None
         if row:
-            p._require(data.get('kind') == KIND, 'layout_s_withdrawal_id_unavailable')
+            p._require(data.get('kind') == KIND and row[0] != 'withdrawal-retired', 'layout_s_withdrawal_id_unavailable')
             p._require(apply, 'layout_s_withdrawal_resume_required')
         release = store.get_release(release_id)
         if release and release['state'] in ('published', 'active'):
             final = p._trusted_published_manifest(settings, store, release_id)
             p._require(row is not None and 'layout_s_withdrawal' in final['quality'], 'layout_s_withdrawal_id_unavailable')
+            verify_current_withdrawals(store, final)
             if journal:
                 p._require(journal.get('withdrawal') == final['quality']['layout_s_withdrawal'],
                            'layout_s_journal_conflict')
                 finalize_published_s(settings, store, release_id, journal, final, api)
+            verify_current_withdrawals(store, final)
             if release['state'] == 'active':
                 p._require(p._read_manifest(settings.active_manifest) == final, 'layout_s_withdrawal_id_unavailable')
                 return dict(state='active', release_id=release_id)
             return dict(state='published', release_id=release_id)
-        jobs = {r[0] for r in con.execute("SELECT job_id FROM collection_jobs WHERE state IN "
-                                         "('preparing','running','paused','built','blocked','operator-review')")}
-        p._require(not jobs - {release_id}, 'resume_existing_job_required')
         parent = p._read_manifest(settings.active_manifest)
         p._require(parent['schema_version'] == s.RELEASE, 'layout_s_migration_required')
+        # Prove all pending IDs before the preview, then repeat under the same
+        # writer lock only after successful sizing to authorize local retirement.
+        queue, superseded = reconcile_local(settings, store, parent, release_id, apply=False, api=api, pending=pending_id)
         check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
-                     active_path=settings.active_manifest, publication_job=release_id)
+                     active_path=settings.active_manifest, publication_job=release_id, preview_superseded=superseded)
         destination = settings.snapshots_dir / release_id
         if row:
             p._require(data['parent_digest'] == manifest_digest(parent), 'layout_s_withdrawal_authority_changed')
@@ -218,19 +363,21 @@ def _run(settings, release_id, apply, api):
             else:
                 m = journal['manifest'] if journal else p._read_manifest(settings.manifests_dir / (release_id + '.json'))
             p._require(manifest_digest(m) == data['snapshot_digest'], 'frozen_manifest_changed')
+            verify_current_withdrawals(store, m)
         else:
             a._new_job_id(settings, store, parent, release_id)
-            m, payloads = prepare(settings, store, parent, release_id=release_id)
+            m, payloads = prepare(settings, store, parent, release_id=release_id, queue=queue)
             _safe_path(settings.cache_dir)
             settings.cache_dir.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix='layout-s-withdrawal-', dir=settings.cache_dir) as temporary:
                 preview = Path(temporary) / 'snapshot'
                 materialize(m, preview, payloads.__getitem__, enabled=True)
                 result = publish_s(settings, store, job_id=release_id, manifest=m, root=preview,
-                                   dry_run=True, api=api, withdrawal=True)
+                                   dry_run=True, api=api, withdrawal=True, withdrawal_queue=queue, superseded=superseded)
             if not apply:
                 return result | {'withdrawn_observations': len(m['withdrawn_observations']) - len(parent['withdrawn_observations']),
                                  'rewritten_packs': len(m['quality']['layout_s_withdrawal']['packs'])}
+            reconcile_local(settings, store, parent, release_id, apply=True, api=api, pending=pending_id)
             spool = Spool(settings.state_db.parent / 'publication-spool')
             entries = spool.freeze(payloads)
             data = dict(kind=KIND, parent_digest=manifest_digest(parent), snapshot_digest=manifest_digest(m),
@@ -248,5 +395,15 @@ def withdraw_layout_s(settings, *, release_id, apply=False, dry_run=True, api=No
     with exclusive(settings):
         result = _run(settings, release_id, apply, api)
         if result['state'] == 'published':
-            return p.activate(settings, release_id=release_id, api=api, cumulative=True)
+            result = p.activate(settings, release_id=release_id, api=api, cumulative=True)
+        if result['state'] == 'active':
+            pending = settings.data_root / 'daily' / 'pending-job.txt'
+            _safe_path(pending)
+            with StateStore(settings.state_db) as store:
+                verify_current_withdrawals(store, p._trusted_published_manifest(settings, store, release_id))
+                if pending.exists():
+                    rid = p._id(pending.read_text(encoding='utf-8').strip())
+                    row = store._connection.execute('SELECT state FROM collection_jobs WHERE job_id=?', (rid,)).fetchone()
+                    p._require(row is not None and row[0] == 'withdrawal-retired', 'layout_s_daily_pending')
+                    pending.unlink()
         return result
