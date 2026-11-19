@@ -57,24 +57,29 @@ def latest(journal, phase):
 
 
 def unresolved(journal):
-    return any(isinstance(r, dict) and r.get('attempted') and not r.get('sha') for r in journal.values())
+    return any(isinstance(r, dict) and r.get('attempted') and not (r.get('sha') or r.get('damaged_sha')) for r in journal.values())
 
 
 def acknowledge_unknowns(store, job, journal, writers, selected, overlaps, cache):
     """Even an untouched peer must still be at its exact frozen parent."""
+    deferred = set()
     for phase, writer in writers.items():
         name = latest(journal, phase)
         head, remote = writer._head_tree()
         if not set(remote) <= set(overlaps[phase]) | {e['path'] for e in journal[phase + '_restore']}:
             operator_stop(store, job, journal, 'unowned_path')
         r = journal[name] if name else {}
-        if not name or r.get('sha'):
-            if head != (r.get('sha') or journal[phase]['parent']):
+        known = r.get('sha') or r.get('damaged_sha')
+        if not name or known:
+            if head != (known or journal[phase]['parent']):
                 operator_stop(store, job, journal, 'destination_head_changed')
         else:
             if head == r['parent']:
-                raise PublishError('Awaiting acknowledgement', reason='layout_s_ack_pending')
-            if not writer._proves_attempt(head, r['parent'], r.get('marker')):
+                # Do not resend a peer's write outside its normal staging guard.
+                # Its own _commit may retry on this same parent after we repair.
+                deferred.add(name)
+                continue
+            if not writer._proves_attempt(head, r['parent'], r.get('markers', [r.get('marker')])):
                 operator_stop(store, job, journal, 'unacknowledged_foreign_head')
             target = selected if name.endswith('_cleanup') or r.get('target') == 'selected' else overlaps[phase]
             try:
@@ -84,7 +89,7 @@ def acknowledge_unknowns(store, job, journal, writers, selected, overlaps, cache
             writer._require_head(head)
             r['sha'] = head
             _save(store, job, journal)
-    if unresolved(journal):
+    if unresolved({k: v for k, v in journal.items() if k not in deferred}):
         operator_stop(store, job, journal, 'unresolved_write')
 
 
@@ -105,7 +110,7 @@ def prepare_forward_repair(store, job, journal, phase, writer, selected, overlap
     """Return a refusal reason or commit a successfully measured repair intent."""
     head, remote = writer._head_tree()
     current = latest(journal, phase)
-    if current is None or head != failed_sha or journal[current].get('sha') != head:
+    if current is None or head != failed_sha or (journal[current].get('sha') or journal[current].get('damaged_sha')) != head:
         operator_stop(store, job, journal, 'repair_head_changed')
     target_kind = ('selected' if not journal.get('migration') or
                    journal.get(phase + '_cleanup', {}).get('attempted') else 'overlap')

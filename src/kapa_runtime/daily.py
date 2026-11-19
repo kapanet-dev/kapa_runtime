@@ -69,8 +69,12 @@ def _daily_run(settings, *, fixture_revision=None, clock):
             from .storage.state import StateStore
             with StateStore(settings.state_db) as store:
                 release = store.get_release(job)
+                # Only this frozen publication may skip collection. publish_batch
+                # checks the journal, parent and terminal review/restore gates.
+                publishing = store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'").fetchone() and store._connection.execute(
+                    'SELECT 1 FROM batch_publications WHERE job_id=?', (job,)).fetchone()
             already_published = release and release['state'] in ('published', 'active')
-            result = ({'state': 'validated'} if already_published else
+            result = ({'state': 'validated'} if already_published or publishing else
                       accumulation.collect_batch(settings, job_id=job, clock=clock))
             if result.get('state') == 'paused':
                 return {'state': 'paused', 'job_id': job, 'exit_code': 0}

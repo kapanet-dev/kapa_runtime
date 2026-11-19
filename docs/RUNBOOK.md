@@ -693,7 +693,11 @@ not grant collection approval or change reviewed scope.
 
 Implementation is available for independent review and supervised rollout, not a
 claim of a completed production migration or a nationwide memory/Hub-viewer smoke.
-Keep scheduling disabled until all of the following operator gates pass. S is
+The two dataset repos have one writer: this runtime, one process. The cutover is
+operator-supervised. Concurrent foreign writes are unsupported and detection is
+best-effort: staging repair/cleanup is not atomic with checking the public head,
+and either head can move between the final review-reset/retirement checks.
+A local SQLite lock is not a cross-repository lock. Keep scheduling disabled until all of the following operator gates pass. S is
 selected automatically once ACTIVE is `kapa-runtime-release/3`; frozen legacy v2
 jobs remain resumable on their original layout. Finish them before cutover. New
 v2 collection jobs are refused with `layout_s_migration_required`; perform the
@@ -716,6 +720,10 @@ approved migration rather than creating another legacy release.
    uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --dry-run
    ```
 
+   A blocked preview lists pending unpublished legacy release IDs. Finish or
+   deliberately retire them with the existing reviewed process; apply refuses
+   cutover while any remain. Legacy exact publication/restoration refuses an
+   S-bound destination, independently of the command or release ID used.
    Review each destination's exact `add.bytes`, `add.ops`, `cleanup.bytes`,
    `cleanup.ops`, complete resulting file counts, retired descendant count and
    `v2_final` pins. Adds count full file bytes, not Xet chunks. Each commit must fit
@@ -781,14 +789,21 @@ approved migration rather than creating another legacy release.
    Before either cleanup, an acknowledged migration overlap can be undone only
    against its journaled parent, deleting exclusively frozen S paths. Both v2
    inventories and heads must be proven before declaring rollback complete.
-   Lost acknowledgements (including undo) are not proof of non-execution. If
-   the head is still the request parent, `layout_s_ack_pending` requires waiting;
-   never resubmit blindly, retire, or declare completion. To adopt a landed
-   write, verify its exact tree, the journal's opaque commit-title marker and
-   its immediate parent. The SDK's dated commit list alone is not parentage.
-   Resolution of `<sha>^1` on the real Hub is **unverified until an authorized
-   smoke**; missing evidence stops in review. Old markerless attempts cannot be
-   silently adopted. No nonce carries job or operator information.
+   The same frozen write can be retried with CAS **only on its journaled parent**.
+   Each application-level submission records a fresh opaque marker and retains
+   earlier ones; HTTP-level retries within one SDK call reuse that call's marker.
+   A successful SDK return is not proof. For a submitted write, verify a distinct
+   head, an issued commit-title marker and the complete tree before recording
+   success. The marker identifies our parent-CAS request; corroborate it with
+   the pinned linear Hub history: first entry = head, next = CAS parent, unique IDs. Even an SDK no-op return goes through this
+   check. A proven owned but corrupt commit is recovery evidence only, never
+   permission for a normal cleanup or promotion. No unresolved request permits
+   retirement or completion. The operator observed on 2026-11-20 that the Hub
+   rejects Git parent expressions (`^1`, `~1`, `^`); never use them here. Missing
+   or malformed history stops in review; transient reads remain resumable. A destination still in
+   its overlap phase may repair its own frozen overlap even if its peer has
+   cleaned: no legacy files may be re-added to a destination after *its own*
+   cleanup. Markerless old submissions cannot be silently adopted.
 
    **Manual recovery after cleanup (owner approval required):** stop all writers
    and scheduling; preserve both heads, the closed ledger/spool and backups.

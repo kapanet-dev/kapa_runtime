@@ -280,6 +280,13 @@ class StateStore:
         self._restoration_inventory(release_id, repo_id, digest)
         return _RestorationAuthority(_RESTORE_SEAL, self, release_id, digest)
 
+    def s_bound(self, repo):
+        for table in ('layout_s_destinations', 'layout_s_retirements'):
+            if (self._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+                    and self._connection.execute(f'SELECT 1 FROM {table} WHERE repo_id=? LIMIT 1', (repo,)).fetchone()):
+                return True
+        return False
+
     def pending_promotions(self):
         return [row[0] for row in self._connection.execute("SELECT release_id FROM public_promotions ORDER BY release_id")]
 
