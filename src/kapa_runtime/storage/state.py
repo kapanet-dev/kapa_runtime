@@ -76,6 +76,19 @@ class _RestorationAuthority:
     def _inventory(self, repo_id):
         return self._store._restoration_inventory(self._release_id, repo_id, self._digest)
 
+    def _s_undo_deletes(self, repo_id):
+        pending = self._store.promotion(self._release_id)
+        if pending is not None and pending.get('layout_s'):
+            from ..releases.batch import _load
+            j = _load(self._store, self._release_id)
+            phase = next((p for p in ('staging', 'public') if j and j[p]['repo'] == repo_id), None)
+            if (not phase or not j.get('migration') or not j.get('rollback_requested') or j.get('operator_review')
+                    or any(j.get(p + '_cleanup', {}).get('attempted') for p in ('staging', 'public'))
+                    or pending.get('restore_inventory') != j[phase + '_restore']):
+                raise ValueError('Pre-cleanup migration undo authority required')
+            return {e['path'] for e in j['inventory']} - {e['path'] for e in j[phase + '_restore']}
+        return None
+
 
 class StateStore:
     """Hold the writer lock until close (context-manager use is recommended).
