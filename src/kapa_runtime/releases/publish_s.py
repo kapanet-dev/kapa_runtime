@@ -406,6 +406,18 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         writer._require_head(sha)
         return report
 
+    def cleanup_parent(phase):
+        cleanup = journal[phase + '_cleanup']
+        # A selected-tree repair may already have superseded the overlap
+        # repair. Its immutable historical receipt still names the add pin.
+        repairs = [*journal.get('repair_history', []), journal.get(phase + '_repair', {})]
+        overlap_sha = next((r['sha'] for r in reversed(repairs) if r.get('target') == 'overlap'
+                            and r.get('repo') == journal[phase]['repo'] and r.get('sha')),
+                           journal[phase].get('sha'))
+        if not overlap_sha or cleanup['parent'] != overlap_sha:
+            operator_stop(store, job_id, journal, 'cleanup_parent_changed')
+        return overlap_sha
+
     def cleanup_record(phase, writer, overlap, parent):
         record = journal.get(phase + '_cleanup')
         if record and record['parent'] != parent and record.get('attempted'):
@@ -430,7 +442,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             retained = [f for f in journal['staging_retained'] if f['path'] in set(stage_overlap) - set(payloads)]
             report = checked(staging, stage_sha, staged_overlap, stage_overlap, retained)
         else:
-            stage_sha = journal['staging_cleanup']['parent']
+            stage_sha = cleanup_parent('staging')
         stage_final = stage_sha
         if migration and stage_repair and stage_repair['target'] == 'selected':
             stage_final = repair_commit(store, job_id, journal, 'staging', staging, payloads,
@@ -462,7 +474,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
             retained = [f for f in journal['public_retained'] if f['path'] in set(public_overlap) - set(payloads)]
             checked(public, public_sha, intermediate, public_overlap, retained)
         else:
-            public_sha = journal['public_cleanup']['parent']
+            public_sha = cleanup_parent('public')
         if migration and public_repair and public_repair['target'] == 'selected':
             intent = _verified_promotion(public.repo_id, staging, report, staged, payloads)
             public_sha = repair_commit(store, job_id, journal, 'public', public, payloads,
