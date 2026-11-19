@@ -523,7 +523,15 @@ def _reconstruct(settings, api):
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
-            p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
+            if manifest_digest(manifest) != data['snapshot_digest']:
+                # Final envelope installed but ledger still at validated: the
+                # frozen journal must bind BOTH documents, not just this ID.
+                from .releases.batch import _load
+                journal = _load(store, rid)
+                p._require(journal and journal.get('kind') == 'layout-s' and
+                           journal.get('final_manifest') == manifest, 'frozen_manifest_changed')
+                manifest = journal['manifest']
+                p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
             hashes = {ref['path']: ref['sha256'] for ref in
                       manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
             if manifest['schema_version'] == 'kapa-runtime-release/3':
