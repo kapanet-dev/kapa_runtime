@@ -20,7 +20,8 @@ carryover run uses no provider requests; the ledger, spool and original evidence
 must all survive state transfer. A leading pair that cannot fit on its own stops
 with `layout_s_single_pair_budget_exceeded`. A new permanent withdrawal stops
 routine work until supervised `withdraw-layout-s --apply` completes and activates
-its verified result. Unattended runs never grant maintenance rewrite or cap
+its verified result. A never-submitted daily intent or a queued observation may
+need the supervised reconciliation in the RUNBOOK. Unattended runs never grant maintenance rewrite or cap
 exceptions. Legacy v2 pending jobs must be finished before migration, not silently
 converted while a writer is running.
 

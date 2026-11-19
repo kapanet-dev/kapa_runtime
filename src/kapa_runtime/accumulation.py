@@ -162,13 +162,12 @@ def _plan(settings, store, resolved, policy, clock):
                            refresh_sla_shortfall=plan.refresh_due), budget, reference
         ordered = sorted(plan.items, key=lambda item: item.deal_ymd, reverse=True)
         accepted, deferred = admit_pairs(ordered, resolved)
-        plan = replace(plan, items=tuple(accepted))
-        if deferred:
-            # Retain planner order; coverage never advances for deferred pairs.
-            # The ordinary planner will reconsider the same due keys next day.
-            plan = replace(plan, items=tuple(accepted), deferred_pairs=tuple(deferred),
-                reserved_requests_per_service=len(accepted) * budget.requests_per_pair,
-                refresh_sla_shortfall=plan.refresh_sla_shortfall + sum(v.lane == 'refresh' for v in deferred))
+        from .planning import refresh_due_on
+        due = sum((when := refresh_due_on(item.deal_ymd, coverage.get(item.pair), plan.day))
+                  is not None and when <= plan.day for item in accepted)
+        plan = replace(plan, items=tuple(accepted), deferred_pairs=tuple(deferred),
+                       reserved_requests_per_service=len(accepted) * budget.requests_per_pair,
+                       refresh_sla_shortfall=max(0, plan.refresh_due - due))
     return plan, budget, reference
 
 
@@ -450,7 +449,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
         if row:
             data = json.loads(row[1])
             p._require(all(data.get(k) == v for k, v in binding.items()), "job_binding_changed")
-            p._require(data.get('kind') is None, 'resume_existing_job_required')
+            p._require(data.get('kind') is None and row[0] != 'withdrawal-retired', 'resume_existing_job_required')
             if row[0] == 'preparing' and data.get('s_candidate'):
                 from .releases.s_accumulation import finish_admission
                 return finish_admission(settings, store, job, data, parent_root)
@@ -465,12 +464,14 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
         else:
             _require_s_layout_for_new_job(parent)
             _new_job_id(settings, store, parent, job)
-            from .releases.s_accumulation import acquisition_scope, queued_inputs, require_no_withdrawal
+            from .releases.s_accumulation import (ADMISSION, acquisition_scope, check_queue, queued_inputs,
+                                                  require_no_withdrawal)
             is_s = parent['schema_version'] == 'kapa-runtime-release/3'
             if is_s:
                 require_no_withdrawal(store, parent)
             queued = queued_inputs(store) if is_s else []
             if queued:
+                check_queue(settings, store, parent, acquisition_scope(binding, policy), queued)
                 daily = replace(daily, items=tuple(PlannedPair(**v['pair']) for v in queued),
                                 deferred_pairs=(), reserved_requests_per_service=0,
                                 refresh_sla_shortfall=daily.refresh_due)
@@ -482,8 +483,17 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
             data = {**binding, "plan": asdict(daily), "plan_digest": digest(asdict(daily)),
                     "requests_per_attempt": {s: policy["services"][s]["max_requests"] for s in SERVICES}}
             if is_s:
-                data.update(s_admission='kapa-s-admission/1', s_inputs=queued,
+                data.update(s_admission=ADMISSION, s_inputs=queued,
                             s_scope=acquisition_scope(binding, policy))
+            if queued:
+                from .releases.s_accumulation import freeze
+                try:
+                    return freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy,
+                                  new_carry=True)
+                except p.PipelineError as exc:
+                    if exc.error_code != 'layout_s_single_pair_budget_exceeded':
+                        raise
+                    return {'state': 'paused', 'error_code': exc.error_code, 'completed_pairs': 0}
             con.execute("BEGIN IMMEDIATE")
             try:
                 con.execute("INSERT INTO collection_jobs VALUES (?,'running',?)", (job, _dump(data)))
