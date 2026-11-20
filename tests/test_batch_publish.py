@@ -169,6 +169,28 @@ def test_v2_journal_never_creates_resume_targets(publication, monkeypatch, damag
         publish_batch(settings, job_id='B', api=api)
 
 
+@pytest.mark.parametrize('method', ['repo_info', 'list_repo_files'])
+@pytest.mark.parametrize('status,reason', [(429, 'hub_rate_limited'), (503, 'hub_server'), (None, 'hub_network')])
+def test_v2_target_preflight_preserves_transient_reason(tmp_path, monkeypatch, method, status, reason):
+    import httpx
+    from kapa_runtime.releases.batch import _existing_v2_targets
+    api = MultiRepoApi()
+    api.create_repo('owner/staging', private=True)
+    staging = _HubWriter(api, 'owner', 'staging', role='market')
+    public = _HubWriter(api, 'owner', 'market', role='market')
+    journal = dict(staging=dict(repo=staging.repo_id), public=dict(repo=public.repo_id))
+    def unavailable(*args, **kwargs):
+        if status is None:
+            raise httpx.ConnectTimeout('private diagnostic')
+        request = httpx.Request('GET', 'https://example.invalid')
+        raise httpx.HTTPStatusError('private diagnostic', request=request, response=httpx.Response(status, request=request))
+    monkeypatch.setattr(api, method, unavailable)
+    forbid_hub_writes(api, monkeypatch)
+    with StateStore(tmp_path / 'ledger.sqlite') as store, pytest.raises(PublishError) as error:
+        _existing_v2_targets(store, journal, staging, public, tmp_path / 'cache')
+    assert error.value.reason == reason and str(error.value) == 'Publication target check failed'
+
+
 def test_rate_limit_stops_and_resumes(publication):
     import httpx
     settings, api = publication
