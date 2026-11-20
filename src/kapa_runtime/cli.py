@@ -248,6 +248,8 @@ def main(argv=None) -> int:
         output, code = {"status": "error", "error_code": "configuration_error"}, 2
     except pipeline.PipelineError as exc:
         output, code = {"status": "error", "error_code": exc.error_code}, 1
+        if isinstance(exc, pipeline.AmbiguousRestoreReceipt):
+            output['reason'] = 'public_restore_receipt_ambiguous'
         if hasattr(exc, "blockers"):
             output["blockers"] = exc.blockers
     except PublishError as exc:
