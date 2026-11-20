@@ -15,7 +15,7 @@ from huggingface_hub.errors import RepositoryNotFoundError
 
 from kapa_runtime import pipeline as p
 from kapa_runtime.config import RuntimeSettings
-from kapa_runtime.releases.hf import _HubWriter
+from kapa_runtime.releases.hf import _HubWriter, PublishError
 from kapa_runtime.releases.manifest import dump_manifest, load_manifest
 from kapa_runtime.storage.state import StateStore
 from test_hf_publish import FakeSecret, manifest_for
@@ -103,7 +103,6 @@ def test_private_verification_precedes_public_promotion(settings, failure):
     elif failure == 'public_verify':
         # A persistent read fault also prevents proving this is still a legacy
         # destination. Preserve the pending restore rather than blindly deleting.
-        from kapa_runtime.releases.hf import PublishError
         with pytest.raises(PublishError) as error:
             p.publish(settings, release_id='r1', api=api)
         assert error.value.reason == 'layout_s_legacy_writer_refused'
@@ -208,17 +207,31 @@ def test_failed_public_candidate_restores_previous_active_inventory(settings):
     active = settings.active_manifest.read_bytes()
     collected(settings, 'r2')
     p.build(settings, release_id='r2')
-    # Fail only the new public commit, not the old revision verification.
+    # While the failed candidate's pinned root is unreadable, even a journaled
+    # restoration must wait: it cannot prove the target is still legacy.
+    candidate = format(4, '040x')
     original = api.hf_hub_download
     def download(repo, name, *, revision, **kwargs):
-        if repo == 'owner/data' and revision == format(4, '040x'):
+        if repo == 'owner/data' and revision == candidate:
             raise OSError('synthetic candidate failure')
         return original(repo, name, revision=revision, **kwargs)
     api.hf_hub_download = download
-    with pytest.raises(p.PipelineError, match='public_promotion_restored_quarantined'):
+    with pytest.raises(PublishError) as error:
+        p.publish(settings, release_id='r2', api=api)
+    assert error.value.reason == 'layout_s_legacy_writer_refused'
+    assert api.repos['owner/data']['sha'] == candidate
+    assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('r2')['public_commit_sha'] == candidate
+
+    api.hf_hub_download = original
+    with pytest.raises(p.PipelineError, match='^public_promotion_restored_quarantined$'):
         p.publish(settings, release_id='r2', api=api)
     assert api.repos['owner/data']['files'] == inventory
     assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('r2')['state'] == 'quarantined'
+        assert store.promotion('r2') is None
 
 
 @pytest.mark.parametrize('fail', [False, True])
