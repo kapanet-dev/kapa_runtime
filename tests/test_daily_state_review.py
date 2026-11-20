@@ -359,6 +359,52 @@ def test_restore_verification_is_not_weakened(publication, monkeypatch, tamper):
     assert not (restored.data_root / b.RECEIPT).exists()
 
 
+@pytest.mark.parametrize('tamper', [None, 'manifest', 'final_manifest', 'kind'])
+def test_cold_resume_v2_final_envelope_before_published(publication, monkeypatch, tamper):
+    from kapa_runtime.releases.batch import _load, _save, publish_batch
+    settings, api = publication
+    transition = StateStore.transition_release
+
+    def interrupt(store, rid, state, evidence):
+        if rid == 'B' and state == 'published':
+            raise KeyboardInterrupt
+        return transition(store, rid, state, evidence)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(StateStore, 'transition_release', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    with StateStore(settings.state_db) as store:
+        journal = _load(store, 'B')
+        assert journal['final_manifest'] == p._read_manifest(settings.manifests_dir / 'B.json')
+        assert store.get_release('B')['state'] == 'uploaded-candidate'
+        if tamper:
+            if tamper == 'kind':
+                journal['kind'] = 'layout-s'
+            else:
+                journal[tamper]['quality']['test_tampered'] = True
+            _save(store, 'B', journal)  # Valid journal/spool hashes, inconsistent contents.
+
+    api.create_repo('owner/state', private=True)
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    monkeypatch.setattr(b, '_writer', lambda *a: _HubWriter(api, 'owner', 'state', role='state',
+        secret_values=lambda: [Secret('TESTKEY-not-real')]))
+    b.push(settings, initial=True, api=api)
+    restored = copy_settings(settings, 'restore-v2-final')
+    count = len(api.commits)
+    if tamper:
+        with pytest.raises(p.PipelineError, match='^frozen_manifest_changed$'):
+            b.pull(restored, api=api)
+        assert not restored.state_db.exists()
+        assert not (restored.data_root / b.RECEIPT).exists()
+    else:
+        b.pull(restored, api=api)
+        result = publish_batch(restored, job_id='B', api=api)
+        assert result == dict(state='published', release_id='B', commit_sha=journal['public']['sha'])
+        p._verify_local(restored.snapshots_dir / 'B', journal['final_manifest'])
+    assert len(api.commits) == count
+
+
 def test_restore_published_job_awaiting_activation(publication, monkeypatch):
     from kapa_runtime.releases.batch import publish_batch
     settings, api = publication
