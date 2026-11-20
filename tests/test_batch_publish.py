@@ -361,6 +361,29 @@ def test_batch_restore_checks_journals_before_writing(pending_batch_restore, com
         assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
 
 
+def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypatch, capsys):
+    from kapa_runtime import cli
+    settings, api = pending_batch_restore
+    # Reproduce the old checkpoint: actual restore CAS acknowledged, but only
+    # the new HEAD (not the original candidate) was saved in the promotion.
+    with StateStore(settings.state_db) as store:
+        pending = store.promotion('B')
+        authority = store._restoration_authority('B', pending['repo_id'])
+        writer = a.p._publisher(settings, api, restoration=authority)
+        pending['public_commit_sha'] = writer._restore_journal()
+        store.save_promotion('B', pending)
+        before = list(store._connection.iterdump())
+    active = settings.active_manifest.read_bytes()
+    forbid_hub_writes(api, monkeypatch)
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda *args: settings)
+    assert cli.main(['activate', '--release-id', 'B']) == 1
+    assert json.loads(capsys.readouterr().out) == dict(status='error',
+        error_code='public_restore_journal_mismatch', reason='public_restore_receipt_ambiguous')
+    with StateStore(settings.state_db) as store:
+        assert list(store._connection.iterdump()) == before
+    assert settings.active_manifest.read_bytes() == active
+
+
 def test_batch_restore_cleanup_is_atomic(pending_batch_restore):
     import sqlite3
     settings, api = pending_batch_restore
