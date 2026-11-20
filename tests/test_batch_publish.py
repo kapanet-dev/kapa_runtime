@@ -46,7 +46,8 @@ def publication(setup, monkeypatch):
         store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
-        return _HubWriter(api, 'owner', 'data-staging' if staging else 'data', role='market',
+        name = settings.hf_repos['market']
+        return _HubWriter(api, 'owner', settings.hf_staging_names.get('market', name + '-staging') if staging else name, role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -140,6 +141,32 @@ def test_lost_response(publication, crash):
     result = publish_batch(settings, job_id='B', api=api)
     assert result['state'] == 'published'
     assert len(api.commits) == 4
+
+
+def forbid_hub_writes(api, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail('unexpected Hub write during recovery')
+    for name in ('create_repo', 'create_commit', 'create_tag', 'delete_tag', 'delete_repo', 'update_repo_settings'):
+        monkeypatch.setattr(api, name, forbidden, raising=False)
+
+
+@pytest.mark.parametrize('damage,code', [('missing', 'publication_target_unavailable'),
+                                          ('renamed', 'publication_target_changed')])
+def test_v2_journal_never_creates_resume_targets(publication, monkeypatch, damage, code):
+    settings, api = publication
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as fault:
+        fault.setattr(api, 'create_commit', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    if damage == 'missing':
+        del api.repos['owner/data-staging']
+    else:
+        settings = replace(settings, hf_staging_names={'market': 'other-staging'})
+    forbid_hub_writes(api, monkeypatch)
+    with pytest.raises(a.p.PipelineError, match='^' + code + '$'):
+        publish_batch(settings, job_id='B', api=api)
 
 
 def test_rate_limit_stops_and_resumes(publication):
