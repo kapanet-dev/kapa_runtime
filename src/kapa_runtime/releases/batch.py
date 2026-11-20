@@ -167,6 +167,23 @@ def _envelope(manifest, repo, sha, candidate_hash, staging=None):
     return result
 
 
+def _existing_v2_targets(store, journal, staging, public, cache):
+    from .. import pipeline as p
+    targets = (('staging', staging), ('public', public))
+    for phase, writer in targets:
+        record = journal.get(phase)
+        p._require(isinstance(record, dict) and record.get('repo') == writer.repo_id,
+                   'publication_target_changed')
+    for _, writer in targets:
+        # A 404 during recovery is missing evidence, never creation authority.
+        try:
+            writer._require_legacy_target(store, cache)
+        except PublishError:
+            raise
+        except Exception:
+            raise p.PipelineError('publication_target_unavailable') from None
+
+
 def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None):
     from .. import pipeline as p, accumulation as a
     from .s_recovery import unresolved
@@ -211,6 +228,8 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 p._require(pin['repo_id'] == stage.repo_id == journal['staging']['repo'], 'publication_target_changed')
                 stage._verify_inventory(pin['commit_sha'], payloads, settings.cache_dir / (job_id + '-recovery'))
             else:
+                stage = p._publisher(settings, api, staging=True)
+                _existing_v2_targets(store, journal, stage, writer, settings.cache_dir / 'legacy-target')
                 sha = journal['public']['sha']
             writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
             writer._require_head(sha)
@@ -288,7 +307,10 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         staging.verification_session = public.verification_session
         # Dry-run never creates a repository or sends a commit. Existing targets
         # are required so counts are exact, not estimates against an empty tree.
-        if not dry_run:
+        if journal is not None:
+            p._require(not dry_run, 'recovery_required')
+            _existing_v2_targets(store, journal, staging, public, settings.cache_dir / 'legacy-target')
+        elif not dry_run:
             staging.ensure_private_repo()
             public.ensure_private_repo()
             for writer in (staging, public):
@@ -327,9 +349,6 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 public=dict(repo=public.repo_id, parent=public_parent, tombstones=sorted(tombstones)))
             _save(store, job_id, journal)
         else:
-            p._require(not dry_run, 'recovery_required')
-            p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
-                       'publication_target_changed')
             payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
         # Persist the verified collection/build guards before exposing any bytes.
         if store.get_release(job_id) is None:
