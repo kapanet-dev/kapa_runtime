@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from .hf import PublishError, InventoryMismatch, _verified_promotion
-from .manifest import dumps_manifest, manifest_digest, relative_path
+from .manifest import SHA, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -167,6 +167,49 @@ def _envelope(manifest, repo, sha, candidate_hash, staging=None):
     return result
 
 
+def _v2_final_pins(journal, final):
+    """A final envelope freezes both receipts; an attempted CAS is not a receipt."""
+    from .. import pipeline as p
+    pins = {}
+    for phase in ('staging', 'public'):
+        record = journal.get(phase)
+        p._require(isinstance(record, dict) and isinstance(record.get('sha'), str) and
+                   SHA.fullmatch(record['sha']) and isinstance(record.get('repo'), str) and record['repo'],
+                   'v2_final_receipt_mismatch')
+        pins[phase] = dict(repo_id=record['repo'], commit_sha=record['sha'])
+    p._require(final.get('staging_revision') == pins['staging'] and
+               final.get('hugging_face_revisions') == [pins['public']], 'v2_final_receipt_mismatch')
+    return pins
+
+
+def _verify_v2_final(settings, store, journal, final, staging, public):
+    """Read-only at both destinations. Never adopt HEAD or reissue a CAS."""
+    from .. import pipeline as p
+    pins = _v2_final_pins(journal, final)
+    cache = settings.cache_dir / 'v2-final-check'
+    _existing_v2_targets(store, journal, staging, public, cache)
+    targets = ((staging, pins['staging']['commit_sha']), (public, pins['public']['commit_sha']))
+    for writer, sha in targets:
+        writer._require_head(sha)
+    spool = Spool(store.path.parent / 'publication-spool')
+    payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
+    frozen = journal['manifest']
+    candidate = dumps_manifest(frozen).encode()
+    root_hash = hashlib.sha256(candidate).hexdigest()
+    p._require(payloads.get('manifests/release.json') == candidate and
+               manifest_digest(final) == manifest_digest(_envelope(frozen, public.repo_id,
+                   pins['public']['commit_sha'], root_hash, pins['staging'])), 'v2_final_envelope_mismatch')
+    staged = _envelope(frozen, staging.repo_id, pins['staging']['commit_sha'], root_hash)
+    for (writer, sha), envelope in zip(targets, (staged, final), strict=True):
+        p._require(store.repository_evidence(writer.repo_id) is not None, 'v2_final_inventory_unverified')
+        report = writer.verify(sha, envelope, cache, previous_files=journal['retained'], evidence_store=store)
+        p._require(report.passed and {name: digest for name, digest, _ in report.verified_inventory} ==
+                   {e['path']: e['sha256'] for e in journal['inventory']}, 'v2_final_inventory_unverified')
+    for writer, sha in targets:
+        writer._require_head(sha)
+    return pins['public']['commit_sha']
+
+
 def _existing_v2_targets(store, journal, staging, public, cache):
     from .. import pipeline as p
     targets = (('staging', staging), ('public', public))
@@ -199,6 +242,8 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
         p._require(not s_journal or not s_journal.get('rollback_requested'), 'layout_s_resume_original_command_required')
         if store.pending_promotions():
+            p._require(not (s_journal and 'final_manifest' in s_journal and 'kind' not in s_journal),
+                       'v2_final_ledger_mismatch')
             p._require(not dry_run, 'recovery_required')
             p._restore_public(settings, store, job_id, api)
         pending = [r[0] for r in store._connection.execute('SELECT job_id FROM batch_publications')]
@@ -217,23 +262,24 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             p._require(final == journal.get('final_manifest'), 'publication_ledger_conflict')
             writer = p._publisher(settings, api)
             p._require(not dry_run, 'recovery_required')
-            p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
-            spool = Spool(settings.state_db.parent / 'publication-spool')
-            payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
-            if journal.get('kind') == 'layout-s':
+            if final['schema_version'] == 'kapa-runtime-release/2':
+                p._require('kind' not in journal and manifest_digest(journal['manifest']) == data.get('snapshot_digest'),
+                           'frozen_manifest_changed')
+                stage = p._publisher(settings, api, staging=True)
+                sha = _verify_v2_final(settings, store, journal, final, stage, writer)
+            else:
+                p._require(journal.get('kind') == 'layout-s', 'publication_ledger_conflict')
+                p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
+                spool = Spool(settings.state_db.parent / 'publication-spool')
+                payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
                 p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
                 sha = final['hugging_face_revisions'][0]['commit_sha']
                 stage = p._publisher(settings, api, staging=True, read_only=True)
                 pin = final['staging_revision']
                 p._require(pin['repo_id'] == stage.repo_id == journal['staging']['repo'], 'publication_target_changed')
                 stage._verify_inventory(pin['commit_sha'], payloads, settings.cache_dir / (job_id + '-recovery'))
-            else:
-                stage = p._publisher(settings, api, staging=True)
-                _existing_v2_targets(store, journal, stage, writer, settings.cache_dir / 'legacy-target')
-                sha = journal['public']['sha']
-            writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
-            writer._require_head(sha)
-            if journal.get('kind') == 'layout-s':
+                writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
+                writer._require_head(sha)
                 stage._require_head(pin['commit_sha'])
             store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
             store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
@@ -271,6 +317,17 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         # A completed remote transaction may need only its ledger finalization.
         frozen = journal['manifest'] if journal else m
         p._require(m == frozen or (journal and m == journal.get('final_manifest')), 'frozen_manifest_changed')
+        finishing = journal is not None and 'final_manifest' in journal
+        if finishing:
+            p._require(not dry_run, 'recovery_required')
+            p._require('kind' not in journal and m['release_id'] == job_id and
+                       isinstance(journal['final_manifest'], dict) and
+                       manifest_digest(m) == manifest_digest(journal['final_manifest']),
+                       'v2_final_envelope_mismatch')
+            _v2_final_pins(journal, m)
+            p._require(release and release['state'] in ('validated', 'uploaded-candidate') and
+                       store._connection.execute('SELECT 1 FROM snapshot_parents WHERE release_id=?',
+                                                 (job_id,)).fetchone(), 'v2_final_ledger_mismatch')
         m = frozen
         p._require(manifest_digest(m) == data.get('snapshot_digest'), 'frozen_manifest_changed')
         pairs = sorted(({k: item[k] for k in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']),
@@ -305,6 +362,22 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         staging = p._publisher(settings, api, staging=True)
         public = p._publisher(settings, api)
         staging.verification_session = public.verification_session
+        if finishing:
+            final = journal['final_manifest']
+            p._verify_local(root, final)
+            sha = _verify_v2_final(settings, store, journal, final, staging, public)
+            # All remote proofs completed. The only durable change is local ledger finalization.
+            with store._connection as con:
+                con.execute('BEGIN IMMEDIATE')
+                if release['state'] == 'validated':
+                    evidence = dict.fromkeys(REQUIRED_GUARDS[ReleaseState.UPLOADED_CANDIDATE], True)
+                    store.transition_release(job_id, 'uploaded-candidate', dict(evidence, job_id=job_id), _transaction=True)
+                evidence = dict.fromkeys(REQUIRED_GUARDS[ReleaseState.PUBLISHED], True)
+                store.transition_release(job_id, 'published', dict(evidence, job_id=job_id,
+                    published_manifest_sha256=manifest_digest(final)), _transaction=True)
+                con.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
+                con.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
+            return dict(state='published', release_id=job_id, commit_sha=sha)
         # Dry-run never creates a repository or sends a commit. Existing targets
         # are required so counts are exact, not estimates against an empty tree.
         if journal is not None:
