@@ -528,6 +528,11 @@ def _reconstruct(settings, api):
                 # Final envelope installed but ledger still at validated: the
                 # frozen journal must bind BOTH documents, not just this ID.
                 from .releases.batch import _load
+                # A built job need not have begun publication. In a fresh ledger
+                # even the journal table is absent, so no exception is authorized.
+                p._require(store._connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
+                ).fetchone(), 'frozen_manifest_changed')
                 journal = _load(store, rid)
                 p._require(journal and journal.get('kind') == 'layout-s' and
                            journal.get('final_manifest') == manifest, 'frozen_manifest_changed')
