@@ -176,8 +176,10 @@ def test_v2_target_preflight_preserves_transient_reason(tmp_path, monkeypatch, m
     from kapa_runtime.releases.batch import _existing_v2_targets
     api = MultiRepoApi()
     api.create_repo('owner/staging', private=True)
-    staging = _HubWriter(api, 'owner', 'staging', role='market')
-    public = _HubWriter(api, 'owner', 'market', role='market')
+    def secrets():
+        return [Secret('TESTKEY-not-real')]
+    staging = _HubWriter(api, 'owner', 'staging', role='market', secret_values=secrets)
+    public = _HubWriter(api, 'owner', 'market', role='market', secret_values=secrets)
     journal = dict(staging=dict(repo=staging.repo_id), public=dict(repo=public.repo_id))
     def unavailable(*args, **kwargs):
         if status is None:
