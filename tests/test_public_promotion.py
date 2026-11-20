@@ -234,6 +234,59 @@ def test_failed_public_candidate_restores_previous_active_inventory(settings):
         assert store.promotion('r2') is None
 
 
+@pytest.mark.parametrize('damage,reason', [('listed_404', 'legacy_root_not_found'),
+                                          ('bad_json', 'legacy_root_invalid')])
+def test_permanent_legacy_root_damage_refuses_same_id_without_writes(settings, monkeypatch, damage, reason):
+    settings = public_build(settings)
+    api = MultiRepoApi()
+    p.publish(settings, release_id='r1', api=api)
+    p.activate(settings, release_id='r1', api=api)
+    active = settings.active_manifest.read_bytes()
+    collected(settings, 'r2')
+    p.build(settings, release_id='r2')
+    commit, download = api.create_commit, api.hf_hub_download
+    candidate = None
+    root = 'manifests/release.json'
+
+    def promote(repo, **kwargs):
+        nonlocal candidate
+        result = commit(repo, **kwargs)
+        if repo == 'owner/data':
+            candidate = result.oid
+            if damage == 'bad_json':
+                api.repos[repo]['files'][root] = api.history[repo, candidate][root] = b'not JSON'
+        return result
+
+    def read(repo, name, *, revision, **kwargs):
+        if damage == 'listed_404' and (repo, revision, name) == ('owner/data', candidate, root):
+            request = httpx.Request('GET', 'https://example.invalid')
+            raise httpx.HTTPStatusError('missing', request=request, response=httpx.Response(404, request=request))
+        return download(repo, name, revision=revision, **kwargs)
+
+    monkeypatch.setattr(api, 'create_commit', promote)
+    monkeypatch.setattr(api, 'hf_hub_download', read)
+    # Interrupt after the actual candidate verification failure, before its restore.
+    with monkeypatch.context() as fault:
+        def interrupt(self):
+            raise SimulatedProcessExit
+        fault.setattr(_HubWriter, '_restore_journal', interrupt)
+        with pytest.raises(SimulatedProcessExit):
+            p.publish(settings, release_id='r2', api=api)
+    assert root in api.list_repo_files('owner/data', revision=candidate)
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('r2')['public_commit_sha'] == candidate
+        before = list(store._connection.iterdump())
+    writes = len(api.commits)
+    for _ in range(2):
+        with pytest.raises(PublishError, match='legacy write refused') as error:
+            p.publish(settings, release_id='r2', api=api)
+        assert error.value.reason == reason
+        assert len(api.commits) == writes and api.repos['owner/data']['sha'] == candidate
+        assert settings.active_manifest.read_bytes() == active
+        with StateStore(settings.state_db) as store:
+            assert list(store._connection.iterdump()) == before
+
+
 @pytest.mark.parametrize('fail', [False, True])
 def test_publication_before_first_activation_preserves_trusted_inventory(settings, monkeypatch, fail):
     settings = public_build(settings)
