@@ -359,6 +359,55 @@ def test_restore_verification_is_not_weakened(publication, monkeypatch, tamper):
     assert not (restored.data_root / b.RECEIPT).exists()
 
 
+@pytest.mark.parametrize('cold', [False, True], ids=['warm', 'cold'])
+def test_v2_final_journal_checkpoint_installs_exact_local_envelope(publication, monkeypatch, cold):
+    from kapa_runtime.releases import batch
+    from kapa_runtime.releases.manifest import dumps_manifest
+    from test_batch_publish import forbid_hub_writes
+    settings, api = publication
+    save = batch._save
+
+    def interrupt(store, job, journal):
+        save(store, job, journal)
+        if 'final_manifest' in journal:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as fault:
+        fault.setattr(batch, '_save', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            batch.publish_batch(settings, job_id='B', api=api)
+    with StateStore(settings.state_db) as store:
+        journal = batch._load(store, 'B')
+    if cold:
+        api.create_repo('owner/state', private=True)
+        settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+        monkeypatch.setattr(b, '_writer', lambda *args: _HubWriter(api, 'owner', 'state', role='state',
+            secret_values=lambda: [Secret('TESTKEY-not-real')]))
+        b.push(settings, initial=True, api=api)
+        settings = copy_settings(settings, 'before-final-install')
+        b.pull(settings, api=api)
+    forbid_hub_writes(api, monkeypatch)
+    path = settings.manifests_dir / 'B.json'
+    candidate = settings.snapshots_dir / 'B/manifests/release.json'
+    frozen = dumps_manifest(journal['manifest']).encode()
+    assert path.read_bytes() == frozen
+    assert not candidate.exists()
+    # Neither local install is allowed before both pinned inventories pass.
+    stage = journal['staging']
+    tree = api.history[stage['repo'], stage['sha']]
+    with monkeypatch.context() as fault:
+        fault.setitem(tree, 'README.md', b'corrupt')
+        with pytest.raises(p.PipelineError, match='^v2_final_inventory_unverified$'):
+            batch.publish_batch(settings, job_id='B', api=api)
+    assert path.read_bytes() == frozen and not candidate.exists()
+    assert batch.publish_batch(settings, job_id='B', api=api) == dict(state='published', release_id='B',
+        commit_sha=journal['public']['sha'])
+    assert path.read_bytes() == dumps_manifest(journal['final_manifest']).encode()
+    assert candidate.read_bytes() == frozen
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('B')['state'] == 'published' and batch._load(store, 'B') is None
+
+
 @pytest.fixture
 def interrupted_v2_final(publication, monkeypatch):
     from kapa_runtime.releases.batch import publish_batch
