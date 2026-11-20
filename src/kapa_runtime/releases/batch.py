@@ -10,7 +10,7 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from .hf import PublishError, InventoryMismatch, _verified_promotion
+from .hf import PublishError, InventoryMismatch, _error_reason, _verified_promotion
 from .manifest import SHA, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
@@ -223,8 +223,10 @@ def _existing_v2_targets(store, journal, staging, public, cache):
             writer._require_legacy_target(store, cache)
         except PublishError:
             raise
-        except Exception:
-            raise p.PipelineError('publication_target_unavailable') from None
+        except Exception as exc:
+            if getattr(getattr(exc, 'response', None), 'status_code', None) == 404:
+                raise p.PipelineError('publication_target_unavailable') from None
+            raise PublishError('Publication target check failed', reason=_error_reason(exc)) from None
 
 
 def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None):
