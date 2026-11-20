@@ -320,11 +320,12 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         finishing = journal is not None and 'final_manifest' in journal
         if finishing:
             p._require(not dry_run, 'recovery_required')
-            p._require('kind' not in journal and m['release_id'] == job_id and
-                       isinstance(journal['final_manifest'], dict) and
-                       manifest_digest(m) == manifest_digest(journal['final_manifest']),
+            final = journal['final_manifest']
+            p._require('kind' not in journal and m['release_id'] == job_id and isinstance(final, dict),
                        'v2_final_envelope_mismatch')
-            _v2_final_pins(journal, m)
+            install_final = manifest_digest(m) == data.get('snapshot_digest')
+            p._require(install_final or manifest_digest(m) == manifest_digest(final), 'v2_final_envelope_mismatch')
+            _v2_final_pins(journal, final)
             p._require(release and release['state'] in ('validated', 'uploaded-candidate') and
                        store._connection.execute('SELECT 1 FROM snapshot_parents WHERE release_id=?',
                                                  (job_id,)).fetchone(), 'v2_final_ledger_mismatch')
@@ -363,10 +364,19 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         public = p._publisher(settings, api)
         staging.verification_session = public.verification_session
         if finishing:
-            final = journal['final_manifest']
-            p._verify_local(root, final)
             sha = _verify_v2_final(settings, store, journal, final, staging, public)
-            # All remote proofs completed. The only durable change is local ledger finalization.
+            # _save precedes both local installs. Complete only what is missing;
+            # an existing snapshot root must already match, never repair it here.
+            if install_final:
+                candidate_path = root / 'manifests/release.json'
+                p._safe_path(candidate_path)
+                if not candidate_path.exists():
+                    candidate_path.parent.mkdir(exist_ok=True)
+                    _atomic_write(candidate_path, dumps_manifest(frozen).encode())
+            p._verify_local(root, final)
+            if install_final:
+                _atomic_write(settings.manifests_dir / (job_id + '.json'), dumps_manifest(final).encode())
+            # The installed envelope remains restartable until the ledger commits.
             with store._connection as con:
                 con.execute('BEGIN IMMEDIATE')
                 if release['state'] == 'validated':
