@@ -198,7 +198,8 @@ def dumps_manifest(manifest: dict) -> str:
     return _json(validate_manifest(manifest)) + "\n"
 
 
-def loads_manifest(text: str) -> dict:
+def _parse_manifest_json(text: str):
+    """Strict decode and metadata bounds only; callers must validate before use."""
     try:
         m = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
     except (ValueError, TypeError) as exc:
@@ -206,7 +207,11 @@ def loads_manifest(text: str) -> dict:
     if (isinstance(m, dict) and m.get("schema_version") == "kapa-runtime-release/2"
             and len(text.encode("utf-8")) > 16 * 1024 * 1024):
         raise ManifestError("Metadata limit exceeded")
-    return validate_manifest(m)
+    return m
+
+
+def loads_manifest(text: str) -> dict:
+    return validate_manifest(_parse_manifest_json(text))
 
 
 def load_manifest(path: Path) -> dict:
