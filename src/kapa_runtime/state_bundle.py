@@ -534,10 +534,17 @@ def _reconstruct(settings, api):
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
                 ).fetchone(), 'frozen_manifest_changed')
                 journal = _load(store, rid)
-                p._require(journal and journal.get('kind') == 'layout-s' and
-                           journal.get('final_manifest') == manifest, 'frozen_manifest_changed')
-                manifest = journal['manifest']
-                p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
+                schema = manifest['schema_version']
+                frozen = journal.get('manifest') if journal else None
+                final = journal.get('final_manifest') if journal else None
+                p._require(isinstance(frozen, dict) and isinstance(final, dict) and
+                           frozen.get('release_id') == manifest['release_id'] == rid and
+                           frozen.get('schema_version') == schema and (
+                               (schema == 'kapa-runtime-release/2' and 'kind' not in journal) or
+                               (schema == 'kapa-runtime-release/3' and journal.get('kind') == 'layout-s')) and
+                           manifest_digest(final) == manifest_digest(manifest) and
+                           manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
+                manifest = frozen
             hashes = {ref['path']: ref['sha256'] for ref in
                       manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
             if manifest['schema_version'] == 'kapa-runtime-release/3':
