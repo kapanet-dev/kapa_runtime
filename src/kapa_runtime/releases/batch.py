@@ -370,20 +370,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 store.transition_release(job_id, 'draft', {'job_id': job_id})
             store.save_promotion(job_id, dict(repo_id=public.repo_id, public_commit_sha=public_sha,
                 restore_inventory=journal['restore'], restore_digest=journal['restore_digest']))
-            authority = store._restoration_authority(job_id, public.repo_id)
-            restoring = p._publisher(settings, api, restoration=authority)
-            restore = spool.replay(journal['restore'], journal['restore_digest'], restoring)
-            restored_sha = restoring._restore_journal()
-            evidence = store.promotion(job_id)
-            evidence['public_commit_sha'] = restored_sha
-            store.save_promotion(job_id, evidence)
-            restoring._verify_inventory(restored_sha, restore, cache)
-            restoring._require_head(restored_sha)
-            store.transition_release(job_id, 'quarantined', {'reason': 'public_verification_failed_restored'})
-            store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job_id,))
-            store.finish_promotion(job_id)
-            store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
-            raise p.PipelineError('public_verification_failed_restored')
+            p._restore_public(settings, store, job_id, api, failure_code='public_verification_failed_restored')
         public._require_head(public_sha)
         journal['final_manifest'] = final
         _save(store, job_id, journal)
