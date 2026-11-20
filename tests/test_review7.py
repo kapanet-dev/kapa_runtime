@@ -68,24 +68,30 @@ def test_failed_enumeration_no_baseline(tmp_path):
         assert pub.verify(sha, manifest, tmp_path, evidence_store=store).passed
 
 
-def test_concurrent_head_change():
+@pytest.mark.parametrize('window', ['after_listing', 'at_commit'])
+def test_concurrent_head_change(window):
     api = MultiRepoApi()
     api.create_repo('owner/data', private=True)
     original_list = api.list_repo_files
-    original_commit = api.create_commit
     def race(repo_id, *, revision, **kwargs):
         assert revision == 'a' * 40
         result = original_list(repo_id, revision=revision, **kwargs)
-        api.repos[repo_id]['sha'] = 'f' * 40
+        if window == 'after_listing':
+            api.repos[repo_id]['sha'] = 'f' * 40
         return result
     def commit(repo_id, *, parent_commit, **kwargs):
-        assert parent_commit == 'a' * 40
-        if parent_commit != api.repos[repo_id]['sha']:
-            raise ValueError('concurrent change')
-        return original_commit(repo_id, **kwargs)
+        assert window == 'at_commit'  # An already observed head change must stop locally.
+        api.repos[repo_id]['sha'] = 'f' * 40
+        assert parent_commit == 'a' * 40 and parent_commit != api.repos[repo_id]['sha']
+        raise ValueError('concurrent change')  # Hub rejects the stale CAS parent.
     api.list_repo_files, api.create_commit = race, commit
-    with pytest.raises(ValueError, match='concurrent'):
-        publisher(api)._replace_files({'data.json': b'{}'})
+    if window == 'after_listing':
+        with pytest.raises(PublishError, match='^Default-branch head changed$') as error:
+            publisher(api)._replace_files({'data.json': b'{}'})
+        assert error.value.reason == 'layout_s_foreign_head'
+    else:
+        with pytest.raises(ValueError, match='^concurrent change$'):
+            publisher(api)._replace_files({'data.json': b'{}'})
     assert not api.commits
 
 
