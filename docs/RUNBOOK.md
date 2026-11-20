@@ -889,6 +889,20 @@ approved migration rather than creating another legacy release.
    oversized pair/build stops with `layout_s_actual_pair_budget_exceeded`, preserving
    collected evidence instead of relabeling, recollecting or splitting a producer.
 
+### Ambiguous legacy batch restoration receipt
+
+`public_restore_journal_mismatch` with reason `public_restore_receipt_ambiguous`
+means the promotion SHA differs from the batch journal's candidate SHA and there
+is no `restored_from_sha`. An unreleased journal format had this shape after a
+restore CAS; a conflicting journal looks identical. Stop all writers and keep
+ACTIVE and both journals. On a closed backup, use the read-only checks below to
+compare the candidate, the recorded promotion SHA and the actual public HEAD.
+At the promotion SHA, compare the **entire** pinned path/size/hash inventory to
+the frozen restore spool and independently verified previous inventory. Record
+both SHAs and all discrepancies for owner review. Even an exact match does not
+authorize journal migration, another CAS, quarantine or clearance. Do not edit
+the receipt; there is no automated recovery for this format.
+
 ### Legacy candidate at HEAD but its root cannot be verified
 
 Use this procedure **before cutover** if public candidate verification failed and
