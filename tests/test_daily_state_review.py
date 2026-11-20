@@ -359,9 +359,9 @@ def test_restore_verification_is_not_weakened(publication, monkeypatch, tamper):
     assert not (restored.data_root / b.RECEIPT).exists()
 
 
-@pytest.mark.parametrize('tamper', [None, 'manifest', 'final_manifest', 'kind'])
-def test_cold_resume_v2_final_envelope_before_published(publication, monkeypatch, tamper):
-    from kapa_runtime.releases.batch import _load, _save, publish_batch
+@pytest.fixture
+def interrupted_v2_final(publication, monkeypatch):
+    from kapa_runtime.releases.batch import publish_batch
     settings, api = publication
     transition = StateStore.transition_release
 
@@ -374,6 +374,18 @@ def test_cold_resume_v2_final_envelope_before_published(publication, monkeypatch
         fault.setattr(StateStore, 'transition_release', interrupt)
         with pytest.raises(KeyboardInterrupt):
             publish_batch(settings, job_id='B', api=api)
+    api.create_repo('owner/state', private=True)
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    monkeypatch.setattr(b, '_writer', lambda *a: _HubWriter(api, 'owner', 'state', role='state',
+        secret_values=lambda: [Secret('TESTKEY-not-real')]))
+    return settings, api
+
+
+@pytest.mark.parametrize('tamper', [None, 'manifest', 'final_manifest', 'kind'])
+def test_cold_resume_v2_final_envelope_before_published(interrupted_v2_final, monkeypatch, tamper):
+    from kapa_runtime.releases.batch import _load, _save, publish_batch
+    from test_batch_publish import forbid_hub_writes
+    settings, api = interrupted_v2_final
     with StateStore(settings.state_db) as store:
         journal = _load(store, 'B')
         assert journal['final_manifest'] == p._read_manifest(settings.manifests_dir / 'B.json')
@@ -385,11 +397,8 @@ def test_cold_resume_v2_final_envelope_before_published(publication, monkeypatch
                 journal[tamper]['quality']['test_tampered'] = True
             _save(store, 'B', journal)  # Valid journal/spool hashes, inconsistent contents.
 
-    api.create_repo('owner/state', private=True)
-    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
-    monkeypatch.setattr(b, '_writer', lambda *a: _HubWriter(api, 'owner', 'state', role='state',
-        secret_values=lambda: [Secret('TESTKEY-not-real')]))
     b.push(settings, initial=True, api=api)
+    forbid_hub_writes(api, monkeypatch)
     restored = copy_settings(settings, 'restore-v2-final')
     count = len(api.commits)
     if tamper:
@@ -399,10 +408,99 @@ def test_cold_resume_v2_final_envelope_before_published(publication, monkeypatch
         assert not (restored.data_root / b.RECEIPT).exists()
     else:
         b.pull(restored, api=api)
+        from importlib import import_module
+        monkeypatch.setattr(import_module('kapa_runtime.releases.activate'), '_atomic_write',
+                            lambda *args: pytest.fail('finalization rewrote a manifest'))
         result = publish_batch(restored, job_id='B', api=api)
         assert result == dict(state='published', release_id='B', commit_sha=journal['public']['sha'])
         p._verify_local(restored.snapshots_dir / 'B', journal['final_manifest'])
     assert len(api.commits) == count
+
+
+@pytest.mark.parametrize('phase', ['staging', 'public'])
+@pytest.mark.parametrize('head', ['identical_tree', 'cas_parent'])
+def test_v2_final_never_adopts_or_recommits(interrupted_v2_final, monkeypatch, phase, head):
+    from kapa_runtime.releases.batch import _load, _save, publish_batch
+    from test_batch_publish import forbid_hub_writes
+    settings, api = interrupted_v2_final
+    b.push(settings, initial=True, api=api)
+    restored = copy_settings(settings, 'final-pins')
+    b.pull(restored, api=api)
+    with StateStore(restored.state_db) as store:
+        journal = _load(store, 'B')
+        entry = journal[phase]
+        repo = entry['repo']
+    if head == 'identical_tree':
+        api.create_commit(repo, operations=[])
+    else:
+        api.repos[repo].update(sha=entry['parent'], files=dict(api.history[repo, entry['parent']]))
+    forbid_hub_writes(api, monkeypatch)
+    path = restored.manifests_dir / 'B.json'
+    local_root = restored.snapshots_dir / 'B/manifests/release.json'
+    original = path.read_bytes(), local_root.read_bytes(), restored.active_manifest.read_bytes()
+    # With or without a recorded receipt, neither moved head may be adopted.
+    for missing in (False, True):
+        with StateStore(restored.state_db) as store:
+            if missing:
+                del entry['sha']
+                assert entry['attempted']
+                _save(store, 'B', journal)
+            before = list(store._connection.iterdump())
+        if missing:
+            with pytest.raises(p.PipelineError, match='^v2_final_receipt_mismatch$'):
+                publish_batch(restored, job_id='B', api=api)
+        else:
+            from kapa_runtime.releases.hf import PublishError
+            with pytest.raises(PublishError) as error:
+                publish_batch(restored, job_id='B', api=api)
+            assert error.value.reason == 'layout_s_foreign_head'
+        with StateStore(restored.state_db) as store:
+            assert list(store._connection.iterdump()) == before
+        assert (path.read_bytes(), local_root.read_bytes(), restored.active_manifest.read_bytes()) == original
+
+
+@pytest.mark.parametrize('damage,code', [('missing_staging', 'publication_target_unavailable'),
+                                          ('renamed_staging', 'publication_target_changed'),
+                                          ('bad_staging_bytes', 'v2_final_inventory_unverified'),
+                                          ('bad_public_bytes', 'v2_final_inventory_unverified')])
+def test_cold_v2_final_requires_both_original_targets(interrupted_v2_final, monkeypatch, damage, code):
+    from kapa_runtime.releases.batch import publish_batch
+    from test_batch_publish import forbid_hub_writes
+    settings, api = interrupted_v2_final
+    b.push(settings, initial=True, api=api)
+    restored = copy_settings(settings, 'final-targets')
+    b.pull(restored, api=api)
+    if damage == 'missing_staging':
+        del api.repos['owner/data-staging']
+    elif damage == 'renamed_staging':
+        restored = replace(restored, hf_staging_names={'market': 'other-staging'})
+    else:
+        repo = 'owner/data' if damage == 'bad_public_bytes' else 'owner/data-staging'
+        api.history[repo, api.repos[repo]['sha']]['README.md'] = b'different bytes'
+    forbid_hub_writes(api, monkeypatch)
+    with StateStore(restored.state_db) as store:
+        before = list(store._connection.iterdump())
+    with pytest.raises(p.PipelineError, match='^' + code + '$'):
+        publish_batch(restored, job_id='B', api=api)
+    with StateStore(restored.state_db) as store:
+        assert list(store._connection.iterdump()) == before
+
+
+def test_cold_pull_rejects_v2_final_without_receipt(interrupted_v2_final, monkeypatch):
+    from kapa_runtime.releases.batch import _load, _save
+    from test_batch_publish import forbid_hub_writes
+    settings, api = interrupted_v2_final
+    with StateStore(settings.state_db) as store:
+        journal = _load(store, 'B')
+        del journal['public']['sha']
+        _save(store, 'B', journal)
+    b.push(settings, initial=True, api=api)
+    forbid_hub_writes(api, monkeypatch)
+    restored = copy_settings(settings, 'missing-final-pin')
+    with pytest.raises(p.PipelineError, match='^v2_final_receipt_mismatch$'):
+        b.pull(restored, api=api)
+    assert not restored.state_db.exists()
+    assert not (restored.manifests_dir / 'B.json').exists()
 
 
 def test_restore_published_job_awaiting_activation(publication, monkeypatch):
