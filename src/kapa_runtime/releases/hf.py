@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from huggingface_hub.errors import RepositoryNotFoundError
 
-from .manifest import SHA, loads_manifest, manifest_digest, relative_path, validate_manifest
+from .manifest import SHA, _parse_manifest_json, manifest_digest, relative_path, validate_manifest
 
 
 class PublishError(ValueError):
@@ -31,7 +31,8 @@ class PublishError(ValueError):
                          "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
                          "layout_s_tag_unverified", "layout_s_verification_incomplete",
                          "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
-                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_history_inconclusive", "layout_s_legacy_writer_refused"})
+                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_history_inconclusive",
+                         "layout_s_legacy_writer_refused", "legacy_root_not_found", "legacy_root_invalid"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
@@ -665,11 +666,25 @@ class _HubWriter:
             try:
                 body = download_bytes(self.api, self.repo_id, 'manifests/release.json',
                     revision=head, cache_dir=cache, token=self._read_token)
-                root = loads_manifest(body.decode('utf-8'))
-                legacy = root['schema_version'] in ('kapa-runtime-release/1', 'kapa-runtime-release/2')
-            except Exception:
-                legacy = False
-            if not legacy:
+            except Exception as exc:
+                reason = _error_reason(exc)
+                if reason == 'hub_not_found':
+                    raise PublishError('Listed root not found at pinned head; legacy write refused',
+                                       reason='legacy_root_not_found') from None
+                raise PublishError('Legacy destination not proven: pinned root read failed',
+                    reason=reason if reason != 'unknown' else 'layout_s_legacy_writer_refused') from None
+            try:
+                root = _parse_manifest_json(body.decode('utf-8'))
+                # A declaration suffices to refuse S, never to authorize legacy.
+                if isinstance(root, dict) and root.get('schema_version') == 'kapa-runtime-release/3':
+                    raise PublishError('Destination declares S', reason='layout_s_legacy_writer_refused')
+                root = validate_manifest(root)
+            except PublishError:
+                raise
+            except (ValueError, TypeError, KeyError, RecursionError):
+                raise PublishError('Invalid manifest at pinned head; legacy write refused',
+                                   reason='legacy_root_invalid') from None
+            if root['schema_version'] not in ('kapa-runtime-release/1', 'kapa-runtime-release/2'):
                 raise PublishError('Legacy destination not proven', reason='layout_s_legacy_writer_refused')
         self._require_head(head)
 

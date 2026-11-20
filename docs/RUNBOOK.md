@@ -889,6 +889,82 @@ approved migration rather than creating another legacy release.
    oversized pair/build stops with `layout_s_actual_pair_budget_exceeded`, preserving
    collected evidence instead of relabeling, recollecting or splitting a producer.
 
+### Legacy candidate at HEAD but its root cannot be verified
+
+Use this procedure **before cutover** if public candidate verification failed and
+restoration refused. Local ACTIVE still points to the last activated release;
+readers of the Hub default branch see the failed candidate. Do not activate it.
+Stop all writers, keep scheduling disabled, and preserve the closed ledger,
+ACTIVE, manifests, frozen spool and existing backups. Use only a read credential
+and a private incident directory for the checks below.
+
+1. Identify the release and candidate in the **closed backup**, not from the
+   branch name. For example, run `sqlite3 -readonly "$DB"` on the backed-up
+   `state/runtime.sqlite3` and inspect these fields (do not dump payloads):
+
+   ```sql
+   SELECT release_id, json_extract(data,'$.repo_id') AS repo,
+          json_extract(data,'$.public_commit_sha') AS expected_head,
+          json_extract(data,'$.restored_from_sha') AS already_restored_from,
+          json_extract(data,'$.staging_commit_sha') AS staging_sha,
+          json_extract(data,'$.journal_sha256') AS journal_digest
+   FROM public_promotions;
+   SELECT r.release_id, r.state, json_extract(e.value,'$.evidence.commit_sha') AS uploaded_sha,
+          json_extract(e.value,'$.evidence.staging_revision.commit_sha') AS private_sha
+   FROM releases r, json_each(r.guard_evidence) e
+   WHERE r.release_id IN (SELECT release_id FROM public_promotions)
+     AND json_extract(e.value,'$.state')='uploaded-candidate';
+   ```
+
+   Require exactly the expected pending promotion and full candidate SHA, **no
+   restore acknowledgement yet**, and the configured public/private target pair.
+   Verify the promotion digest against the backup. For v2, require the matching
+   `batch_publications` row, its hashed spool document, `public.sha`, both CAS
+   parents and `restore`/`restore_digest` matching that promotion. For a spool-backed
+   v2 journal, `SELECT job_id,json_extract(data,'$.document_blob.sha256') FROM batch_publications;`
+   identifies the document. On the backup, compare `sha256sum "$SPOOL/$DOCUMENT_SHA"`
+   with that digest; `jq '{public,staging,restore_digest}' "$SPOOL/$DOCUMENT_SHA"`
+   shows the pinned phases without dumping payloads. For v1, check
+   the uploaded-candidate receipt and the private staging SHA against the promotion;
+   its `restore_payloads` are the frozen previous bytes, not the failed candidate.
+   Verify the restore inventory (including retained files and attributes) against
+   the last verified public inventory and ledger-pinned previous revision. ACTIVE
+   alone is not a complete retained inventory. Stop if any evidence is missing.
+2. Set `REPO` and `CANDIDATE` from those records. Check live visibility, current
+   HEAD, and the **full path set at that same SHA**, for example:
+
+   ```sh
+   uv run --locked python -I -c 'import sys; from huggingface_hub import HfApi; r,s=sys.argv[1:]; a=HfApi(); i=a.repo_info(r,repo_type="dataset"); assert i.private is False and i.sha==s; print(*sorted(a.list_repo_files(r,repo_type="dataset",revision=s)),sep="\n")' "$REPO" "$CANDIDATE"
+   hf download "$REPO" manifests/release.json --repo-type dataset --revision "$CANDIDATE" --force-download --local-dir "$FRESH_DIR"
+   ```
+
+   If downloaded, check the root with `uv run --locked python -I -c 'import sys; from pathlib import Path; from kapa_runtime.releases.manifest import load_manifest; print(load_manifest(Path(sys.argv[1]))["schema_version"])' "$FRESH_DIR/manifests/release.json"`.
+   `legacy_root_not_found` means a **listed** root returned 404 at the pin;
+   `legacy_root_invalid` means the downloaded root did not parse/validate. Neither
+   alone proves permanent damage. Repeat the pinned read independently in a fresh
+   directory. A timeout, 429, 5xx, auth failure or inconclusive read is not proof
+   of corruption: resolve the read fault before considering any recovery write.
+3. Confirm ownership independently: the recorded candidate SHA must still equal
+   HEAD. Compare the enumerated candidate paths and hashes of all readable files
+   with the verified private staging inventory at its recorded SHA (use the same
+   pinned `hf download` form and `sha256sum` for files). Account for the root
+   discrepancy explicitly. Check prior published roots are v1/v2, the journal
+   belongs to this job, and neither the ledger nor either tree indicates S. An
+   unexpected path, unexplained difference, changed HEAD, ambiguous ownership or
+   any S binding stops this legacy procedure. Never use a title or listing alone.
+4. **Approval boundary: no write.** If root damage persists, give the owner the
+   two pins, verification results and exact proposed parent/path/hash delta.
+   Request a separately reviewed, parent-CAS repair plan; verify replacement
+   bytes at pinned staging before any retirement and verify the resulting public
+   SHA before local finalization. Recheck both heads before execution. Do not
+   force-reset, delete the root to make the guard pass, edit the ledger, clear the
+   journal, or start a new ID. A manual commit creates a new HEAD: its verified
+   SHA and the outstanding local journal need explicit reconciliation in that
+   approved plan, not a blind retry on the new HEAD. No automatic recovery command
+   is provided. If the original pinned root becomes readable and proves legacy without a write, retry
+   the **original command with the same ID** under supervision. This procedure is
+   not a way back to v2 after S cleanup.
+
 S uses separate fixed data/selection contracts and bounded expansion checks. The
 transaction verifier limits canonical payload **per file** to 256 MiB, not across
 national current data. Large months split deterministically into month-aligned
