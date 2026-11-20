@@ -888,7 +888,7 @@ def _check_batch_restore(store, rid, pending, target):
     job = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (rid,)).fetchone()
     frozen = journal.get('manifest', {})
     public = journal.get('public', {})
-    _require(job and job[0] == 'built' and 'kind' not in journal and 'restore_payloads' not in pending and
+    _require(job and job[0] in ('built', 'blocked') and 'kind' not in journal and 'restore_payloads' not in pending and
              frozen.get('schema_version') == 'kapa-runtime-release/2' and frozen.get('release_id') == rid and
              manifest_digest(frozen) == json.loads(job[1]).get('snapshot_digest') and public.get('repo') == target and
              journal.get('restore') == pending['restore_inventory'] and
@@ -898,7 +898,8 @@ def _check_batch_restore(store, rid, pending, target):
     if ('restored_from_sha' not in pending and isinstance(public.get('sha'), str) and
             re.fullmatch(r'[0-9a-fA-F]{40}', public['sha']) and public['sha'] != pending['public_commit_sha']):
         raise AmbiguousRestoreReceipt()
-    _require(public.get('sha') == pending.get('restored_from_sha', pending['public_commit_sha']),
+    # A blocked job can reach the diagnostic above, never restoration authority.
+    _require(job[0] == 'built' and public.get('sha') == pending.get('restored_from_sha', pending['public_commit_sha']),
              'public_restore_journal_mismatch')
 
 
