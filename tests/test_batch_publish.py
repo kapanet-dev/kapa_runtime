@@ -383,7 +383,8 @@ def test_batch_restore_checks_journals_before_writing(pending_batch_restore, com
         assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
 
 
-def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypatch, capsys):
+@pytest.mark.parametrize('blocked', [False, True], ids=['built', 'blocked-before-journal-cleanup'])
+def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypatch, capsys, blocked):
     from kapa_runtime import cli
     settings, api = pending_batch_restore
     # Reproduce the old checkpoint: actual restore CAS acknowledged, but only
@@ -394,6 +395,9 @@ def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypa
         writer = a.p._publisher(settings, api, restoration=authority)
         pending['public_commit_sha'] = writer._restore_journal()
         store.save_promotion('B', pending)
+        if blocked:
+            store.transition_release('B', 'quarantined', {'reason': 'public_verification_failed_restored'})
+            store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id='B'")
         before = list(store._connection.iterdump())
     active = settings.active_manifest.read_bytes()
     forbid_hub_writes(api, monkeypatch)
@@ -404,6 +408,19 @@ def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypa
     with StateStore(settings.state_db) as store:
         assert list(store._connection.iterdump()) == before
     assert settings.active_manifest.read_bytes() == active
+
+
+def test_blocked_batch_with_matching_candidate_cannot_restore(pending_batch_restore, monkeypatch):
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id='B'")
+        before = list(store._connection.iterdump())
+    forbid_hub_writes(api, monkeypatch)
+    with pytest.raises(a.p.PipelineError, match='^public_restore_journal_mismatch$') as error:
+        a.p.activate(settings, release_id='B', api=api)
+    assert not isinstance(error.value, a.p.AmbiguousRestoreReceipt)
+    with StateStore(settings.state_db) as store:
+        assert list(store._connection.iterdump()) == before
 
 
 def test_batch_restore_cleanup_is_atomic(pending_batch_restore):
