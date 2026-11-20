@@ -350,8 +350,11 @@ def test_restore_verification_is_not_weakened(publication, monkeypatch, tamper):
         api.history[('owner/data', revision)]['README.md'] = b'corrupt'
     b.push(settings, initial=True, api=api)
     restored = copy_settings(settings, 'restore-rejected')
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as error:
         b.pull(restored, api=api)
+    if tamper == 'frozen_manifest':
+        assert isinstance(error.value, p.PipelineError)
+        assert error.value.error_code == 'frozen_manifest_changed'
     assert not restored.state_db.exists()
     assert not (restored.data_root / b.RECEIPT).exists()
 
