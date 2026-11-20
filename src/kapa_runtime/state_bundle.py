@@ -523,6 +523,7 @@ def _reconstruct(settings, api):
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
+            final_candidate = None
             if manifest_digest(manifest) != data['snapshot_digest']:
                 # Final envelope installed but ledger still at validated: the
                 # frozen journal must bind BOTH documents, not just this ID.
@@ -543,7 +544,15 @@ def _reconstruct(settings, api):
                                (schema == 'kapa-runtime-release/3' and journal.get('kind') == 'layout-s')) and
                            manifest_digest(final) == manifest_digest(manifest) and
                            manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
-                manifest = frozen
+                if schema == 'kapa-runtime-release/2':
+                    from .releases.batch import _v2_final_pins
+                    from .releases.manifest import dumps_manifest
+                    _v2_final_pins(journal, final)
+                    # Rebuild the *final* local snapshot, including its hash-bound
+                    # candidate file, so publishing need not rewrite either manifest.
+                    final_candidate = dumps_manifest(frozen).encode()
+                else:
+                    manifest = frozen
             hashes = {ref['path']: ref['sha256'] for ref in
                       manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
             if manifest['schema_version'] == 'kapa-runtime-release/3':
@@ -551,6 +560,8 @@ def _reconstruct(settings, api):
                                for entry in resolve_snapshot_inventory(manifest, lambda name: _frozen_bytes(
                                    settings, rid, name, hashes[name]))})
             def load(name):
+                if final_candidate is not None and name == 'manifests/release.json':
+                    return final_candidate
                 return _frozen_bytes(settings, rid, name, hashes[name])
             for producer in sorted(producers(manifest, load)):
                 published(producer)
