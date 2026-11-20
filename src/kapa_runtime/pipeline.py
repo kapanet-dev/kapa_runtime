@@ -49,6 +49,12 @@ class PipelineError(ValueError):
         self.error_code = code
 
 
+class AmbiguousRestoreReceipt(PipelineError):
+    """A pre-deployment receipt and a conflicting journal have the same shape."""
+    def __init__(self):
+        super().__init__('public_restore_journal_mismatch')
+
+
 def _require(condition, code):
     if not condition:
         raise PipelineError(code)
@@ -885,9 +891,15 @@ def _check_batch_restore(store, rid, pending, target):
     _require(job and job[0] == 'built' and 'kind' not in journal and 'restore_payloads' not in pending and
              frozen.get('schema_version') == 'kapa-runtime-release/2' and frozen.get('release_id') == rid and
              manifest_digest(frozen) == json.loads(job[1]).get('snapshot_digest') and public.get('repo') == target and
-             public.get('sha') == pending.get('restored_from_sha', pending['public_commit_sha']) and
              journal.get('restore') == pending['restore_inventory'] and
              journal.get('restore_digest') == pending.get('restore_digest'), 'public_restore_journal_mismatch')
+    # Pre-deployment journals could overwrite the candidate receipt with a restore
+    # SHA. This cannot be distinguished from a conflicting SHA by ledger inspection.
+    if ('restored_from_sha' not in pending and isinstance(public.get('sha'), str) and
+            re.fullmatch(r'[0-9a-fA-F]{40}', public['sha']) and public['sha'] != pending['public_commit_sha']):
+        raise AmbiguousRestoreReceipt()
+    _require(public.get('sha') == pending.get('restored_from_sha', pending['public_commit_sha']),
+             'public_restore_journal_mismatch')
 
 
 def _restore_public(settings, store, release_id, api, *, failure_code='public_promotion_restored_quarantined'):
