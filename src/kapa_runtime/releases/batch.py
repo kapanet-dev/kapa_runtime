@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import time
+from contextlib import contextmanager
 from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -189,8 +190,9 @@ def _verify_v2_final(settings, store, journal, final, staging, public):
     cache = settings.cache_dir / 'v2-final-check'
     _existing_v2_targets(store, journal, staging, public, cache)
     targets = ((staging, pins['staging']['commit_sha']), (public, pins['public']['commit_sha']))
-    for writer, sha in targets:
-        writer._require_head(sha)
+    with _v2_target_read():
+        for writer, sha in targets:
+            writer._require_head(sha)
     spool = Spool(store.path.parent / 'publication-spool')
     payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
     frozen = journal['manifest']
@@ -205,8 +207,9 @@ def _verify_v2_final(settings, store, journal, final, staging, public):
         report = writer.verify(sha, envelope, cache, previous_files=journal['retained'], evidence_store=store)
         p._require(report.passed and {name: digest for name, digest, _ in report.verified_inventory} ==
                    {e['path']: e['sha256'] for e in journal['inventory']}, 'v2_final_inventory_unverified')
-    for writer, sha in targets:
-        writer._require_head(sha)
+    with _v2_target_read():
+        for writer, sha in targets:
+            writer._require_head(sha)
     return pins['public']['commit_sha']
 
 
@@ -217,16 +220,23 @@ def _existing_v2_targets(store, journal, staging, public, cache):
         record = journal.get(phase)
         p._require(isinstance(record, dict) and record.get('repo') == writer.repo_id,
                    'publication_target_changed')
-    for _, writer in targets:
-        # A 404 during recovery is missing evidence, never creation authority.
-        try:
+    with _v2_target_read():
+        for _, writer in targets:
             writer._require_legacy_target(store, cache)
-        except PublishError:
-            raise
-        except Exception as exc:
-            if getattr(getattr(exc, 'response', None), 'status_code', None) == 404:
-                raise p.PipelineError('publication_target_unavailable') from None
-            raise PublishError('Publication target check failed', reason=_error_reason(exc)) from None
+
+
+@contextmanager
+def _v2_target_read():
+    from .. import pipeline as p
+    try:
+        yield
+    except PublishError:
+        raise
+    except Exception as exc:
+        # A 404 during recovery is missing evidence, never creation authority.
+        if getattr(getattr(exc, 'response', None), 'status_code', None) == 404:
+            raise p.PipelineError('publication_target_unavailable') from None
+        raise PublishError('Publication target check failed', reason=_error_reason(exc)) from None
 
 
 def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None):

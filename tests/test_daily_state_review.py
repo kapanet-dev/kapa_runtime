@@ -359,11 +359,9 @@ def test_restore_verification_is_not_weakened(publication, monkeypatch, tamper):
     assert not (restored.data_root / b.RECEIPT).exists()
 
 
-@pytest.mark.parametrize('cold', [False, True], ids=['warm', 'cold'])
-def test_v2_final_journal_checkpoint_installs_exact_local_envelope(publication, monkeypatch, cold):
+@pytest.fixture
+def saved_v2_final_journal(publication, monkeypatch):
     from kapa_runtime.releases import batch
-    from kapa_runtime.releases.manifest import dumps_manifest
-    from test_batch_publish import forbid_hub_writes
     settings, api = publication
     save = batch._save
 
@@ -378,6 +376,15 @@ def test_v2_final_journal_checkpoint_installs_exact_local_envelope(publication, 
             batch.publish_batch(settings, job_id='B', api=api)
     with StateStore(settings.state_db) as store:
         journal = batch._load(store, 'B')
+    return settings, api, journal
+
+
+@pytest.mark.parametrize('cold', [False, True], ids=['warm', 'cold'])
+def test_v2_final_journal_checkpoint_installs_exact_local_envelope(saved_v2_final_journal, monkeypatch, cold):
+    from kapa_runtime.releases import batch
+    from kapa_runtime.releases.manifest import dumps_manifest
+    from test_batch_publish import forbid_hub_writes
+    settings, api, journal = saved_v2_final_journal
     if cold:
         api.create_repo('owner/state', private=True)
         settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
@@ -406,6 +413,54 @@ def test_v2_final_journal_checkpoint_installs_exact_local_envelope(publication, 
     assert candidate.read_bytes() == frozen
     with StateStore(settings.state_db) as store:
         assert store.get_release('B')['state'] == 'published' and batch._load(store, 'B') is None
+
+
+@pytest.mark.parametrize('status,reason', [(429, 'hub_rate_limited'), (503, 'hub_server'), (None, 'hub_network')])
+def test_final_head_read_reports_transient_without_install(saved_v2_final_journal, monkeypatch, capsys, status, reason):
+    from functools import partial
+    from importlib import import_module
+    import httpx
+    from kapa_runtime.releases import batch
+    from test_batch_publish import forbid_hub_writes
+    settings, api, journal = saved_v2_final_journal
+    verify, info = _HubWriter.verify, api.repo_info
+    verified, last_reads = [], []
+
+    def track(writer, sha, *args, **kwargs):
+        report = verify(writer, sha, *args, **kwargs)
+        assert report.passed
+        verified.append((writer.repo_id, sha))
+        return report
+
+    def fail_last(repo, **kwargs):
+        if len(verified) == 2:
+            last_reads.append(repo)
+            if repo == journal['public']['repo'] and last_reads.count(repo) == 1:
+                if status is None:
+                    raise httpx.ConnectTimeout('private upstream diagnostic')
+                request = httpx.Request('GET', 'https://example.invalid')
+                raise httpx.HTTPStatusError('private upstream diagnostic', request=request,
+                                            response=httpx.Response(status, request=request))
+        return info(repo, **kwargs)
+
+    with StateStore(settings.state_db) as store:
+        ledger = list(store._connection.iterdump())
+    path = settings.manifests_dir / 'B.json'
+    before = path.read_bytes()
+    forbid_hub_writes(api, monkeypatch)
+    monkeypatch.setattr(import_module('kapa_runtime.releases.activate'), '_atomic_write',
+                        lambda *args: pytest.fail('attempted local install after failed HEAD read'))
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda *args: settings)
+    monkeypatch.setattr(batch, 'publish_batch', partial(batch.publish_batch, api=api))
+    monkeypatch.setattr(_HubWriter, 'verify', track)
+    monkeypatch.setattr(api, 'repo_info', fail_last)
+    assert cli.main(['publish-batch', '--job-id', 'B']) == 1
+    assert json.loads(capsys.readouterr().out) == dict(status='error', error_code='publish_error', reason=reason)
+    assert verified == [(journal[k]['repo'], journal[k]['sha']) for k in ('staging', 'public')]
+    assert last_reads == [repo for repo, _ in verified]  # One request each; no automatic retry.
+    assert path.read_bytes() == before and not (settings.snapshots_dir / 'B/manifests/release.json').exists()
+    with StateStore(settings.state_db) as store:
+        assert list(store._connection.iterdump()) == ledger
 
 
 @pytest.fixture
