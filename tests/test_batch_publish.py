@@ -281,6 +281,84 @@ def test_public_verification_failure_restores_or_blocks(publication, monkeypatch
         assert api.repos['owner/data']['files'] == before
 
 
+@pytest.fixture
+def pending_batch_restore(publication, monkeypatch):
+    settings, api = publication
+    verify = _HubWriter.verify
+
+    def failed(self, sha, manifest, *args, **kwargs):
+        report = verify(self, sha, manifest, *args, **kwargs)
+        if self.repo_id == 'owner/data' and manifest['release_id'] == 'B':
+            return replace(report, errors=('fixture',))
+        return report
+
+    def interrupt(self):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as fault:
+        fault.setattr(_HubWriter, 'verify', failed)
+        fault.setattr(_HubWriter, '_restore_journal', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    return settings, api
+
+
+@pytest.mark.parametrize('command', ['publish', 'activate'])
+@pytest.mark.parametrize('damage', ['missing_table', 'missing_row', 'wrong_inventory', 'wrong_sha'])
+def test_batch_restore_checks_journals_before_writing(pending_batch_restore, command, damage):
+    from kapa_runtime.releases.batch import _load, _save
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        promotion = store.promotion('B')
+        release = store.get_release('B')
+        if damage == 'missing_table':
+            store._connection.execute('DROP TABLE batch_publications')
+        elif damage == 'missing_row':
+            store._connection.execute('DELETE FROM batch_publications')
+        else:
+            journal = _load(store, 'B')
+            if damage == 'wrong_sha':
+                journal['public']['sha'] = 'f' * 40
+            else:
+                journal.update(restore=[], restore_digest=inventory_digest([]))
+            _save(store, 'B', journal)
+    active = settings.active_manifest.read_bytes()
+    commits = len(api.commits)
+    code = 'public_restore_batch_journal_required' if damage.startswith('missing') else 'public_restore_journal_mismatch'
+    with pytest.raises(a.p.PipelineError, match='^' + code + '$'):
+        getattr(a.p, command)(settings, release_id='B', api=api)
+    assert len(api.commits) == commits
+    assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('B') == release and store.promotion('B') == promotion
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
+
+
+def test_batch_restore_cleanup_is_atomic(pending_batch_restore):
+    import sqlite3
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        release = store.get_release('B')
+        store._connection.execute("CREATE TRIGGER cleanup_fault BEFORE DELETE ON batch_publications "
+                                  "BEGIN SELECT RAISE(ABORT, 'cleanup fault'); END")
+    with pytest.raises(sqlite3.IntegrityError, match='cleanup fault'):
+        a.p.activate(settings, release_id='B', api=api)
+    count = len(api.commits)
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('B')['public_commit_sha'] == api.repos['owner/data']['sha']
+        assert store.get_release('B') == release
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
+        assert store._connection.execute("SELECT 1 FROM batch_publications WHERE job_id='B'").fetchone()
+        store._connection.execute('DROP TRIGGER cleanup_fault')
+    with pytest.raises(a.p.PipelineError, match='^public_promotion_restored_quarantined$'):
+        a.p.activate(settings, release_id='B', api=api)
+    assert len(api.commits) == count
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('B') is None and store.get_release('B')['state'] == 'quarantined'
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'blocked'
+        assert not store._connection.execute("SELECT 1 FROM batch_publications WHERE job_id='B'").fetchone()
+
+
 def test_private_visibility_refusal(publication):
     settings, api = publication
     api.repos['owner/data-staging']['private'] = False
