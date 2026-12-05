@@ -4,10 +4,62 @@ import hashlib
 
 import pytest
 
+from kapa_runtime.releases import snapshot
 from kapa_runtime.releases.manifest import ManifestError, manifest_digest
 from kapa_runtime.releases.snapshot import assemble_snapshot, check_parent, write_once
 from kapa_runtime.storage.state import StateStore
 from test_manifest_v2 import root, partitions
+
+
+@pytest.mark.parametrize('winerror', [5, 32])
+def test_directory_install_retries_windows_rename_contention(tmp_path, monkeypatch, winerror):
+    source, target = tmp_path / 'source', tmp_path / 'target'
+    source.mkdir()
+    (source / 'proof').write_bytes(b'verified')
+    replace = snapshot.os.replace
+    error = PermissionError('synthetic Windows rename contention')
+    error.winerror = winerror
+    sleeps = []
+
+    def contended(src, dst):
+        assert (src, dst) == (source, target)
+        if not sleeps:
+            raise error
+        return replace(src, dst)
+
+    monkeypatch.setattr(snapshot.os, 'replace', contended)
+    monkeypatch.setattr(snapshot, 'sleep', sleeps.append)
+    snapshot._install_directory(source, target)
+    assert len(sleeps) == 1
+    assert not source.exists()
+    assert (target / 'proof').read_bytes() == b'verified'
+
+
+@pytest.mark.parametrize('mode, attempts', [('denied', 5), ('foreign-target', 1), ('other-error', 1)])
+def test_directory_install_retry_fails_closed(tmp_path, monkeypatch, mode, attempts):
+    source, target = tmp_path / 'source', tmp_path / 'target'
+    source.mkdir()
+    error = PermissionError('synthetic rename denial')
+    if mode != 'other-error':
+        error.winerror = 5
+    calls = []
+
+    def denied(src, dst):
+        calls.append((src, dst))
+        raise error
+
+    def wait(_):
+        if mode == 'foreign-target':
+            target.mkdir()
+
+    monkeypatch.setattr(snapshot.os, 'replace', denied)
+    monkeypatch.setattr(snapshot, 'sleep', wait)
+    with pytest.raises(PermissionError) as exc:
+        snapshot._install_directory(source, target)
+    assert exc.value is error
+    assert calls == [(source, target)] * attempts
+    assert source.is_dir()
+    assert target.exists() == (mode == 'foreign-target')
 
 
 def assemble(parent, release, batch, origins, **kwargs):
