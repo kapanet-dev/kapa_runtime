@@ -70,6 +70,78 @@ def verify_current_withdrawals(store, manifest):
                'layout_s_withdrawal_reconciliation_required')
 
 
+def check_withdrawal_parent(settings, store, parent, job, *, preview_superseded=(), activating=None):
+    """Only withdrawal can extend a stale, never-activated direct child of ACTIVE."""
+    from .. import pipeline as p
+    rid = parent['release_id']
+    row = store.get_release(rid)
+    link = dict(release_id=rid, digest=manifest_digest(parent))
+    if row is None or row['state'] != 'published':
+        if activating is None:
+            check_parent(store, link, active_path=settings.active_manifest, publication_job=job,
+                         preview_superseded=preview_superseded)
+        return False
+    p._require(store._lock_fd is not None and not store.pending_promotions(), 'layout_s_recovery_unresolved')
+    active_path = settings.active_manifest
+    pointer = p._read_manifest(active_path)
+    if activating is not None and pointer == activating:
+        # The atomic pointer exchange can precede a crash in ledger finalization.
+        active_path = active_path.with_name('previous.json')
+        pointer = p._read_manifest(active_path)
+    active = p._trusted_published_manifest(settings, store, pointer['release_id'], path=active_path)
+    con = store._connection
+    old_job = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (rid,)).fetchone()
+    required = {rid, job} if activating is not None else {rid}
+    p._require(parent['schema_version'] == active['schema_version'] == s.RELEASE and
+               parent['release_kind'] == 'batch' and 'layout_s_withdrawal' not in parent['quality'] and
+               parent['parent_snapshot'] == dict(release_id=active['release_id'], digest=manifest_digest(active)) and
+               store.get_release(active['release_id'])['state'] == 'active' and
+               published_digest(store, rid) == link['digest'] and
+               old_job and old_job[0] == 'published' and json.loads(old_job[1]).get('kind') is None and
+               {r['release_id'] for r in store.list_releases() if r['state'] == 'published'} == required and
+               bool(withdrawals(store) - set(parent['withdrawn_observations'])),
+               'layout_s_withdrawal_reconciliation_required')
+    pending = {r[0] for r in con.execute('SELECT job_id FROM batch_publications')}
+    p._require(not pending - ({job} if activating is None else set()), 'layout_s_recovery_unresolved')
+    return True
+
+
+def activation_supersession(settings, store, final):
+    """Bind the terminal ledger update to this exact, verified maintenance child."""
+    from .. import pipeline as p
+    rid = final['parent_snapshot']['release_id']
+    row = store.get_release(rid)
+    if row is None or row['state'] != 'published':
+        return None
+    parent = p._trusted_published_manifest(settings, store, rid)
+    job = final['release_id']
+    check_withdrawal_parent(settings, store, parent, job, activating=final)
+    own = store._connection.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (job,)).fetchone()
+    release = store.get_release(job)
+    evidence = [e['evidence'] for e in release['guard_evidence'] if e['state'] == 'published']
+    from ..accumulation import digest
+    p._require(final['parent_snapshot']['digest'] == manifest_digest(parent) and
+               own and own[0] == 'published' and json.loads(own[1]).get('kind') == KIND and
+               len(evidence) == 1 and evidence[0].get('layout_s_withdrawal_sha256') ==
+               digest(final['quality']['layout_s_withdrawal']), 'layout_s_withdrawal_authority_changed')
+    return rid
+
+
+def verify_superseding_heads(settings, store, final, api):
+    from .. import pipeline as p
+    from .publish_s import _baseline
+    expected = {f['path']: f['sha256'] for f in s.inventory(final)}
+    targets = []
+    for phase, ref in (('staging', final['staging_revision']), ('public', final['hugging_face_revisions'][0])):
+        writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
+        tree, sha, _ = _baseline(settings, store, writer, pinned=(final, ref))
+        p._require({n: hashlib.sha256(b).hexdigest() for n, b in tree.items() if n != '.gitattributes'} == expected,
+                   'layout_s_baseline_unverified')
+        targets.append((writer, sha))
+    for writer, sha in targets:
+        writer._require_head(sha)
+
+
 def _scope(parts):
     return ({s.current_base(p) for p in parts if p['rows']},
             {p['lawd_code'][:2] for p in parts})
@@ -348,13 +420,21 @@ def _run(settings, release_id, apply, api):
                 p._require(p._read_manifest(settings.active_manifest) == final, 'layout_s_withdrawal_id_unavailable')
                 return dict(state='active', release_id=release_id)
             return dict(state='published', release_id=release_id)
-        parent = p._read_manifest(settings.active_manifest)
+        blocked = [r['release_id'] for r in store.list_releases() if r['state'] == 'published']
+        p._require(len(blocked) <= 1, 'layout_s_withdrawal_reconciliation_required')
+        parent = (p._trusted_published_manifest(settings, store, blocked[0]) if blocked else
+                  p._read_manifest(settings.active_manifest))
         p._require(parent['schema_version'] == s.RELEASE, 'layout_s_migration_required')
+        if blocked:
+            check_withdrawal_parent(settings, store, parent, release_id)
+            if pending_id == blocked[0]:
+                # Leave the published daily marker intact until ACTIVE and its
+                # supersession receipt are installed.
+                pending_id = None
         # Prove all pending IDs before the preview, then repeat under the same
         # writer lock only after successful sizing to authorize local retirement.
         queue, superseded = reconcile_local(settings, store, parent, release_id, apply=False, api=api, pending=pending_id)
-        check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
-                     active_path=settings.active_manifest, publication_job=release_id, preview_superseded=superseded)
+        check_withdrawal_parent(settings, store, parent, release_id, preview_superseded=superseded)
         destination = settings.snapshots_dir / release_id
         if row:
             p._require(data['parent_digest'] == manifest_digest(parent), 'layout_s_withdrawal_authority_changed')
