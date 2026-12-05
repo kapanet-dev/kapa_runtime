@@ -2,6 +2,7 @@
 import base64
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote, quote_plus
 
 import httpx
@@ -58,6 +59,19 @@ def collected(settings, release="r1"):
         assert first["state"] == "collecting"
         second = p.collect(settings, service=p.SERVICES[1], lawd_code="11110", deal_ymd="202510", release_id=release, client=client)
         assert second["state"] == "normalized"
+
+
+@pytest.mark.parametrize('visibility', ['public', 'private'])
+def test_single_release_card_describes_location_detail(visibility):
+    settings = SimpleNamespace(hf_visibilities={'market': visibility})
+    meta = dict(services=p.SERVICES, lawd_code='11110', deal_ymd='202510',
+                completed={s: {'fetched_at': '2025-11-01T00:00:00+09:00', 'rows': 0} for s in p.SERVICES})
+    manifest = dict(release_id='fixture', parser_version='parser/1', data_schema_version='kapa-runtime-data/1',
+                    quality={'terms_evidence': {s: {'terms_basis': '합성 근거'} for s in p.SERVICES}})
+    card = p.dataset_card(settings, meta, manifest)
+    for text in ('`extra`', '건물 동', '도로명', '건물번호', '익명성을 보장하지 않'):
+        assert text in card
+    assert '동/호는 미공개' not in card
 
 
 def test_happy_path(settings):
