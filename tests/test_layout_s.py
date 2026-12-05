@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, DatasetCard
 
 from kapa_runtime import accumulation as a
 from kapa_runtime.credentials import Secret
@@ -135,6 +135,62 @@ def candidate():
     return m, payloads, observations
 
 
+def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loading():
+    m, _, observations = candidate()
+    # Asymmetric totals catch service-label swaps: manifest SERVICES is rent-first.
+    part, rows = next((p, rows) for p, rows in observations if p['service_id'].endswith('-sale'))
+    part['rows'] = part['files'][0]['rows'] = 2
+    rows.extend(rows[:])
+    zero = partitions('A', '11140', '202511', zero=True)
+    missing = partitions('A', '11680', '202512', zero=True)
+    ref, body, parts = s.make_pack('A', 2026, observations + [(p, []) for p in zero])
+    declared = [{n: p[n] for n in KEY} for p in parts + missing]
+    sale, rent = a.SERVICES
+    m['quality'].update(layout_s_migration_date='2026-11-10', terms_evidence={
+        sale: {'reviewed_at': '2026-11-01', 'terms_basis': 'PRIVATE-POLICY-NOTE'},
+        rent: {'terms_basis': 'PRIVATE-POLICY-NOTE; reviewed_at=2026-11-02'},
+    })
+    m['hugging_face_revisions'] = [{'repo_id': 'demo-owner/demo-data', 'commit_sha': 'a' * 40}]
+    m, payloads = s.build(m, parts, declared, [ref], {ref['path']: body})
+    selection = {ref['path']: payloads[ref['path']] for ref in m['selection_files']}
+    rendered = s.card(m, selection.__getitem__).decode('utf-8')
+    card = DatasetCard(rendered)
+    assert card.data.license == 'other'
+    assert card.data.language == ['ko']
+    assert card.data.to_dict()['configs'] == [{'config_name': 'default', 'data_files': [
+        {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},
+    ]}]
+    assert card.text.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
+    assert '| 2025-10 | 1 | 1 / 1 |' in card.text
+    assert '| 2025-11 | 1 | 1 / 1 |' in card.text  # Confirmed zero pair, no current rows.
+    assert '| 2025-12 |' not in card.text  # Declared but uncollected.
+    assert '총 **3행** (매매 2행, 전월세 1행)' in card.text
+    assert '[매매 (카탈로그 15126469)](https://www.data.go.kr/data/15126469/openapi.do) — 검토일: 2026-11-01' in card.text
+    assert '[전월세 (카탈로그 15126474)](https://www.data.go.kr/data/15126474/openapi.do) — 검토일 미기록' in card.text
+    for token in ('load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
+                  '데이터셋 페이지 상단의 저장소 ID로 바꾸세요', '이전 날짜: 2026-11-10',
+                  '`v2-final`', s.RELEASE, s.DATA, '철회된 관측은 복원하지 않습니다',
+                  'current_files[].path', 'manifests/selection/sido=NN.parquet', 'data/**/*.parquet',
+                  'data/releases/YYYY/<release_id>.parquet', 'get_data_coverage', 'legal_verified=false',
+                  'aptDong', 'roadnmbubun', 'JSON 문자열 `{}`', '해제(취소)',
+                  'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역'):
+        assert token in card.text
+    for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
+        assert token not in rendered
+    with pytest.raises(ValueError, match='Selection bytes mismatch'):
+        s.card(m, lambda _: b'corrupted selection')
+
+
+@pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
+                                        '2026-11-01T00:00:00Z', '2026-11-01\n', 20261101])
+def test_s_card_omits_invalid_review_dates(reviewed_at):
+    m, payloads, _ = candidate()
+    m['quality']['terms_evidence'] = {service: {'reviewed_at': reviewed_at} for service in a.SERVICES}
+    rendered = s.card(m, payloads.__getitem__).decode('utf-8')
+    assert rendered.count('검토일 미기록') == 2
+    assert '검토일:' not in rendered
+
+
 def test_s_pack_current_determinism_and_query(tmp_path):
     m, payloads, observations = candidate()
     other, other_payloads, _ = candidate()
@@ -181,6 +237,13 @@ def test_migration_preview_and_apply(migration):
     assert len(api.tags) == 2
     assert all(not n.startswith('data/observations/') for repo in api.repos.values() for n in repo['files'])
     assert all(len(ops) <= 80 for _, ops in api.operations)
+    m = a.p._read_manifest(settings.manifests_dir / 'to-s.json')
+    card = api.repos['owner/data']['files']['README.md']
+    assert {'path': 'README.md', 'sha256': hashlib.sha256(card).hexdigest(), 'rows': 0} in m['files']
+    assert DatasetCard(card.decode('utf-8')).data.to_dict()['configs'] == [
+        {'config_name': 'default', 'data_files': []},
+    ]
+    assert '총 **0행**' in card.decode('utf-8')
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
     assert a.p.query(settings, filters={'lawd_code': '11110'})['total'] == 0
 

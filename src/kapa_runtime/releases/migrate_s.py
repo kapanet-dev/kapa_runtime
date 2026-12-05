@@ -156,7 +156,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     template.update(release_kind='migration', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, output = s.build(template, selected, resolved['coverage']['declared'], packs, pack_bytes, withdrawn=withdrawn)
-    notice = s.card(m)
+    notice = s.card(m, output.__getitem__)
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     output['README.md'] = notice
     # Exact logical equality includes row identity, multiplicity, requested month and provenance.

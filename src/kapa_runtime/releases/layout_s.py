@@ -7,7 +7,7 @@ ledger-authenticated observation envelopes and exact pinned payloads.
 from __future__ import annotations
 
 import copy
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
@@ -647,22 +647,133 @@ def verify(m, loader, *, archive=False, current_paths=None):
     return resolved
 
 
-def card(m):
-    paths = [r['path'] for r in m['current_files']]
-    files = ('  data_files:\n  - split: train\n    path:\n' +
-             ''.join('    - ' + json.dumps(n) + '\n' for n in paths)) if paths else '  data_files: []\n'
-    return ('---\nlanguage: [ko]\nconfigs:\n- config_name: default\n' + files +
-        '---\n# Market current selection\n\n'
-        'S layout (kapa-runtime-release/3, kapa-runtime-data/3), minimum reader: S-capable kapa_runtime.\n'
-        'Migration date: ' + m['quality'].get('layout_s_migration_date', m['created_at'][:10]) + '. Last v2 tree: load the pinned v2-final tag; '
-        'tag/history availability is not a permanent retention guarantee.\n'
-        'The explicit default files above contain only current selection, never data/**/*.parquet. '
-        'Immutable data/releases packs retain original producer observations, not extra current rows. '
-        'Years may be sparse. Exact service/region/month membership and provenance are in '
-        'manifests/selection/sido=NN.parquet and manifests/release.json; use get_data_coverage. '
-        'Zero means a completed empty observation, not uncollected data. Public provenance preserves '
-        'original observations, requested month, fetched_at and evidence commitments. '
-        'Disappearance is not cancellation; no freshness or legal verification is inferred. '
-        'legal_verified=false. Raw evidence and local details are not public. '
-        'Historical v2 ACTIVE may no longer be served at head. Service rollback needs a newly '
-        'verified parent-bound S publication; withdrawn observations must never be restored.\n').encode()
+def _card_date(value):
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def card(m, loader):
+    """Render the S card from validated selection metadata, without opening data files."""
+    from ..accumulation import lawd_reference
+    from ..registry import ServiceRegistry
+
+    snapshot = resolve(m, loader)
+    parts = snapshot['selected_partitions']
+    paths = [ref['path'] for ref in snapshot['current_files']]
+    files = (['  data_files:', '  - split: train', '    path:',
+              *('    - ' + json.dumps(path) for path in paths)] if paths else ['  data_files: []'])
+    sale, rent = 'molit-apartment-sale', 'molit-apartment-rent'
+    labels = {sale: '매매', rent: '전월세'}
+    rows = Counter()
+    months = defaultdict(lambda: defaultdict(set))
+    for part in parts:
+        service = part['service_id']
+        rows[service] += part['rows']
+        months[part['deal_ymd']][part['lawd_code']].add(service)
+    codes = {part['lawd_code'] for part in parts}
+    reference, _ = lawd_reference(exclude=False)
+    seoul_gu = {entry['code'] for entry in reference
+                if entry['sido'] == '서울특별시' and entry['name'].endswith('구')}
+    seoul_only = bool(codes) and codes <= seoul_gu
+    title = ('서울 ' if seoul_only else '') + '아파트 매매·전월세 실거래 관측'
+    region_label = '구' if seoul_only else '지역'
+    quality = snapshot['quality']
+    lines = ['---', 'license: other', 'license_name: data-go-kr-terms',
+             'license_link: https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+             'language: [ko]', 'configs:', '- config_name: default', *files, '---',
+             f'# {title}', '',
+             '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
+             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
+             '', '## 출처와 이용조건', '',
+             '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
+             '런타임 코드의 GPL-3.0-only 라이선스와 별개입니다. '
+             '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    registry = ServiceRegistry.load()
+    terms = quality.get('terms_evidence')
+    for service, label in labels.items():
+        dataset = registry.get(service).dataset_id
+        source = (f'[{label} (카탈로그 {dataset})](https://www.data.go.kr/data/{dataset}/openapi.do)'
+                  if isinstance(dataset, str) and re.fullmatch(r'[0-9]+', dataset)
+                  else f'{label} (카탈로그 정보 미기록)')
+        # Free-text terms_basis stays in the manifest, even if it contains a date.
+        evidence = terms.get(service) if isinstance(terms, dict) else None
+        reviewed = _card_date(evidence.get('reviewed_at')) if isinstance(evidence, dict) else None
+        lines.append(f'- {source} — ' + (f'검토일: {reviewed}' if reviewed else '검토일 미기록'))
+    migration_date = (_card_date(quality.get('layout_s_migration_date'))
+                      or _card_date(snapshot['created_at'][:10]) or '미기록')
+    revision = snapshot['github_revisions'].get('pacappkor/kapa_runtime', '미기록')
+    lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
+              '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
+              '', '## 시작하기', '',
+              '`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
+              '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
+              '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '',
+              '```python', 'from datasets import load_dataset', '',
+              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              '선택된 관측이 모두 0건이면 거래 파일이 없으므로 아래 선택 인덱스에서 범위를 확인하세요.', '',
+              'Parquet을 직접 읽을 때는 같은 HF 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
+              '`current_files[].path`에 명시된 파일만 읽으세요. 기본 `data_files`도 같은 현재 파일 목록을 씁니다. '
+              '`data/**/*.parquet` 전체를 읽으면 `data/releases/`의 과거 관측까지 섞여 이중 집계될 수 있습니다.',
+              '', '## 레이아웃 S 이전과 이전 버전 읽기', '',
+              f'이전 날짜: {migration_date}. 매니페스트는 `{RELEASE}`, 데이터 스키마는 `{DATA}`입니다. '
+              '런타임에서 읽으려면 최소한 레이아웃 S를 지원하는 `kapa_runtime`이 필요합니다.', '',
+              '마지막 v2 트리는 `v2-final` 태그가 가리키는 커밋을 확인해 그 SHA를 `revision`에 지정하세요. '
+              '현재 HEAD가 이전 v2 ACTIVE를 제공하지 않을 수 있으며, 태그나 이력의 영구 보존은 보장하지 않습니다. '
+              '서비스 롤백에는 부모에 바인딩된 새 S 릴리스의 검증과 게시가 필요하며, 철회된 관측은 복원하지 않습니다.',
+              '', '## 이 리비전의 수집 범위', '',
+              f'선택된 행은 총 **{rows.total():,}행** '
+              f'(매매 {rows[sale]:,}행, 전월세 {rows[rent]:,}행)입니다.', '',
+              f'| 요청 계약월 | 관측 {region_label} 수 | 매매·전월세 쌍이 모두 있는 {region_label} 수 |',
+              '| --- | ---: | ---: |']
+    for month, regions in sorted(months.items()):
+        paired = sum(services == labels.keys() for services in regions.values())
+        lines.append(f'| {month[:4]}-{month[4:]} | {len(regions):,} | {paired:,} / {len(regions):,} |')
+    lines += ['', '이전 연도도 일부 월·지역만 관측했을 수 있습니다. 빠진 지역·월은 0건이 아닙니다. '
+              '정상 응답으로 0건이 확인된 서비스만 `status: zero`로 기록되며 관측 범위에 포함됩니다. '
+              '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.', '',
+              '시도별 `manifests/selection/sido=NN.parquet`의 정확한 서비스·지역·요청월별 선택, '
+              '0건, 미수집 상태와 출처는 릴리스 매니페스트의 `selection_files`에서 찾거나 '
+              '런타임의 `get_data_coverage`로 확인하세요.',
+              '', '## 갱신 방식', '',
+              '지역·요청월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
+              '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
+              '`data/current/`는 이 선택으로 다시 구성합니다. `data/releases/YYYY/<release_id>.parquet`는 '
+              '원본 생산 릴리스별 관측을 보존하는 불변 이력이며 현재 집계에 추가할 행이 아닙니다.', '',
+              '공개 출처 정보에는 원래 관측 ID, 생산 릴리스 ID, 요청월(`deal_ymd`), 수집시각(`fetched_at`)과 '
+              '근거의 다이제스트(`evidence_digest`)가 남습니다. `fetched_at`은 지역·서비스별로 다를 수 있으며 '
+              '계약일이나 제공기관의 공표시각이 아닙니다. 최신성을 보장하지 않으며, 최근 계약월은 '
+              '신고·정정·취소가 뒤늦게 반영될 수 있는 잠정치입니다.',
+              '', '## 주요 열·단위·결측 규칙', '',
+              '| 열 | 매매 (`sale`) | 전월세 (`rent`) |', '| --- | --- | --- |',
+              '| `transaction_type` | `sale` | `rent` |',
+              '| `source_price` | 원천 매매 금액, 만원 단위 문자열(쉼표 포함 가능) | 해당 없음 (`NULL`) |',
+              '| `price_krw` | 매매가, 원 단위 정수 | 해당 없음 (`NULL`) |',
+              '| `deposit_krw`, `monthly_rent_krw` | 해당 없음 (`NULL`) | 보증금과 월세 각각 원 단위 정수. 합산하거나 환산하지 않음 |',
+              '| `previous_deposit_krw`, `previous_monthly_rent_krw` | 해당 없음 (`NULL`) | 종전 보증금·월세, 제공 시 원 단위 정수 |',
+              '| `contract_term`, `new_or_renewal` | 제공값이 없으면 `NULL` | 계약 기간·신규 또는 갱신 구분, 제공값이 없으면 `NULL` |',
+              '| `area_m2`, `lawd_code`, `contract_date` | 전용면적(㎡, 소수), 시군구 코드(5자리 문자열), 계약일 | 매매와 동일 |',
+              '| `address_original`, `building_name`, `floor`, `build_year` | 읍면동·지번, 단지명, 층, 건축연도(제공된 값) | 매매와 동일 |',
+              '| `extra` | JSON 문자열. 건물 동(`aptDong`) 등 포함 가능 | JSON 문자열. 도로명(`roadnm`)·건물번호 본번/부번(`roadnmbonbun`, `roadnmbubun`) 등 포함 가능 |',
+              '| `cancellation_status`, `cancellation_date` | 원천 해제 여부·해제일, 제공값이 없으면 `NULL` | 매매와 동일 |',
+              '', '원천 미제공·공란 또는 해당하지 않는 값은 `NULL`입니다. `NULL`은 0이 아니며, '
+              '제공된 0원과 구분합니다. 단, `extra`에 추가 필드가 없으면 `NULL`이 아니라 JSON 문자열 `{}`입니다.',
+              '', '## 위치·취소·행 식별 주의', '',
+              '- 주소는 `address_visibility=partial`이지만, 지번·단지명·층에 `extra`의 위치 정보가 '
+              '더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.',
+              '- 기본 HF 뷰에는 해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 '
+              '집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요. '
+              '이전 관측에 있던 행이 사라졌다는 사실만으로는 취소를 뜻하지 않습니다.',
+              '- `provider_record_id`에는 원천이 `aptSeq`를 제공한 경우에만 값이 있습니다. '
+              '`fingerprint`와 `record_version_id`는 고유 행 키가 아니며 별개의 원천 행에서도 반복될 수 있습니다. '
+              '이 값만으로 일괄 중복 제거하지 마세요.',
+              '', '## 품질 근거와 재현성', '',
+              f'- 릴리스 ID: `{snapshot["release_id"]}`',
+              f'- 런타임 코드 Git SHA: `{revision}` (HF 커밋 SHA와 별개)',
+              '- 현행 검증 근거는 `manifests/release.json.quality`(릴리스 매니페스트의 `quality` 필드)입니다. '
+              '매니페스트에는 선택 파일의 해시와 행 수도 기록합니다.',
+              '- 이전 단건 게시의 `quality/summary.json`은 레이아웃 S에서 퇴역했습니다.', '']
+    return '\n'.join(lines).encode('utf-8')
