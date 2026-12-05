@@ -1277,6 +1277,14 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     _require(not paths.intersection(removed), 'tombstone_resurrection')
 
 
+def _require_current_s_withdrawals(store, manifest):
+    if manifest['schema_version'] == 'kapa-runtime-release/3':
+        from .releases.withdraw_s import verify_current_withdrawals
+        # Full S verification excludes these tombstones from both selection
+        # and retained packs; an older root missing any tombstone is stale.
+        verify_current_withdrawals(store, manifest)
+
+
 def activate(settings, *, release_id, api=None, cumulative=False):
     with StateStore(settings.state_db) as store:
         _restore_public(settings, store, release_id, api)
@@ -1284,9 +1292,7 @@ def activate(settings, *, release_id, api=None, cumulative=False):
         _require(row is not None and row['state'] in ('published', 'active'), 'activation_state_mismatch')
         path = _manifest_path(settings, release_id)
         m = _trusted_published_manifest(settings, store, release_id)
-        if 'layout_s_withdrawal' in m['quality']:
-            from .releases.withdraw_s import verify_current_withdrawals
-            verify_current_withdrawals(store, m)
+        _require_current_s_withdrawals(store, m)
         _verify_workspace(settings, m)
         _prepare_cumulative(settings, store, m, api, cumulative)
         if settings.active_manifest.exists():
@@ -1300,8 +1306,7 @@ def activate(settings, *, release_id, api=None, cumulative=False):
                                                                       as_of=release_id), evidence_store=store)
         _require_target_served_at_head(settings, store, publisher, m)
         _verify_workspace(settings, m)
-        if 'layout_s_withdrawal' in m['quality']:
-            verify_current_withdrawals(store, m)
+        _require_current_s_withdrawals(store, m)
         replace_active(path, settings.active_manifest, report,
                        snapshot_root=settings.snapshots_dir / release_id)
         if row['state'] == 'published':
@@ -1318,6 +1323,7 @@ def rollback(settings, *, api=None, cumulative=False):
         pointer = _read_manifest(previous_path)
         previous = _trusted_published_manifest(settings, store, pointer["release_id"], path=previous_path)
         _id(previous["release_id"])
+        _require_current_s_withdrawals(store, previous)
         _verify_workspace(settings, previous)
         _prepare_cumulative(settings, store, previous, api, cumulative)
         _verify_local(settings.snapshots_dir / previous["release_id"], previous)
@@ -1332,6 +1338,7 @@ def rollback(settings, *, api=None, cumulative=False):
         _require(report.passed, "rollback_remote_verification_failed")
         _require_target_served_at_head(settings, store, publisher, previous)
         _verify_workspace(settings, previous)
+        _require_current_s_withdrawals(store, previous)
         restore_previous(settings.active_manifest, report,
                          snapshot_root=settings.snapshots_dir / previous['release_id'])
         if row["state"] == "published":
