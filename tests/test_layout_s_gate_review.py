@@ -29,6 +29,71 @@ def seed(settings, api, patch):
     publish(settings, api, 'first')
 
 
+@pytest.mark.parametrize('withdraw_at', [None, 'before-activate', 'after-head-check'])
+def test_published_s_batch_activation_rechecks_current_withdrawals(migration, monkeypatch, withdraw_at):
+    settings, api = _cutover(migration)
+    _real_scope(settings, monkeypatch, codes=('11110',), start='202611', cap=1)
+    assert collect(settings, 'day')['state'] == 'validated'
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    manifest = a.p._read_manifest(settings.manifests_dir / 'day.json')
+    assert 'layout_s_withdrawal' not in manifest['quality']
+    root = settings.snapshots_dir / 'day'
+    selected = s.resolve(manifest, lambda name: (root / name).read_bytes())['selected_partitions']
+    oid = next(part['observation_id'] for part in selected if part['producer_release_id'] == 'day')
+    active = settings.active_manifest.read_bytes()
+    previous_path = settings.active_manifest.with_name('previous.json')
+    previous = previous_path.read_bytes()
+    commits = len(api.commits)
+    if withdraw_at == 'before-activate':
+        _withdraw(settings, oid)
+    if withdraw_at == 'after-head-check':
+        check = a.p._require_target_served_at_head
+
+        def check_then_withdraw(settings, store, publisher, manifest):
+            check(settings, store, publisher, manifest)
+            # Inject through the held writer to exercise the last check without
+            # opening a competing StateStore or weakening its lock.
+            evidence = store.get_release('A')['guard_evidence']
+            evidence.append({'state': 'active', 'at': NOW.isoformat(),
+                'evidence': {'reason': 'observation_withdrawn', 'observation_id': oid}})
+            store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
+                                      (json.dumps(evidence), 'A'))
+
+        monkeypatch.setattr(a.p, '_require_target_served_at_head', check_then_withdraw)
+    if withdraw_at is None:
+        assert a.p.activate(settings, release_id='day', api=api, cumulative=True)['state'] == 'active'
+        assert a.p._read_manifest(settings.active_manifest) == manifest
+    else:
+        with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+            a.p.activate(settings, release_id='day', api=api, cumulative=True)
+        assert settings.active_manifest.read_bytes() == active
+        assert previous_path.read_bytes() == previous
+        with StateStore(settings.state_db) as store:
+            assert store.get_release('day')['state'] == 'published'
+    assert len(api.commits) == commits
+
+
+def test_s_rollback_refuses_withdrawn_observation_in_previous_selection(migration, monkeypatch):
+    settings, api = _cutover(migration)
+    _real_scope(settings, monkeypatch, codes=('11110',), start='202611', cap=1)
+    assert collect(settings, 'day')['state'] == 'validated'
+    publish(settings, api, 'day')
+    active = settings.active_manifest.read_bytes()
+    previous_path = settings.active_manifest.with_name('previous.json')
+    previous = previous_path.read_bytes()
+    manifest = a.p._read_manifest(previous_path)
+    assert manifest['release_id'] == 'to-s' and 'layout_s_withdrawal' not in manifest['quality']
+    root = settings.snapshots_dir / 'to-s'
+    selected = s.resolve(manifest, lambda name: (root / name).read_bytes())['selected_partitions']
+    _withdraw(settings, selected[0]['observation_id'])
+    commits = len(api.commits)
+    with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+        a.p.rollback(settings, api=api, cumulative=True)
+    assert settings.active_manifest.read_bytes() == active
+    assert previous_path.read_bytes() == previous
+    assert len(api.commits) == commits
+
+
 @pytest.mark.parametrize('completed', [False, True])
 def test_stale_withdrawal_requires_new_intent(migration, monkeypatch, completed):
     settings, api = _cutover(migration)
