@@ -429,7 +429,8 @@ def dataset_card(settings, meta, manifest):
     if settings.hf_visibilities.get("market", "private") != "public":
         return ('---\nlanguage: [ko]\npretty_name: "Private KAPA market snapshot"\n'
                 'tags: [real-estate]\n---\n# Private KAPA market snapshot\n\n'
-                '제한 지역·월의 비공개 관측. 부분 주소이며 취소 거래를 보존한다. '
+                '제한 지역·월의 비공개 관측. 지번·단지명·층과 함께 `extra`에 매매 건물 동, '
+                '전월세 도로명·건물번호가 포함될 수 있다. 익명성을 보장하지 않으며 취소 거래를 보존한다. '
                 '법적 검증 아님 (legal_verified=false).\n')
     registry = ServiceRegistry.load()
     lines = ['---', 'license: other',
@@ -468,7 +469,8 @@ def dataset_card(settings, meta, manifest):
               '- area_m2: 전용면적 m², decimal128(12,4). 날짜와 시간대 있는 수집시각을 구별한다.',
               '- 취소 행도 cancellation_status/cancellation_date 플래그와 함께 보존하며 조회는 기본 제외한다.',
               '', '## 한계',
-              '- 부분 주소만 제공하며 동/호는 미공개다. 개별 물건 식별과 매칭은 확정이 아니다.',
+              '- 지번·단지명·층과 함께 `extra`에 매매 건물 동(`aptDong`), 전월세 도로명·건물번호가 포함될 수 있다. '
+              '익명성을 보장하지 않으며 개별 물건 매칭을 확정할 수 없다.',
               '- 공식 공개시각은 미확인이다. 수집시각은 공개시각을 의미하지 않는다.',
               '- legal_verified=false. 감정평가액 또는 법적 판단이 아니며 관측 범위 밖 완전성을 보장하지 않는다.',
               '', '## 재현성', '- 후보 manifest: manifests/release.json',
