@@ -94,6 +94,94 @@ def test_s_rollback_refuses_withdrawn_observation_in_previous_selection(migratio
     assert len(api.commits) == commits
 
 
+def test_withdrawal_supersedes_published_s_batch_without_activating_it(migration, monkeypatch):
+    settings, api = _cutover(migration)
+    _real_scope(settings, monkeypatch, codes=('11110', '26110'), start='202611', cap=2)
+    with monkeypatch.context() as limits:
+        _actual_cap(limits, 3)
+        assert collect(settings, 'day')['pairs'] == 1
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    marker = settings.data_root / 'daily' / 'pending-job.txt'
+    marker.parent.mkdir()
+    marker.write_text('day')
+    active = settings.active_manifest.read_bytes()
+    old = a.p._read_manifest(settings.manifests_dir / 'day.json')
+    root = settings.snapshots_dir / 'day'
+    parts = s.resolve(old, lambda name: (root / name).read_bytes())['selected_partitions']
+    oid = next(part['observation_id'] for part in parts if part['producer_release_id'] == 'day')
+    _withdraw(settings, oid)
+    with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+        a.p.activate(settings, release_id='day', api=api, cumulative=True)
+    with pytest.raises(ValueError, match='Published-but-not-active release exists'):
+        collect(settings, 'premature')
+    commits = len(api.commits)
+    for repo in ('owner/data-staging', 'owner/data'):
+        target = api.repos[repo]
+        sha = target['sha']
+        # Byte-identical content at an unacknowledged SHA is not authority.
+        foreign = 'f' * 40
+        api.history[repo, foreign] = dict(target['files'])
+        target['sha'] = foreign
+        try:
+            with pytest.raises(a.p.PipelineError, match='^layout_s_parent_head_changed$'):
+                withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api, apply=True)
+        finally:
+            target['sha'] = sha
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('day')['state'] == 'published'
+        assert store.get_release('remove') is None
+    assert withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api)['dry_run']
+    assert len(api.commits) == commits and settings.active_manifest.read_bytes() == active
+    assert marker.read_text() == 'day'
+
+    # Interrupt after exchanging ACTIVE but before committing either ledger state.
+    transition = StateStore.transition_release
+
+    def interrupt(store, rid, to_state, *args, **kw):
+        if rid == 'day' and to_state == 'quarantined':
+            raise KeyboardInterrupt
+        return transition(store, rid, to_state, *args, **kw)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(StateStore, 'transition_release', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api, apply=True)
+    assert len(api.commits) == commits + 2
+    final = a.p._read_manifest(settings.active_manifest)
+    assert final['release_id'] == 'remove' and final['parent_snapshot']['release_id'] == 'day'
+    assert oid in final['withdrawn_observations'] and marker.exists()
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('day')['state'] == store.get_release('remove')['state'] == 'published'
+    assert withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api, apply=True)['state'] == 'active'
+    assert len(api.commits) == commits + 2 and not marker.exists()
+    assert settings.active_manifest.with_name('previous.json').read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        row = store.get_release('day')
+        assert row['state'] == 'quarantined'
+        assert row['guard_evidence'][-1]['evidence']['replacement_release_id'] == 'remove'
+        assert all(event['state'] != 'active' for event in row['guard_evidence'])
+    for repo in ('owner/data-staging', 'owner/data'):
+        observed = s.verify(final, api.repos[repo]['files'].__getitem__, archive=True)['selected_partitions']
+        assert oid not in {part['observation_id'] for part in observed}
+    assert collect(settings, 'next')['pairs'] == 1
+    publish(settings, api, 'next')
+    assert a.p._read_manifest(settings.active_manifest)['release_id'] == 'next'
+
+
+def test_s_rollback_without_withdrawals_still_requires_head_inventory(migration, monkeypatch):
+    settings, api = _cutover(migration)
+    _real_scope(settings, monkeypatch, codes=('11110',), start='202611', cap=1)
+    assert collect(settings, 'day')['state'] == 'validated'
+    publish(settings, api, 'day')
+    active = settings.active_manifest.read_bytes()
+    previous = settings.active_manifest.with_name('previous.json')
+    before = previous.read_bytes()
+    assert not a.p._read_manifest(previous)['withdrawn_observations']
+    with pytest.raises(a.p.PipelineError, match='^active_target_not_served_at_head$'):
+        a.p.rollback(settings, api=api, cumulative=True)
+    assert settings.active_manifest.read_bytes() == active and previous.read_bytes() == before
+
+
 @pytest.mark.parametrize('completed', [False, True])
 def test_stale_withdrawal_requires_new_intent(migration, monkeypatch, completed):
     settings, api = _cutover(migration)
