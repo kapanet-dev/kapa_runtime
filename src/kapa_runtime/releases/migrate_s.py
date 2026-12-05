@@ -6,7 +6,6 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import tempfile
 
@@ -18,7 +17,7 @@ from .activate import _atomic_write
 from .manifest import build_manifest, manifest_digest, dumps_manifest, relative_path
 from .manifest_v2 import resolve_snapshot, key, KEY
 from .publish_s import _baseline, publish_s
-from .snapshot import materialize, check_parent, published_digest
+from .snapshot import _install_directory, materialize, check_parent, published_digest
 from ..storage.parquet import schema_for, _safe_path
 from ..storage.state import StateStore, _dump
 
@@ -231,7 +230,7 @@ def _finish_preparation(settings, store, parent, release_id, m, *, source=None, 
         with tempfile.TemporaryDirectory(prefix='layout-s-install-', dir=settings.snapshots_dir) as temporary:
             candidate = Path(temporary) / 'candidate'
             materialize(m, candidate, lambda n: (frozen / relative_path(n)).read_bytes(), enabled=True)
-            os.replace(candidate, destination)
+            _install_directory(candidate, destination)
     store._connection.execute("UPDATE collection_jobs SET state='built' WHERE job_id=?", (release_id,))
 
 
