@@ -271,8 +271,9 @@ def test_withdrawal_preview_interruption_cold_and_no_resurrection(migration, mon
         observed = s.verify(m, files.__getitem__, archive=True)['selected_partitions']
         assert [p['observation_id'] for p in observed] == [survivor['observation_id']]
         assert sum(v['rows'] for v in m['current_files']) == 1
-    with pytest.raises(a.p.PipelineError, match='active_target_not_served_at_head'):
+    with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
         a.p.rollback(settings, api=api, cumulative=True)
+    assert a.p._read_manifest(settings.active_manifest) == m
     with client() as http:
         assert a.collect_batch(settings, job_id='next', client=http, clock=lambda: NOW)['state'] == 'validated'
     assert publish_batch(settings, job_id='next', api=api)['state'] == 'published'
