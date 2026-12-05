@@ -106,9 +106,10 @@ def synthetic_card_manifest():
     manifest.update(release_id=release, github_revisions={'pacappkor/kapa_runtime': 'b' * 40},
                     selected_partitions=parts, coverage=coverage_for_partitions(parts, keys),
                     batch_scope={'declared_pairs': [dict(lawd_code=c, deal_ymd=m) for c, m in pairs]})
+    sale, rent = a.SERVICES
     manifest['quality']['terms_evidence'] = {
-        service: {'terms_reviewed': True, 'terms_basis': f'합성 이용조건 검토 기록; reviewed_at={date}'}
-        for service, date in zip(a.SERVICES, ('2026-10-01', '2026-10-02'))}
+        sale: {'terms_reviewed': True, 'terms_basis': '합성 이용조건 검토 기록', 'reviewed_at': '2026-10-01'},
+        rent: {'terms_reviewed': True, 'terms_basis': '합성 이용조건 검토 기록; reviewed_at=2026-10-02'}}
     return manifest
 
 
@@ -147,24 +148,52 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded):
     assert '총 **113행** (매매 20행, 전월세 93행)' in body
     assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
     assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
-    for text in ('reviewed_at=2026-10-01', 'reviewed_at=2026-10-02', 'legal_verified=false',
+    for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
                  'revision="HF_COMMIT_SHA"', 'selected_partitions[].files[].path', 'coverage_shards',
                  '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
+                 '`extra`에 추가 필드가 없으면 `NULL`이 아니라 JSON 문자열 `{}`입니다',
+                 '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
+                 '이어받은 파티션의 이전 릴리스 파일은 포함됩니다',
                  '익명성을 보장하는 자료가 아니며', '일괄 중복 제거하지 마세요', 'manifests/release.json.quality',
                  '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40):
         assert text in body
     for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
-                      'pacappkor', '@', '/Users/', '/home/'):
+                      'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
         assert forbidden not in card
 
 
-@pytest.mark.parametrize('private_detail', ['person@example.invalid', 'X:/private/operator',
-                                            '/home/operator/policy', 'account: operator'])
-def test_dataset_card_refuses_nonportable_terms_evidence(private_detail):
+@pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
+                                        '2026-02-01T09:00:00+09:00', {'date': '2026-02-01'}])
+def test_dataset_card_omits_free_text_and_invalid_review_dates(reviewed_at):
     manifest = synthetic_card_manifest()
-    manifest['quality']['terms_evidence'][a.SERVICES[0]]['terms_basis'] += f'; {private_detail}'
-    with pytest.raises(a.p.PipelineError, match='^nonportable_terms_evidence$'):
-        a._dataset_card(manifest, None)
+    evidence = manifest['quality']['terms_evidence'][a.SERVICES[0]]
+    url = 'https://example.invalid/demo-owner/private-repo'
+    email = 'person@example.invalid'
+    evidence.update(terms_basis=f'Reviewed; evidence {url}; {email}; reviewed_at=2026-03-15',
+                    reviewed_at=reviewed_at)
+    card = a._dataset_card(manifest, None)
+    assert card.count('검토일 미기록') == 2
+    assert '검토일:' not in card
+    for private_detail in (url, email, 'Reviewed; evidence', '2026-03-15'):
+        assert private_detail not in card
+
+
+@pytest.mark.parametrize('visibility,namespace,repo,expected', [
+    ('public', 'demo-owner', 'demo-market', 'demo-owner/demo-market'),
+    ('private', 'demo-owner', 'demo-market', 'OWNER/DATASET'),
+    (None, 'demo-owner', 'demo-market', 'OWNER/DATASET'),
+    ('public', None, 'demo-market', 'OWNER/DATASET'),
+    ('public', 'demo-owner', None, 'OWNER/DATASET'),
+    ('public', 'person@example.invalid', 'demo-market', 'OWNER/DATASET'),
+])
+def test_dataset_card_uses_only_explicit_public_repo_id(tmp_path, visibility, namespace, repo, expected):
+    settings = RuntimeSettings(tmp_path, tmp_path / 'runtime', hf_namespace=namespace,
+                               hf_repos={'market': repo} if repo else {},
+                               hf_visibilities={'market': visibility} if visibility else {})
+    card = a._dataset_card(synthetic_card_manifest(), None, settings=settings)
+    assert f'load_dataset("{expected}", split="train", revision="HF_COMMIT_SHA")' in card
+    if expected == 'OWNER/DATASET':
+        assert not any(value and value in card for value in (namespace, repo))
 
 
 @pytest.mark.parametrize('visibility', ['public', 'private'])
@@ -207,6 +236,45 @@ def test_multi_pair_build(setup, monkeypatch):
                    datetime.fromisoformat(obs['fetched_at']) == NOW for obs in observations)
     assert json.loads(setup.active_manifest.read_text())['release_id'] == 'A'
     assert a.collect_batch(setup, job_id='batch', client=None, clock=lambda: NOW)['state'] == 'validated'
+
+
+def test_terms_contact_does_not_block_build_or_publication_spool(setup):
+    from kapa_runtime.releases.batch import _entries
+    from kapa_runtime.releases.hf import _HubWriter
+    from kapa_runtime.releases.manifest import dumps_manifest
+    from kapa_runtime.releases.spool import Spool, inventory_digest
+
+    settings = replace(setup, hf_namespace='demo-owner', hf_repos={'market': 'demo-market'},
+                       hf_visibilities={'market': 'public'})
+    path = settings.data_root / 'operator-policy.json'
+    policy = json.loads(path.read_text())
+    email = 'person@example.invalid'
+    basis = f'Reviewed; internal contact {email}'
+    policy['services'][a.SERVICES[0]]['terms_basis'] = basis
+    path.write_text(json.dumps(policy))
+    with client() as http:
+        result = a.collect_batch(settings, job_id='contact-terms', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    manifest = a.p._read_manifest(settings.manifests_dir / 'contact-terms.json')
+    terms = manifest['quality']['terms_evidence']
+    assert terms == a._terms(policy)
+    assert terms[a.SERVICES[0]]['terms_basis'] == basis
+
+    # Exercise the local publication handoff and scans without running a Hub operation.
+    snapshot = settings.snapshots_dir / 'contact-terms'
+    payloads = {f['path']: (snapshot / f['path']).read_bytes() for f in _entries(manifest, snapshot)}
+    payloads['manifests/release.json'] = dumps_manifest(manifest).encode('utf-8')
+    writer = _HubWriter(object(), 'demo-owner', 'demo-market', role='market',
+                        expected_visibility='public', terms_evidence=terms,
+                        secret_values=lambda: [Secret('test-only-secret')])
+    spool = Spool(settings.data_root / 'spool')
+    entries = spool.freeze(payloads)
+    replayed = spool.replay(entries, inventory_digest(entries), writer)
+    assert replayed == payloads
+    card = replayed['README.md'].decode('utf-8')
+    assert email not in card
+    assert 'load_dataset("demo-owner/demo-market",' in card
+    assert card.count('검토일 미기록') == 2
 
 
 def test_dry_run_and_lock(setup, monkeypatch):
@@ -780,3 +848,6 @@ def test_terms_basis_maximum_builds(setup):
     with client() as http:
         assert a.collect_batch(setup, job_id='terms-boundary', client=http,
                                clock=lambda: NOW)['state'] == 'validated'
+    card = (setup.snapshots_dir / 'terms-boundary' / 'README.md').read_text(encoding='utf-8')
+    assert card.count('검토일 미기록') == 2
+    assert 'x' * 256 not in card

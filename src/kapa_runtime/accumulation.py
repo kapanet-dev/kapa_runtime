@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import asdict, replace
-from datetime import datetime
+from datetime import date, datetime
 import hashlib
-from html import escape
 import json
 from pathlib import Path
 import re
 import tempfile
-from urllib.parse import unquote
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -580,19 +578,27 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                     "completed_pairs": con.execute("SELECT count(*) FROM work_items WHERE job_id=? AND state='complete'", (job,)).fetchone()[0]}
 
 
-def _card_terms_basis(evidence):
-    # Policy records the public terms, catalog URL and reviewed_at together.
-    # Do not interpolate operator settings; refuse obvious private details in
-    # the free-text evidence, even if they are not configured secrets.
-    basis = ' '.join(evidence['terms_basis'].split())
-    p._require(not re.search(
-        r'@|(?<!\w)[a-z]:[/\\]|\\\\|file://|(?<!\S)/\S|/(?:users|home)/'
-        r'|(?:\b(?:user[-_ ]?(?:name|id)|account(?:[-_ ]?(?:name|id))?)|계정(?:명)?)\s*[:=]',
-        unquote(basis), re.IGNORECASE), 'nonportable_terms_evidence')
-    return re.sub(r'([\\`*\[\]])', r'\\\1', escape(basis, quote=False))
+def _card_review_date(evidence):
+    # Free-text terms_basis stays in the manifest, even if it contains a date.
+    value = evidence.get('reviewed_at') if isinstance(evidence, dict) else None
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+        try:
+            return f'검토일: {date.fromisoformat(value).isoformat()}'
+        except ValueError:
+            pass
+    return '검토일 미기록'
 
 
-def _dataset_card(manifest, load_shard):
+def _card_repo_id(settings):
+    if settings is not None and settings.hf_visibilities.get('market') == 'public':
+        namespace, repo = settings.hf_namespace, settings.hf_repos.get('market')
+        if all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', value)
+               for value in (namespace, repo)):
+            return f'{namespace}/{repo}'
+    return 'OWNER/DATASET'
+
+
+def _dataset_card(manifest, load_shard, *, settings=None):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
     parts = snapshot['selected_partitions']
@@ -623,21 +629,23 @@ def _dataset_card(manifest, load_shard):
              '', '## 출처와 이용조건', '',
              '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
              '런타임 코드의 GPL-3.0-only 라이선스와 별개입니다. '
-             '서비스별 카탈로그와 릴리스에 기록된 운영자 검토 근거를 확인하세요.', '']
+             '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     registry = ServiceRegistry.load()
+    terms = quality.get('terms_evidence')
     for service, label in labels.items():
         dataset = registry.get(service).dataset_id
-        p._require(re.fullmatch(r'[0-9]+', dataset), 'invalid_catalog_id')
-        basis = _card_terms_basis(quality['terms_evidence'][service])
-        lines += [f'- [{label} (카탈로그 {dataset})](https://www.data.go.kr/data/{dataset}/openapi.do)',
-                  f'  — 이용조건 검토 기록(근거·검토일): {basis}']
+        source = (f'[{label} (카탈로그 {dataset})](https://www.data.go.kr/data/{dataset}/openapi.do)'
+                  if isinstance(dataset, str) and re.fullmatch(r'[0-9]+', dataset)
+                  else f'{label} (카탈로그 정보 미기록)')
+        reviewed = _card_review_date(terms.get(service) if isinstance(terms, dict) else None)
+        lines.append(f'- {source} — {reviewed}')
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
               '', '## 시작하기', '',
               '데이터셋 페이지의 저장소 ID와 사용할 **HF 커밋 SHA**를 고정하세요. '
               '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
               '```python', 'from datasets import load_dataset', '',
-              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              f'data = load_dataset("{_card_repo_id(settings)}", split="train", revision="HF_COMMIT_SHA")', '```', '',
               'Parquet을 직접 읽을 때는 같은 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`selected_partitions[].files[].path`에 나열된 파일만 읽으세요. '
               '`coverage_shards`가 있으면 매니페스트에 명시된 샤드의 선택 목록도 포함하세요. '
@@ -656,7 +664,8 @@ def _dataset_card(manifest, load_shard):
               '', '## 갱신 방식', '',
               '지역·계약월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
-              '이전 파일이 저장소에 남아 있어도 기본 뷰에는 포함되지 않습니다.', '',
+              '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
+              '이어받은 파티션의 이전 릴리스 파일은 포함됩니다.', '',
               '`fetched_at`은 파티션별 수집시각입니다. 같은 계약월 안에서도 지역·서비스별로 다를 수 있으며, '
               '계약일이나 제공기관의 공표시각이 아닙니다. 최근 계약월은 신고·정정·취소가 뒤늦게 반영될 수 있는 잠정치입니다.',
               '', '## 주요 열·단위·결측 규칙', '',
@@ -672,7 +681,7 @@ def _dataset_card(manifest, load_shard):
               '| `extra` | JSON 문자열. 건물 동(`aptDong`) 등 포함 가능 | JSON 문자열. 도로명(`roadnm`)·건물번호 본번/부번(`roadnmbonbun`, `roadnmbubun`) 등 포함 가능 |',
               '| `cancellation_status`, `cancellation_date` | 원천 해제 여부·해제일, 제공값이 없으면 `NULL` | 매매와 동일 |',
               '', '원천 미제공·공란 또는 해당하지 않는 값은 `NULL`입니다. `NULL`은 0이 아니며, '
-              '제공된 0원과 구분합니다.',
+              '제공된 0원과 구분합니다. 단, `extra`에 추가 필드가 없으면 `NULL`이 아니라 JSON 문자열 `{}`입니다.',
               '', '## 위치·취소·행 식별 주의', '',
               '- 주소는 `address_visibility=partial`이지만, 지번·단지명·층에 `extra`의 위치 정보가 '
               '더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.',
@@ -741,7 +750,7 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
     # Freeze a manifest-aware default config; archive observations are never
     # included by a wildcard in the public dataset's default view.
     card_payload = _dataset_card(
-        manifest, lambda name: shard_payloads.get(name) or load_origin(name)).encode('utf-8')
+        manifest, lambda name: shard_payloads.get(name) or load_origin(name), settings=settings).encode('utf-8')
     scan_secret_payload(card_payload, 'README.md', secrets)
     manifest['files'].append(dict(path='README.md', sha256=hashlib.sha256(card_payload).hexdigest(), rows=0))
     manifest['files'].sort(key=lambda f: f['path'])
