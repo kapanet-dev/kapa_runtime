@@ -70,16 +70,12 @@ def verify_current_withdrawals(store, manifest):
                'layout_s_withdrawal_reconciliation_required')
 
 
-def check_withdrawal_parent(settings, store, parent, job, *, preview_superseded=(), activating=None):
-    """Only withdrawal can extend a stale, never-activated direct child of ACTIVE."""
+def _check_published_parent(settings, store, parent, job, *, activating=None):
+    """Prove parent eligibility separately from pending journal reconciliation."""
     from .. import pipeline as p
     rid = parent['release_id']
     row = store.get_release(rid)
-    link = dict(release_id=rid, digest=manifest_digest(parent))
     if row is None or row['state'] != 'published':
-        if activating is None:
-            check_parent(store, link, active_path=settings.active_manifest, publication_job=job,
-                         preview_superseded=preview_superseded)
         return False
     p._require(store._lock_fd is not None and not store.pending_promotions(), 'layout_s_recovery_unresolved')
     active_path = settings.active_manifest
@@ -96,13 +92,26 @@ def check_withdrawal_parent(settings, store, parent, job, *, preview_superseded=
                parent['release_kind'] == 'batch' and 'layout_s_withdrawal' not in parent['quality'] and
                parent['parent_snapshot'] == dict(release_id=active['release_id'], digest=manifest_digest(active)) and
                store.get_release(active['release_id'])['state'] == 'active' and
-               published_digest(store, rid) == link['digest'] and
+               published_digest(store, rid) == manifest_digest(parent) and
                old_job and old_job[0] == 'published' and json.loads(old_job[1]).get('kind') is None and
                {r['release_id'] for r in store.list_releases() if r['state'] == 'published'} == required and
                bool(withdrawals(store) - set(parent['withdrawn_observations'])),
                'layout_s_withdrawal_reconciliation_required')
-    pending = {r[0] for r in con.execute('SELECT job_id FROM batch_publications')}
-    p._require(not pending - ({job} if activating is None else set()), 'layout_s_recovery_unresolved')
+    return True
+
+
+def check_withdrawal_parent(settings, store, parent, job, *, preview_superseded=(), activating=None):
+    """Only a preview may ignore journals independently proven safe to retire."""
+    from .. import pipeline as p
+    if not _check_published_parent(settings, store, parent, job, activating=activating):
+        if activating is None:
+            check_parent(store, dict(release_id=parent['release_id'], digest=manifest_digest(parent)),
+                         active_path=settings.active_manifest, publication_job=job,
+                         preview_superseded=preview_superseded)
+        return False
+    pending = {r[0] for r in store._connection.execute('SELECT job_id FROM batch_publications')}
+    allowed = {job, *preview_superseded} if activating is None else set()
+    p._require(not pending - allowed, 'layout_s_recovery_unresolved')
     return True
 
 
@@ -197,18 +206,35 @@ def reconcile_local(settings, store, parent, release_id, *, apply, api, pending=
             frozen = (journal['manifest'] if journal else
                       Spool(settings.state_db.parent / 'publication-spool').read_document(data['manifest_blob']))
             p._require(bool(withdrawals(store) - set(frozen['withdrawn_observations'])), 'resume_existing_job_required')
-            for phase in (('staging', 'public') if journal else ()):
-                writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
-                record = journal[phase]
-                p._require(writer.repo_id == record['repo'] and writer._head_tree()[0] == record['parent'],
+            targets = []
+            if journal:
+                p._require(journal.get('kind') == 'layout-s' and not journal.get('migration') and
+                           journal.get('withdrawal') == frozen['quality'].get('layout_s_withdrawal') and
+                           journal.get('withdrawal') and not journal.get('final_manifest') and
+                           not journal.get('repair_history') and not journal.get('rollback_requested'),
                            'layout_s_withdrawal_reconciliation_required')
-                p._require(not record.get('sha') and not record.get('damaged_sha') and
-                           not journal.get(phase + '_repair'), 'layout_s_withdrawal_reconciliation_required')
+                parent_link = dict(release_id=parent['release_id'], digest=manifest_digest(parent))
+                p._require(frozen['parent_snapshot'] == parent_link and data['parent_digest'] == parent_link['digest'] and
+                           data['snapshot_digest'] == manifest_digest(frozen), 'layout_s_withdrawal_authority_changed')
+                pins = {'staging': parent.get('staging_revision'), 'public': parent['hugging_face_revisions'][0]}
+                expected = {f['path']: f['sha256'] for f in s.inventory(parent)}
                 spool = Spool(settings.state_db.parent / 'publication-spool')
-                entries = journal[phase + '_restore']
-                body = spool.replay(entries, inventory_digest(entries), writer)
-                writer._verify_inventory(record['parent'], body, settings.cache_dir / 'layout-s-supersede')
-                writer._require_head(record['parent'])
+                for phase, pin in pins.items():
+                    writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
+                    record = journal[phase]
+                    sha = record['parent']
+                    p._require(pin == dict(repo_id=writer.repo_id, commit_sha=sha) and
+                               writer.repo_id == record['repo'] and writer._head_tree()[0] == sha and
+                               not record.get('sha') and not record.get('damaged_sha') and
+                               not journal.get(phase + '_repair'), 'layout_s_withdrawal_reconciliation_required')
+                    entries = journal[phase + '_restore']
+                    body = spool.replay(entries, inventory_digest(entries), writer)
+                    p._require({n: hashlib.sha256(b).hexdigest() for n, b in body.items() if n != '.gitattributes'} == expected,
+                               'layout_s_withdrawal_reconciliation_required')
+                    writer._verify_inventory(sha, body, settings.cache_dir / 'layout-s-supersede')
+                    targets.append((writer, sha))
+            for writer, sha in targets:
+                writer._require_head(sha)
             p._require(bool(removed), 'layout_s_no_pending_withdrawal')
             retired.append((rid, journal))
         elif state == 'built' and data.get('s_admission') and not data.get('kind') and journal is None:
@@ -426,7 +452,7 @@ def _run(settings, release_id, apply, api):
                   p._read_manifest(settings.active_manifest))
         p._require(parent['schema_version'] == s.RELEASE, 'layout_s_migration_required')
         if blocked:
-            check_withdrawal_parent(settings, store, parent, release_id)
+            _check_published_parent(settings, store, parent, release_id)
             if pending_id == blocked[0]:
                 # Leave the published daily marker intact until ACTIVE and its
                 # supersession receipt are installed.
@@ -434,7 +460,8 @@ def _run(settings, release_id, apply, api):
         # Prove all pending IDs before the preview, then repeat under the same
         # writer lock only after successful sizing to authorize local retirement.
         queue, superseded = reconcile_local(settings, store, parent, release_id, apply=False, api=api, pending=pending_id)
-        check_withdrawal_parent(settings, store, parent, release_id, preview_superseded=superseded)
+        check_withdrawal_parent(settings, store, parent, release_id,
+                                preview_superseded=superseded if row is None else ())
         destination = settings.snapshots_dir / release_id
         if row:
             p._require(data['parent_digest'] == manifest_digest(parent), 'layout_s_withdrawal_authority_changed')
@@ -458,6 +485,7 @@ def _run(settings, release_id, apply, api):
                 return result | {'withdrawn_observations': len(m['withdrawn_observations']) - len(parent['withdrawn_observations']),
                                  'rewritten_packs': len(m['quality']['layout_s_withdrawal']['packs'])}
             reconcile_local(settings, store, parent, release_id, apply=True, api=api, pending=pending_id)
+            check_withdrawal_parent(settings, store, parent, release_id)
             spool = Spool(settings.state_db.parent / 'publication-spool')
             entries = spool.freeze(payloads)
             data = dict(kind=KIND, parent_digest=manifest_digest(parent), snapshot_digest=manifest_digest(m),
