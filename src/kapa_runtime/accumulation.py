@@ -512,16 +512,7 @@ def _card_review_date(evidence):
     return '검토일 미기록'
 
 
-def _card_repo_id(settings):
-    if settings is not None and settings.hf_visibilities.get('market') == 'public':
-        namespace, repo = settings.hf_namespace, settings.hf_repos.get('market')
-        if all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', value)
-               for value in (namespace, repo)):
-            return f'{namespace}/{repo}'
-    return 'OWNER/DATASET'
-
-
-def _dataset_card(manifest, load_shard, *, settings=None):
+def _dataset_card(manifest, load_shard):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
     parts = snapshot['selected_partitions']
@@ -565,10 +556,11 @@ def _dataset_card(manifest, load_shard, *, settings=None):
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
               '', '## 시작하기', '',
-              '데이터셋 페이지의 저장소 ID와 사용할 **HF 커밋 SHA**를 고정하세요. '
+              '`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
               '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
+              '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '',
               '```python', 'from datasets import load_dataset', '',
-              f'data = load_dataset("{_card_repo_id(settings)}", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
               'Parquet을 직접 읽을 때는 같은 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`selected_partitions[].files[].path`에 나열된 파일만 읽으세요. '
               '`coverage_shards`가 있으면 매니페스트에 명시된 샤드의 선택 목록도 포함하세요. '
@@ -670,7 +662,7 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
     # Freeze a manifest-aware default config; archive observations are never
     # included by a wildcard in the public dataset's default view.
     card_payload = _dataset_card(
-        manifest, lambda name: shard_payloads.get(name) or load_origin(name), settings=settings).encode('utf-8')
+        manifest, lambda name: shard_payloads.get(name) or load_origin(name)).encode('utf-8')
     scan_secret_payload(card_payload, 'README.md', secrets)
     manifest['files'].append(dict(path='README.md', sha256=hashlib.sha256(card_payload).hexdigest(), rows=0))
     manifest['files'].sort(key=lambda f: f['path'])
