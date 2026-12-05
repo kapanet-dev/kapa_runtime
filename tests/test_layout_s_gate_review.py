@@ -204,6 +204,70 @@ def test_stale_withdrawal_requires_new_intent(migration, monkeypatch, completed)
     assert a.p._read_manifest(settings.active_manifest)['withdrawn_observations'] == ['A-11110-rent', 'A-11110-sale']
 
 
+@pytest.mark.parametrize('landed', [False, True], ids=['unwritten', 'staging-landed'])
+def test_stale_withdrawal_intent_on_published_parent(migration, monkeypatch, landed):
+    from kapa_runtime.releases.batch import _load
+    settings, api = _cutover(migration)
+    active = settings.active_manifest.read_bytes()
+    _real_scope(settings, monkeypatch, codes=('11110', '26110'), start='202611', cap=2)
+    with monkeypatch.context() as limits:
+        _actual_cap(limits, 3)
+        assert collect(settings, 'day')['pairs'] == 1
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    old = a.p._read_manifest(settings.manifests_dir / 'day.json')
+    root = settings.snapshots_dir / 'day'
+    parts = s.resolve(old, lambda name: (root / name).read_bytes())['selected_partitions']
+    oid = next(part['observation_id'] for part in parts if part['producer_release_id'] == 'day')
+    _withdraw(settings, oid)
+    with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+        a.p.activate(settings, release_id='day', api=api, cumulative=True)
+    commit = api.create_commit
+
+    def interrupt(repo, **kw):
+        assert repo == 'owner/data-staging'
+        if landed:
+            commit(repo, **kw)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as fault:
+        fault.setattr(api, 'create_commit', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            withdraw_s.withdraw_layout_s(settings, release_id='remove-1', apply=True, api=api)
+    with StateStore(settings.state_db) as store:
+        stale = _load(store, 'remove-1')
+        assert stale['staging']['attempted'] and 'sha' not in stale['staging']
+    extra = 'A-11110-sale'
+    _withdraw(settings, extra)
+    heads = {repo: value['sha'] for repo, value in api.repos.items()}
+    with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+        withdraw_s.withdraw_layout_s(settings, release_id='remove-1', apply=True, api=api)
+    if landed:
+        with pytest.raises(a.p.PipelineError, match='^layout_s_withdrawal_reconciliation_required$'):
+            withdraw_s.withdraw_layout_s(settings, release_id='remove-2', apply=True, api=api)
+        assert {repo: value['sha'] for repo, value in api.repos.items()} == heads
+        assert settings.active_manifest.read_bytes() == active
+        with StateStore(settings.state_db) as store:
+            assert _load(store, 'remove-1') == stale and _load(store, 'remove-2') is None
+        return
+
+    preview = withdraw_s.withdraw_layout_s(settings, release_id='remove-2', api=api)
+    assert preview['dry_run'] and preview['withdrawn_observations'] == 2
+    assert {repo: value['sha'] for repo, value in api.repos.items()} == heads
+    assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert _load(store, 'remove-1') == stale and _load(store, 'remove-2') is None
+    assert withdraw_s.withdraw_layout_s(settings, release_id='remove-2', apply=True, api=api)['state'] == 'active'
+    assert a.p._read_manifest(settings.active_manifest)['withdrawn_observations'] == sorted([oid, extra])
+    with StateStore(settings.state_db) as store:
+        assert _load(store, 'remove-1') is None
+        receipt = store._connection.execute('SELECT document FROM layout_s_withdrawal_superseded WHERE job_id=?',
+                                            ('remove-1',)).fetchone()
+        assert withdraw_s.Spool(settings.state_db.parent / 'publication-spool').read_document(json.loads(receipt[0])) == stale
+    assert collect(settings, 'next')['pairs'] == 1
+    publish(settings, api, 'next')
+    assert a.p._read_manifest(settings.active_manifest)['release_id'] == 'next'
+
+
 def test_further_tombstone_after_private_write_never_promotes_stale_intent(migration, monkeypatch):
     settings, api = _cutover(migration)
     _withdraw(settings, 'A-11110-rent')
