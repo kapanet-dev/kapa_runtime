@@ -134,7 +134,9 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded):
     assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
     assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
     for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
-                 'revision="HF_COMMIT_SHA"', 'selected_partitions[].files[].path', 'coverage_shards',
+                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
+                 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
+                 'selected_partitions[].files[].path', 'coverage_shards',
                  '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
                  '`extra`에 추가 필드가 없으면 `NULL`이 아니라 JSON 문자열 `{}`입니다',
                  '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
@@ -161,24 +163,6 @@ def test_dataset_card_omits_free_text_and_invalid_review_dates(reviewed_at):
     assert '검토일:' not in card
     for private_detail in (url, email, 'Reviewed; evidence', '2026-03-15'):
         assert private_detail not in card
-
-
-@pytest.mark.parametrize('visibility,namespace,repo,expected', [
-    ('public', 'demo-owner', 'demo-market', 'demo-owner/demo-market'),
-    ('private', 'demo-owner', 'demo-market', 'OWNER/DATASET'),
-    (None, 'demo-owner', 'demo-market', 'OWNER/DATASET'),
-    ('public', None, 'demo-market', 'OWNER/DATASET'),
-    ('public', 'demo-owner', None, 'OWNER/DATASET'),
-    ('public', 'person@example.invalid', 'demo-market', 'OWNER/DATASET'),
-])
-def test_dataset_card_uses_only_explicit_public_repo_id(tmp_path, visibility, namespace, repo, expected):
-    settings = RuntimeSettings(tmp_path, tmp_path / 'runtime', hf_namespace=namespace,
-                               hf_repos={'market': repo} if repo else {},
-                               hf_visibilities={'market': visibility} if visibility else {})
-    card = a._dataset_card(synthetic_card_manifest(), None, settings=settings)
-    assert f'load_dataset("{expected}", split="train", revision="HF_COMMIT_SHA")' in card
-    if expected == 'OWNER/DATASET':
-        assert not any(value and value in card for value in (namespace, repo))
 
 
 @pytest.mark.parametrize('visibility', ['public', 'private'])
@@ -254,7 +238,8 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     assert replayed == payloads
     card = replayed['README.md'].decode('utf-8')
     assert email not in card
-    assert 'load_dataset("demo-owner/demo-market",' in card
+    assert 'demo-owner/demo-market' not in card
+    assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
     assert card.count('검토일 미기록') == 2
 
 
