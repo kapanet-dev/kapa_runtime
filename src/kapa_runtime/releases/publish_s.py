@@ -20,18 +20,23 @@ from ..models import ReleaseState
 from ..storage.state import REQUIRED_GUARDS
 
 
-def _baseline(settings, store, writer):
+def _baseline(settings, store, writer, *, pinned=None):
     """Verify the whole pinned tree against trusted current + retained ownership."""
     from .. import pipeline as p
     head, remote = writer._head_tree()
     retained = p._previous_repo_files(settings, store, writer.repo_id)
     manifests = []
-    for row in store.list_releases():
-        if row['state'] in ('published', 'active'):
-            m = p._trusted_published_manifest(settings, store, row['release_id'])
-            refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-            if any(r['repo_id'] == writer.repo_id for r in refs):
-                manifests.append(m)
+    if pinned is not None:
+        manifest, ref = pinned
+        p._require(ref == dict(repo_id=writer.repo_id, commit_sha=head), 'layout_s_parent_head_changed')
+        manifests.append(manifest)
+    else:
+        for row in store.list_releases():
+            if row['state'] in ('published', 'active'):
+                m = p._trusted_published_manifest(settings, store, row['release_id'])
+                refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
+                if any(r['repo_id'] == writer.repo_id for r in refs):
+                    manifests.append(m)
     cache = settings.cache_dir / 'layout-s-baseline'
     for m in reversed(manifests):
         candidate = copy.deepcopy(m)
@@ -291,17 +296,25 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
         if withdrawal:
+            from .withdraw_s import check_withdrawal_parent
             verify_current_withdrawals(store, m)
-        check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id,
-                     preview_superseded=superseded if dry_run and withdrawal else ())
-    guard()
+            return check_withdrawal_parent(settings, store, parent, job_id,
+                                           preview_superseded=superseded if dry_run else ())
+        check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id)
+        return False
+    recovering_parent = guard()
+    stage_pin, public_pin = parent.get('staging_revision'), parent['hugging_face_revisions']
     if journal is None:
-        stage_old, stage_parent, stage_retained = _baseline(settings, store, staging)
-        public_old, public_parent, public_retained = _baseline(settings, store, public)
         if withdrawal:
-            p._require(parent.get('staging_revision') == dict(repo_id=staging.repo_id, commit_sha=stage_parent)
-                       and parent['hugging_face_revisions'] == [dict(repo_id=public.repo_id, commit_sha=public_parent)],
+            stage_old, stage_parent, stage_retained = _baseline(settings, store, staging, pinned=(parent, stage_pin))
+            public_old, public_parent, public_retained = _baseline(settings, store, public, pinned=(parent, public_pin[0]))
+            p._require(public_pin == [dict(repo_id=public.repo_id, commit_sha=public_parent)],
                        'layout_s_parent_head_changed')
+            staging._require_head(stage_parent)
+            public._require_head(public_parent)
+        else:
+            stage_old, stage_parent, stage_retained = _baseline(settings, store, staging)
+            public_old, public_parent, public_retained = _baseline(settings, store, public)
         if not migration:
             # The local actual budget used this exact ACTIVE inventory. Prove
             # both live parents serve those same bytes before freezing a write.
@@ -332,17 +345,17 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
                 p._require(stage_old[name] == public_old[name], 'immutable_path_conflict')
         overlaps = {'staging': {**stage_old, **payloads}, 'public': {**public_old, **payloads}}
         plans = {}
-        for phase, writer, old, parent in (('staging', staging, stage_old, stage_parent),
-                                           ('public', public, public_old, public_parent)):
+        for phase, writer, old, parent_sha in (('staging', staging, stage_old, stage_parent),
+                                               ('public', public, public_old, public_parent)):
             target = overlaps[phase] if migration else payloads
             tombstones = sorted(set(old) - set(target))
-            extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent, proof,
+            extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent_sha, proof,
                      preview=True, paths=withdrawal_paths)} if withdrawal else {}
-            _, counts = writer._delta_plan(target, parent, cache, tombstones, folder_deletes={}, **extra)
+            _, counts = writer._delta_plan(target, parent_sha, cache, tombstones, folder_deletes={}, **extra)
             cleanup = None
             if migration:
                 phase_retired = sorted(set(target) - set(payloads))
-                _, cleanup = writer._delta_plan(payloads, parent, cache, phase_retired,
+                _, cleanup = writer._delta_plan(payloads, parent_sha, cache, phase_retired,
                     folder_deletes=_folders(phase_retired), preview_tree=target)
             plans[phase] = dict(add=counts, cleanup=cleanup) if migration else counts
         tag_heads = {phase: _retired_tag_head(settings, store, writer, parent, old, cache)
@@ -372,6 +385,12 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
                    not journal.get('rolled_back'), 'layout_s_journal_conflict')
         p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
                    'publication_target_changed')
+        if recovering_parent:
+            p._require(stage_pin == dict(repo_id=staging.repo_id, commit_sha=journal['staging']['parent']) and
+                       public_pin == [dict(repo_id=public.repo_id, commit_sha=journal['public']['parent'])],
+                       'layout_s_parent_head_changed')
+            if not journal['public'].get('attempted'):
+                public._require_head(journal['public']['parent'])
     _transition(store, job_id, m)
     payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
     def overlap_for(phase, writer):
