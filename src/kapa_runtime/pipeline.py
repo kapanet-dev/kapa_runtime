@@ -1292,6 +1292,10 @@ def activate(settings, *, release_id, api=None, cumulative=False):
         path = _manifest_path(settings, release_id)
         m = _trusted_published_manifest(settings, store, release_id)
         _require_current_s_withdrawals(store, m)
+        supersedes = None
+        if m['schema_version'] == 'kapa-runtime-release/3' and 'layout_s_withdrawal' in m['quality']:
+            from .releases.withdraw_s import activation_supersession, verify_superseding_heads
+            supersedes = activation_supersession(settings, store, m)
         _verify_workspace(settings, m)
         _prepare_cumulative(settings, store, m, api, cumulative)
         if settings.active_manifest.exists():
@@ -1305,13 +1309,28 @@ def activate(settings, *, release_id, api=None, cumulative=False):
                                                                       as_of=release_id), evidence_store=store)
         _require_target_served_at_head(settings, store, publisher, m)
         _verify_workspace(settings, m)
+        if supersedes is not None:
+            verify_superseding_heads(settings, store, m, api)
         _require_current_s_withdrawals(store, m)
         replace_active(path, settings.active_manifest, report,
                        snapshot_root=settings.snapshots_dir / release_id)
         if row['state'] == 'published':
-            store.transition_release(release_id, "active", {
+            guards = {
                 "repo_revisions_verified": report.passed and bool(m["github_revisions"]),
-                "manifest_atomically_replaced": read_metadata(settings.active_manifest, as_bytes=True) == read_metadata(path, as_bytes=True)})
+                "manifest_atomically_replaced": read_metadata(settings.active_manifest, as_bytes=True) == read_metadata(path, as_bytes=True)}
+            if supersedes is None:
+                store.transition_release(release_id, "active", guards)
+            else:
+                # If interrupted after replacing the pointer, a same-ID retry
+                # completes both ledger changes together using previous.json.
+                con = store._connection
+                with con:
+                    con.execute('BEGIN IMMEDIATE')
+                    store.transition_release(release_id, 'active', guards, _transaction=True)
+                    store.transition_release(supersedes, 'quarantined', {
+                        'reason': 'layout_s_withdrawal_superseded', 'replacement_release_id': release_id,
+                        'replacement_manifest_sha256': manifest_digest(m)}, _transaction=True)
+                    con.execute("UPDATE collection_jobs SET state='withdrawal-retired' WHERE job_id=?", (supersedes,))
         return {"release_id": release_id, "state": "active"}
 
 
