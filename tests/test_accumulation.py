@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from dataclasses import replace
 from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+from huggingface_hub import DatasetCard
 import httpx
 import pytest
 
@@ -74,11 +77,111 @@ def client(response=None):
     return httpx.Client(transport=httpx.MockTransport(response or (lambda request: httpx.Response(200, content=ZERO))))
 
 
-def test_multi_pair_build(setup):
+def synthetic_card_manifest():
+    release = 'synthetic-card'
+    parts = (partitions(release, '11110', '202510')
+             + partitions(release, '11110', '202511')
+             + partitions(release, '11140', '202511', zero=True))
+    for part, count in zip(parts, (30, 8, 63, 12, 0, 0)):
+        part['rows'] = part['files'][0]['rows'] = count
+    parts.sort(key=lambda part: (part['lawd_code'], part['deal_ymd'], part['service_id']))
+    pairs = sorted({(part['lawd_code'], part['deal_ymd']) for part in parts})
+    keys = [{k: part[k] for k in ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]
+    manifest = root()
+    manifest.update(release_id=release, github_revisions={'pacappkor/kapa_runtime': 'b' * 40},
+                    selected_partitions=parts, coverage=coverage_for_partitions(parts, keys),
+                    batch_scope={'declared_pairs': [dict(lawd_code=c, deal_ymd=m) for c, m in pairs]})
+    manifest['quality']['terms_evidence'] = {
+        service: {'terms_reviewed': True, 'terms_basis': f'합성 이용조건 검토 기록; reviewed_at={date}'}
+        for service, date in zip(a.SERVICES, ('2026-10-01', '2026-10-02'))}
+    return manifest
+
+
+@pytest.mark.parametrize('sharded', [False, True])
+def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded):
+    manifest = synthetic_card_manifest()
+    paths = sorted(file['path'] for part in manifest['selected_partitions'] for file in part['files'])
+    registry = a.ServiceRegistry.load()
+    synthetic_registry = a.ServiceRegistry([
+        replace(registry.get(service), dataset_id=dataset_id)
+        for service, dataset_id in zip(a.SERVICES, ('10001', '10002'))])
+    monkeypatch.setattr(a.ServiceRegistry, 'load', lambda: synthetic_registry)
+    shards = {}
+    if sharded:
+        payload = json.dumps(dict(license='SPDX-License-Identifier: GPL-3.0-only',
+            schema_version='kapa-runtime-coverage/1', selected_partitions=manifest['selected_partitions'],
+            coverage=manifest['coverage'])).encode()
+        sha = hashlib.sha256(payload).hexdigest()
+        path = f'manifests/coverage/{sha}.json'
+        shards[path] = payload
+        entries = len(manifest['selected_partitions']) + sum(
+            len(keys) for name, keys in manifest['coverage'].items() if name != 'complete')
+        manifest.update(selected_partitions=[], coverage=coverage_for_partitions([], []),
+                        coverage_shards=[dict(path=path, sha256=sha, entries=entries)])
+    card = a._dataset_card(manifest, shards.__getitem__)
+    parsed = DatasetCard(card)
+    assert parsed.data.license == 'other'
+    assert parsed.data.language == ['ko']
+    assert parsed.data.to_dict()['configs'] == [
+        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
+    _, header, body = card.split('---\n', 2)
+    assert body.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
+    assert all(path in header and path not in body for path in paths)
+    assert '| 2025-10 | 1 | 1 / 1 |' in body
+    assert '| 2025-11 | 2 | 2 / 2 |' in body  # Includes a confirmed zero pair.
+    assert '총 **113행** (매매 20행, 전월세 93행)' in body
+    assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
+    assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
+    for text in ('reviewed_at=2026-10-01', 'reviewed_at=2026-10-02', 'legal_verified=false',
+                 'revision="HF_COMMIT_SHA"', 'selected_partitions[].files[].path', 'coverage_shards',
+                 '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
+                 '익명성을 보장하는 자료가 아니며', '일괄 중복 제거하지 마세요', 'manifests/release.json.quality',
+                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40):
+        assert text in body
+    for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
+                      'pacappkor', '@', '/Users/', '/home/'):
+        assert forbidden not in card
+
+
+@pytest.mark.parametrize('private_detail', ['person@example.invalid', 'X:/private/operator',
+                                            '/home/operator/policy', 'account: operator'])
+def test_dataset_card_refuses_nonportable_terms_evidence(private_detail):
+    manifest = synthetic_card_manifest()
+    manifest['quality']['terms_evidence'][a.SERVICES[0]]['terms_basis'] += f'; {private_detail}'
+    with pytest.raises(a.p.PipelineError, match='^nonportable_terms_evidence$'):
+        a._dataset_card(manifest, None)
+
+
+@pytest.mark.parametrize('visibility', ['public', 'private'])
+def test_single_release_card_describes_location_detail(visibility):
+    settings = SimpleNamespace(hf_visibilities={'market': visibility})
+    manifest = synthetic_card_manifest()
+    meta = {'services': a.SERVICES, 'lawd_code': '11110', 'deal_ymd': '202510',
+            'completed': {s: {'rows': 0, 'fetched_at': NOW.isoformat()} for s in a.SERVICES}}
+    card = a.p.dataset_card(settings, meta, manifest)
+    assert '동/호는 미공개' not in card
+    for text in ('지번·단지명·층', '`extra`', '건물 동', '도로명·건물번호', '익명성을 보장하지'):
+        assert text in card
+
+
+def test_multi_pair_build(setup, monkeypatch):
+    scanned_cards = []
+    scan = a.scan_secret_payload
+    def record_scan(payload, name, secrets):
+        scan(payload, name, secrets)
+        if name == 'README.md':
+            scanned_cards.append(payload)
+    monkeypatch.setattr(a, 'scan_secret_payload', record_scan)
     with client() as http:
         result = a.collect_batch(setup, job_id='batch', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
     assert result['pairs'] == 2
+    snapshot = setup.snapshots_dir / 'batch'
+    card = (snapshot / 'README.md').read_bytes()
+    assert scanned_cards == [card]
+    manifest = a.p._read_manifest(setup.manifests_dir / 'batch.json')
+    assert {'path': 'README.md', 'sha256': hashlib.sha256(card).hexdigest(), 'rows': 0} in manifest['files']
+    assert not (snapshot / 'quality' / 'summary.json').exists()
     with StateStore(setup.state_db) as store:
         assert store._connection.execute('PRAGMA user_version').fetchone()[0] == 4
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='complete'").fetchone()[0] == 4
@@ -421,7 +524,8 @@ def test_daily_limit_below_attempt_rejected(setup, service):
 def test_zero_capacity_pauses_and_resumes(setup, monkeypatch, service):
     # Restore the real planner (the fixture substitutes a fixed tiny plan).
     monkeypatch.setattr(a, '_plan', REAL_PLAN)
-    monkeypatch.setattr(a, 'lawd_reference', lambda *_: (['11110'], 'test-reference'))
+    monkeypatch.setattr(a, 'lawd_reference', lambda exclude=True: ([
+        {'code': '11110', 'sido': '서울특별시', 'name': '서울특별시 종로구', 'active': True}], 'test-reference'))
     with StateStore(setup.state_db) as store:
         store.record_run('exhausted', service_id=service, quota_day='2026-11-12', reserved_requests=9000)
     with client(lambda _: pytest.fail('adapter called')) as http:
