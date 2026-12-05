@@ -93,6 +93,11 @@ def test_s_daily_publish_after_migration(migration, monkeypatch):
     before = len(api.commits)
     assert publish_batch(settings, job_id='s-day', api=api)['state'] == 'published'
     assert len(api.commits) == before + 2
+    card = api.repos['owner/data']['files']['README.md'].decode('utf-8')
+    assert '릴리스 ID: `s-day`' in card
+    assert '| 2025-10 | 1 | 1 / 1 |' in card  # Inherited selection.
+    assert '| 2026-11 | 2 | 2 / 2 |' in card  # New zero pairs.
+    assert '검토일:' not in card and card.count('검토일 미기록') == 2
     a.p.activate(settings, release_id='s-day', cumulative=True, api=api)
     result = a.p.query(settings, filters={'lawd_code': '11110'})
     assert result['verification']['archive_checked'] is False
