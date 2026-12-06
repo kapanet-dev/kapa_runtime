@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Rebuild the offline reference from a locally supplied MOIS full-data ZIP or TSV.
 
 No network access. The ZIP must contain exactly one member; no extraction occurs.
@@ -62,9 +62,9 @@ def generate(raw: bytes, download_date: str) -> tuple[dict, dict]:
     for prefix, rows in sorted(grouped.items()):
         name = min(rows, key=lambda item: (item[0] != prefix + "00000", len(item[1]), item[1]))[1]
         codes.append({"code": prefix, "name": name, "sido": name.split()[0], "active": True})
-    table = {"license": "SPDX-License-Identifier: GPL-3.0-only", "schema": "kapa-runtime-lawd/1", "codes": codes}
+    table = {"license": "SPDX-License-Identifier: AGPL-3.0-only", "schema": "kapa-runtime-lawd/1", "codes": codes}
     provenance = {
-        "license": "SPDX-License-Identifier: GPL-3.0-only",
+        "license": "SPDX-License-Identifier: AGPL-3.0-only",
         "source_name": "행정안전부 행정표준코드관리시스템 법정동코드 전체자료",
         "source_url": SOURCE_URL,
         "download_date": download_date,

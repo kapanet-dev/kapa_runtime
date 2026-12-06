@@ -1,5 +1,5 @@
 {
-  "_license": "SPDX-License-Identifier: GPL-3.0-only",
+  "_license": "SPDX-License-Identifier: AGPL-3.0-only",
   "schema_version": "design-0.1",
   "ready": false,
   "user_reported_setup_complete": true,

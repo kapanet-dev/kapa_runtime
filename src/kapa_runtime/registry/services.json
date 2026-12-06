@@ -1,5 +1,5 @@
 {
-  "_license": "SPDX-License-Identifier: GPL-3.0-only",
+  "_license": "SPDX-License-Identifier: AGPL-3.0-only",
   "services": [
     {
       "service_id": "molit-apartment-sale",

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Single bounded, checked regular-file boundary for metadata and JSON reads."""
 from pathlib import Path
 import json

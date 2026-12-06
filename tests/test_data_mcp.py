@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Official SDK protocol coverage; synthetic local snapshots, no provider calls."""
 from contextlib import closing
 import asyncio
@@ -305,7 +305,7 @@ def test_shard_changed_after_initial_verification(tmp_path, monkeypatch, tool):
     from kapa_runtime.storage import active as module
     settings, manifest = active_fixture(tmp_path)
     shard = {'schema_version': 'kapa-runtime-coverage/1',
-             'license': 'SPDX-License-Identifier: GPL-3.0-only',
+             'license': 'SPDX-License-Identifier: AGPL-3.0-only',
              'selected_partitions': manifest['selected_partitions'], 'coverage': manifest['coverage']}
     payload = json.dumps(shard).encode()
     digest = hashlib.sha256(payload).hexdigest()

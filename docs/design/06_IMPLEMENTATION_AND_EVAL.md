@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 06. 구현 백로그와 인수 기준
 
 ## 이번 산출물의 범위

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """OS ownership identities, kept separate so trust decisions can be tested."""
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Explicit, digest-bound cumulative inventory and bounded local verification."""
 from __future__ import annotations
 

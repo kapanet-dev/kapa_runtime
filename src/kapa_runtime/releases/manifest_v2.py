@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Contract-only cumulative snapshots; deliberately not wired into the pipeline."""
 from __future__ import annotations
 
@@ -232,7 +232,9 @@ def resolve_snapshot(manifest, loader):
         bounded_strings(shard)
         require(isinstance(shard, dict) and set(shard) == {"schema_version", "selected_partitions", "coverage", "license"}
                 and shard["schema_version"] == "kapa-runtime-coverage/1"
-                and shard["license"] == "SPDX-License-Identifier: GPL-3.0-only", "Invalid flat shard")
+                # Shards published before the license change are immutable.
+                and shard["license"] in ("SPDX-License-Identifier: AGPL-3.0-only",
+                                         "SPDX-License-Identifier: GPL-3.0-only"), "Invalid flat shard")
         ordered(shard["selected_partitions"], partition, MAX_SHARD_ENTRIES)
         _, sets = validate_block(shard["selected_partitions"], shard["coverage"])
         shard_pairs = {k[:2] for k in sets["declared"] | sets["observed"]}

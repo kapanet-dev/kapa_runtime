@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Bounded, key-free observations from the two allowlisted RTMS operations."""
 from __future__ import annotations
 

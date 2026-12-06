@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Pure daily pair planning; estimates only, never a quota reservation or executor.
 
 A coverage entry means both services were completely observed (including zero).

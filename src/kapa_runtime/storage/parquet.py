@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Typed, deterministic and atomically replaced transaction partitions."""
 from __future__ import annotations
 

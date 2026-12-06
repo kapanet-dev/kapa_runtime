@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Credential-free, read-only access to the ledger-bound active snapshot."""
 from __future__ import annotations
 

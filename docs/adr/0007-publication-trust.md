@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0007: 장부 결속 릴리스 신뢰와 경로 소유권
 
 상태: 채택(구현 기록) · 기록일: 2026-11-11 · 기준: `7e7b1f1`

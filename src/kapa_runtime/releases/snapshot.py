@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Opt-in cumulative assembly. Trust is supplied by the publication ledger, not hashes alone."""
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def _sharded_selection(result, original, loader, shard_payloads):
             ds = [declared[k] for k in sorted(declared) if k[:2] in group]
             cov = coverage_for_partitions(ps, ds)
             block = dict(schema_version='kapa-runtime-coverage/1', selected_partitions=ps,
-                         coverage=cov, license='SPDX-License-Identifier: GPL-3.0-only')
+                         coverage=cov, license='SPDX-License-Identifier: AGPL-3.0-only')
             payload = (_json(block) + '\n').encode()
             count = len(ps) + sum(len(cov[n]) for n in v2.COVERAGE)
             if len(payload) > v2.MAX_METADATA_BYTES or count > v2.MAX_SHARD_ENTRIES:

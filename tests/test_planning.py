@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 from datetime import date, datetime, timedelta, timezone
 from importlib.resources import files
 import importlib.util
@@ -203,7 +203,7 @@ def test_reference_schema_and_provenance():
     registry = files("kapa_runtime.registry")
     table = json.loads(registry.joinpath("lawd_codes.json").read_text(encoding="utf-8"))
     provenance = json.loads(registry.joinpath("lawd_codes.provenance.json").read_text(encoding="utf-8"))
-    assert table["license"] == provenance["license"] == "SPDX-License-Identifier: GPL-3.0-only"
+    assert table["license"] == provenance["license"] == "SPDX-License-Identifier: AGPL-3.0-only"
     assert table["schema"] == "kapa-runtime-lawd/1"
     rows = table["codes"]
     assert len(rows) == provenance["count"] > 200
@@ -236,6 +236,7 @@ def test_generator_active_prefix_rule_and_determinism():
     assert [r["code"] for r in table["codes"]] == ["11110", "36110"]
     assert table["codes"][0]["name"] == "서울특별시 종로구"
     assert provenance["count"] == 2
+    assert table["license"] == provenance["license"] == "SPDX-License-Identifier: AGPL-3.0-only"
     assert (table, provenance) == module.generate(raw, "2026-11-12")
     with pytest.raises(ValueError):
         module.generate(b"wrong columns", "2026-11-12")

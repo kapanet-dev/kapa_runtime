@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Metadata resource bounds apply before loading an entire cumulative snapshot."""
 import hashlib
 import json
@@ -22,7 +22,7 @@ def many_shards(tmp_path, count=32):
         if i:
             for part in parts:
                 part.update(producer_release_id='parent', origin_digest='c' * 64)
-        shard = dict(license='SPDX-License-Identifier: GPL-3.0-only',
+        shard = dict(license='SPDX-License-Identifier: AGPL-3.0-only',
                      schema_version='kapa-runtime-coverage/1', selected_partitions=parts,
                      coverage=v2.coverage_for_partitions(parts, keys(parts)))
         payload = json.dumps(shard).encode()

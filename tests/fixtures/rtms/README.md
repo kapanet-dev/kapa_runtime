@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Synthetic RTMS fixtures
 
 All records are invented. Only XML structure and field names follow the bounded

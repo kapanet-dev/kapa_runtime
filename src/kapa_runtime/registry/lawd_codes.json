@@ -1,5 +1,5 @@
 {
-  "license": "SPDX-License-Identifier: GPL-3.0-only",
+  "license": "SPDX-License-Identifier: AGPL-3.0-only",
   "schema": "kapa-runtime-lawd/1",
   "codes": [
     {

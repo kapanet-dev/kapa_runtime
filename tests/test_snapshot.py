@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 import copy
 import hashlib
 
@@ -433,7 +433,7 @@ def test_sharded_child_reuses_untouched_blocks_and_grandchild(tmp_path):
         ps = partitions('A', region)
         block = dict(schema_version='kapa-runtime-coverage/1', selected_partitions=ps,
                      coverage=v2.coverage_for_partitions(ps, keys(ps)),
-                     license='SPDX-License-Identifier: GPL-3.0-only')
+                     license='SPDX-License-Identifier: AGPL-3.0-only')
         payload = json.dumps(block, sort_keys=True).encode()
         sha = hashlib.sha256(payload).hexdigest()
         name = f'manifests/coverage/{sha}.json'

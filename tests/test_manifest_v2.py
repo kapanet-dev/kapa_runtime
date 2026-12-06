@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 import copy
 import hashlib
 import json
@@ -45,9 +45,9 @@ def root():
     return m
 
 
-def sharded():
+def sharded(license_id="SPDX-License-Identifier: AGPL-3.0-only"):
     m = root()
-    shard = dict(license="SPDX-License-Identifier: GPL-3.0-only", schema_version="kapa-runtime-coverage/1",
+    shard = dict(license=license_id, schema_version="kapa-runtime-coverage/1",
                  selected_partitions=m["selected_partitions"], coverage=m["coverage"])
     payload = (json.dumps(shard, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
     sha = hashlib.sha256(payload).hexdigest()
@@ -76,6 +76,11 @@ def test_v2_roundtrip_and_inventory():
         return payload
     assert resolve_snapshot_inventory(r, loader) == expected
     assert calls == [r["coverage_shards"][0]["path"]]
+
+
+def test_legacy_shard_license_remains_readable():
+    m, payload = sharded("SPDX-License-Identifier: GPL-3.0-only")
+    assert len(resolve_snapshot_inventory(m, lambda _: payload)) == 3
 
 
 @pytest.mark.parametrize("mutate", [
@@ -141,7 +146,7 @@ def test_hash_count_duplicate_and_cycle_rejection():
 
 
 def block(parts, declared=None):
-    return dict(license="SPDX-License-Identifier: GPL-3.0-only",
+    return dict(license="SPDX-License-Identifier: AGPL-3.0-only",
                 schema_version="kapa-runtime-coverage/1", selected_partitions=parts,
                 coverage=v2.coverage_for_partitions(parts, keys(parts) if declared is None else declared))
 

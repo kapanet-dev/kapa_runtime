@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """The sole boundary permitted to read explicitly configured credential files."""
 from __future__ import annotations
 

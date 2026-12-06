@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Versioned single-writer execution ledger; no request URLs are persisted."""
 from __future__ import annotations
 

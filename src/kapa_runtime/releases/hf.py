@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Private-only, injected HF publishing and revision-pinned verification."""
 from __future__ import annotations
 

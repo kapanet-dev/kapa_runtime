@@ -1,5 +1,5 @@
 {
-  "_license": "SPDX-License-Identifier: GPL-3.0-only",
+  "_license": "SPDX-License-Identifier: AGPL-3.0-only",
   "workspace": "../..",
   "data_root": "../../_kapa_data",
   "trusted_repo_owners": [],

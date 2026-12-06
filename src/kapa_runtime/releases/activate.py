@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Single-writer atomic manifest activation and one-step rollback."""
 from __future__ import annotations
 

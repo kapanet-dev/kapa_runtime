@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Release contracts; HF publishing dependencies load only when requested."""
 from .activate import ActivationError, activate, rollback
 from .manifest import (

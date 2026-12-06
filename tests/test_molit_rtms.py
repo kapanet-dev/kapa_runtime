@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, quote_plus
