@@ -19,7 +19,7 @@ from .normalization.rtms import normalize
 from .planning import Budget, plan_day
 from .registry import ServiceRegistry
 from .releases.hf import scan_secret_payload
-from .releases.manifest import build_manifest, dumps_manifest, manifest_digest, relative_path
+from .releases.manifest import GITHUB_ORG, build_manifest, dumps_manifest, manifest_digest, relative_path
 from .releases.manifest_v2 import bounded_strings, resolve_snapshot
 from .releases.snapshot import build_snapshot, check_parent, materialize, preflight_selection, write_once
 from .storage.metadata import read_metadata
@@ -496,7 +496,7 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
     template = build_manifest(release_id=job, state="validated", files=[],
         created_at=str(data["plan"]["day"]) + "T00:00:00+09:00",
         parser_version=adapter.PARSER_VERSION, source_runs=sorted(v["run_id"] for v in parts),
-        github_revisions={"pacappkor/kapa_runtime": sha, **siblings},
+        github_revisions={f"{GITHUB_ORG}/kapa_runtime": sha, **siblings},
         quality={"passed": True, "legal_verified": False, "fixture_revision": sha,
                  "plan_digest": data["plan_digest"], "reference_digest": data["reference_digest"],
                  "policy_digest": data["policy_digest"], "terms_evidence": terms})

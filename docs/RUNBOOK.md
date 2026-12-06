@@ -85,7 +85,7 @@ required repositories must be included in `sibling_repos`. An explicit empty
 `required_repos` opts out of activation requirements and should be used only for
 isolated deployments that do not consume those inputs.
 
-Build records full HEAD SHAs under `github_revisions` as `pacappkor/<name>`,
+Build records full HEAD SHAs under `github_revisions` as `kapanet/<name>`,
 alongside kapa_runtime. Every present configured sibling must be a Git checkout
 with no staged, tracked or untracked changes (`workspace_repository_dirty`).
 Missing optional siblings are recorded as JSON null and reported in build
@@ -272,6 +272,17 @@ Historical activation/rollback also checks the current default-branch visibility
 
 Public promotion applies destination-public tombstones after merging staging/public ownership, so staging-only remnants cannot revive removed paths. Missing/corrupt active staging partitions first use frozen owner-hash-verified public payloads before attempting local snapshot repair or refusing. Public promotion freezes the complete verified private-staging tree at its pinned SHA: candidate files, retained partitions and baseline-bound `.gitattributes`. Candidate manifest digest/checked-file evidence remains separate from the complete inventory's hashes and owning schema versions. A second region/month therefore preserves the active release's distinct partitions on the public default branch. Every publication, private or public, checks visibility and candidate default-branch head together after remote verification and again immediately before the published ledger transition; a concurrent advance refuses publication and follows the existing quarantine/recovery rules.
 
+### GitHub 조직 전환 배포 관문
+
+- 첫 `kapanet` 게시 전에 게시 스케줄러를 멈추고, 구·신 매니페스트를 모두 읽는
+  바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서 구 형식만 있는 상태와
+  새 형식이 활성화된 상태의 조회·활성화·롤백을 검증한 뒤 게시를 재개한다.
+- 첫 `kapanet` 게시 전까지는 구 리비전으로 복귀할 수 있다. `kapanet` 키를 쓰는
+  바이너리로 첫 게시를 한 뒤에는 구 형식만 읽는 리비전(예: 운영 중인 `52ed85b`
+  계열)으로 롤백할 수 없다. `previous.json`이 구 형식이어도 롤백 중 현재 활성
+  매니페스트를 읽을 수 있어야 한다. 첫 게시 이후에는 확보한 양 형식 호환
+  바이너리로만 복귀한다. 기존 매니페스트·공개 리비전·원장 근거를 고쳐 우회하지 않는다.
+
 ## Explicit legacy publication attestation
 
 Never runs automatically. For a pre-digest published/active release, an operator may run:
@@ -335,11 +346,18 @@ stdout은 MCP 프로토콜 전용이다. 운영자가 네트워크 없는 OS 계
 credential 파일을 읽지 않는다. 다운로드·수집·상태 전이·ledger 생성/마이그레이션도 하지 않는다.
 
 The shared manifest contract uses fully qualified GitHub `owner/repo` IDs, never
-aliases such as `runtime`. The runtime builder records `pacappkor/kapa_runtime`
-and the configured `pacappkor/<sibling>` repositories. Every recorded revision is
+aliases such as `runtime`. The runtime builder records `kapanet/kapa_runtime`
+and the configured `kapanet/<sibling>` repositories. Every recorded revision is
 a full 40-hex commit SHA; only the five supported workspace sibling repositories
 may record `null` when unavailable. Required-sibling presence and checkout/lock
 compatibility are administrative activation checks, not query-time checks.
+Pre-migration manifests with `pacappkor/<name>` GitHub IDs remain readable and
+eligible for activation and rollback with the same checkout and lock checks.
+Recorded keys and digests are not rewritten. A manifest must use exactly one of
+these two GitHub organizations for all recorded managed repository IDs (runtime
+and siblings), including missing optional siblings recorded as `null`.
+External GitHub provenance with a full SHA is still supported. Hugging Face IDs
+are independent.
 The MCP reader validates the recorded manifest, publication digest and local data;
 it never runs Git, inspects sibling checkouts/`deps.lock`, or requires the query
 machine's workspace configuration to reproduce the publisher's checkout layout.

@@ -31,10 +31,10 @@ def active(tmp_path):
     files = [{"path": p.relative_to(root).as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
               "rows": 3} for p in root.rglob("*.parquet")]
     manifest = build_manifest(release_id="synthetic", files=files, parser_version="synthetic/1",
-        state="published", github_revisions={"pacappkor/kapa_runtime": "a" * 40,
-            "pacappkor/kapa_skills": "c" * 40, "pacappkor/kapa_knowledge": "d" * 40,
-            "pacappkor/kapa_edu_1": None, "pacappkor/kapa_edu_2": None,
-            "pacappkor/kapa_mcp": None},
+        state="published", github_revisions={"kapanet/kapa_runtime": "a" * 40,
+            "kapanet/kapa_skills": "c" * 40, "kapanet/kapa_knowledge": "d" * 40,
+            "kapanet/kapa_edu_1": None, "kapanet/kapa_edu_2": None,
+            "kapanet/kapa_mcp": None},
         hugging_face_revisions=[{"repo_id": "fixture/data", "commit_sha": "b" * 40}],
         coverage={"services": ["molit-apartment-sale"], "months": ["2026-10"]},
         unresolved_gaps=["Historical availability unknown"], quality={"passed": True})
@@ -52,9 +52,9 @@ def active(tmp_path):
 
 @pytest.mark.parametrize("repo,sha", [
     ("runtime", "a" * 40),
-    ("pacappkor/kapa_runtime", None),
+    ("kapanet/kapa_runtime", None),
     ("fixture/unknown", None),
-    ("pacappkor/kapa_skills", "main"),
+    ("kapanet/kapa_skills", "main"),
 ])
 def test_active_manifest_rejects_invalid_source_revisions(active, repo, sha):
     manifest = json.loads(active.active_manifest.read_text(encoding="utf-8"))
@@ -77,7 +77,7 @@ def test_read_does_not_verify_operator_workspace(active, monkeypatch):
     before = {p.relative_to(active.data_root): p.read_bytes()
               for p in active.data_root.rglob("*") if p.is_file()}
     manifest, result = search_active(active, {})
-    assert manifest["github_revisions"]["pacappkor/kapa_edu_1"] is None
+    assert manifest["github_revisions"]["kapanet/kapa_edu_1"] is None
     assert result["total"] == 2
     after = {p.relative_to(active.data_root): p.read_bytes()
              for p in active.data_root.rglob("*") if p.is_file()}

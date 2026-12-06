@@ -12,6 +12,7 @@ import threading
 
 from ..storage import metadata
 from ..storage.metadata import read_json, read_metadata
+from .manifest import GITHUB_ORG, LEGACY_GITHUB_ORG, ManifestError, validate_workspace_github_org
 from .owners import current_owner_ids, owner_ids
 
 
@@ -308,14 +309,24 @@ def revision(repo: Path, trusted_repo_owners: tuple[str, ...] = ()) -> str:
     return sha
 
 
+def _pinned_revision(revisions: dict, name: str) -> str | None:
+    """Resolve the old GitHub name only for reading; never rewrite the manifest."""
+    current, legacy = f"{GITHUB_ORG}/{name}", f"{LEGACY_GITHUB_ORG}/{name}"
+    if current in revisions:
+        if legacy in revisions:
+            raise WorkspaceError("workspace_revision_mismatch")
+        return revisions[current]
+    return revisions.get(legacy)
+
+
 def compatibility(settings, revisions: dict) -> None:
-    knowledge = revisions.get("pacappkor/kapa_knowledge")
+    knowledge = _pinned_revision(revisions, "kapa_knowledge")
     if knowledge is None:
         return
     try:
         lock = read_json(settings.workspace / "kapa_knowledge" / "deps.lock")
         skills = lock["kapa_skills"]
-        head = revisions.get("pacappkor/kapa_skills")
+        head = _pinned_revision(revisions, "kapa_skills")
         if head is None or skills["commit"] != head or skills["vendor"]["commit"] != head:
             raise ValueError()
     except (OSError, ValueError, KeyError, TypeError):
@@ -326,7 +337,7 @@ def capture(settings) -> tuple[dict, list[dict]]:
     revisions, warnings = {}, []
     for name in settings.sibling_repos:
         repo = settings.workspace / name
-        key = "pacappkor/" + name
+        key = f"{GITHUB_ORG}/{name}"
         try:
             repo.lstat()
         except FileNotFoundError:
@@ -352,8 +363,9 @@ def verify(settings, manifest: dict) -> None:
     """Require operator checkout of the pinned combination; never fetch/checkout."""
     revisions = manifest["github_revisions"]
     try:
+        validate_workspace_github_org(revisions)
         for name in settings.required_repos:
-            pinned = revisions.get("pacappkor/" + name)
+            pinned = _pinned_revision(revisions, name)
             if (not isinstance(pinned, str) or not re.fullmatch(r"[0-9a-f]{40}", pinned)
                     or revision(settings.workspace / name, settings.trusted_repo_owners) != pinned):
                 raise WorkspaceError("workspace_revision_mismatch")
@@ -361,5 +373,5 @@ def verify(settings, manifest: dict) -> None:
         # Only read the current lock when knowledge itself was verified above.
         if "kapa_knowledge" in settings.required_repos:
             compatibility(settings, revisions)
-    except WorkspaceError:
+    except (WorkspaceError, ManifestError):
         raise WorkspaceError("workspace_revision_mismatch") from None

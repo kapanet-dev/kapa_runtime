@@ -13,10 +13,35 @@ from kapa_runtime.models import ReleaseState, SCHEMA_VERSION
 
 SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
+GITHUB_ORG = "kapanet"
+LEGACY_GITHUB_ORG = "pacappkor"  # Recorded in immutable pre-migration manifests.
+WORKSPACE_SIBLINGS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp")
+_WORKSPACE_GITHUB_ORGS = {GITHUB_ORG, LEGACY_GITHUB_ORG}
+_MANAGED_GITHUB_NAMES = {*WORKSPACE_SIBLINGS, "kapa_runtime"}
+_OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
+                        for name in WORKSPACE_SIBLINGS}
 
 
 class ManifestError(ValueError):
     """Invalid release contract."""
+
+
+def validate_workspace_github_org(revisions: dict) -> None:
+    """Reject mixed or unsupported owners for managed names, not external provenance."""
+    owners = set()
+    for repo in revisions:
+        owner, _, name = repo.partition("/")
+        if name.casefold() not in _MANAGED_GITHUB_NAMES:
+            continue
+        if owner.casefold() in _WORKSPACE_GITHUB_ORGS and owner not in _WORKSPACE_GITHUB_ORGS:
+            raise ManifestError("Noncanonical workspace GitHub organization")
+        if owner not in _WORKSPACE_GITHUB_ORGS:
+            raise ManifestError("Unsupported workspace GitHub organization")
+        if name not in _MANAGED_GITHUB_NAMES:
+            raise ManifestError("Noncanonical workspace GitHub repository name")
+        owners.add(owner)
+    if len(owners) > 1:
+        raise ManifestError("Mixed workspace GitHub organizations")
 
 
 def relative_path(value: str) -> str:
@@ -107,9 +132,10 @@ def validate_manifest(manifest: dict) -> dict:
             raise ManifestError("Invalid GitHub repository ID")
         if sha is not None and not (isinstance(sha, str) and SHA.fullmatch(sha)):
             raise ManifestError("Revisions must be full 40-hex commit SHAs")
-        if sha is None and repo not in {"pacappkor/" + name for name in
-                ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp")}:
+        if sha is None and repo not in _OPTIONAL_GITHUB_IDS:
             raise ManifestError("Only workspace siblings may be unavailable")
+    # Keep recorded keys verbatim (publication evidence binds the digest).
+    validate_workspace_github_org(m["github_revisions"])
     repos = []
     for ref in m["hugging_face_revisions"]:
         if not isinstance(ref, dict) or set(ref) != {"repo_id", "commit_sha"}:

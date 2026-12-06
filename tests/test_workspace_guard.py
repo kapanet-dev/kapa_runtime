@@ -58,8 +58,8 @@ def test_success_records_pins_and_unavailable_warnings(settings):
     result = p.build(settings, release_id="r1")
     m = load_manifest(settings.manifests_dir / "r1.json")
     for name in settings.required_repos:
-        assert m["github_revisions"]["pacappkor/" + name] == git(settings.workspace / name, "rev-parse", "HEAD")
-    assert m["github_revisions"]["pacappkor/kapa_mcp"] is None
+        assert m["github_revisions"]["kapanet/" + name] == git(settings.workspace / name, "rev-parse", "HEAD")
+    assert m["github_revisions"]["kapanet/kapa_mcp"] is None
     assert len(result["warnings"]) == 3
     api = FakeHfApi()
     p.publish(settings, release_id="r1", api=api)
@@ -124,6 +124,44 @@ def test_activation_refuses_changed_workspace_without_pointer(settings, change):
     assert not settings.active_manifest.exists()
 
 
+@pytest.mark.parametrize("first_org, second_org", [
+    ("kapanet", "kapanet"), ("pacappkor", "kapanet"), ("pacappkor", "pacappkor"),
+])
+def test_activation_and_rollback_accept_recorded_org(settings, monkeypatch, first_org, second_org):
+    settings = combination(settings)
+    original = p.build_manifest
+
+    def build_with_recorded_org(organization, **kwargs):
+        revisions = kwargs["github_revisions"]
+        assert all(key.startswith("kapanet/") for key in revisions)
+        kwargs["github_revisions"] = {
+            f"{organization}/{key.split('/', 1)[1]}": sha for key, sha in revisions.items()
+        }
+        return original(**kwargs)
+
+    # Simulate the legacy writer before hashes/ledger evidence are recorded.
+    with monkeypatch.context() as patch:
+        patch.setattr(p, "build_manifest", lambda **kw: build_with_recorded_org(first_org, **kw))
+        collected(settings, "r1")
+        p.build(settings, release_id="r1")
+    first_api = FakeHfApi()
+    p.publish(settings, release_id="r1", api=first_api)
+    p.activate(settings, release_id="r1", api=first_api)
+    original_pointer = settings.active_manifest.read_bytes()
+    assert load_manifest(settings.active_manifest)["github_revisions"][f"{first_org}/kapa_runtime"] == "a" * 40
+
+    with monkeypatch.context() as patch:
+        patch.setattr(p, "build_manifest", lambda **kw: build_with_recorded_org(second_org, **kw))
+        collected(settings, "r2")
+        p.build(settings, release_id="r2")
+    second_api = FakeHfApi()
+    p.publish(settings, release_id="r2", api=second_api)
+    p.activate(settings, release_id="r2", api=second_api)
+    assert load_manifest(settings.active_manifest)["github_revisions"][f"{second_org}/kapa_runtime"] == "a" * 40
+    assert p.rollback(settings, api=first_api)["release_id"] == "r1"
+    assert settings.active_manifest.read_bytes() == original_pointer
+
+
 def test_rollback_refuses_changed_workspace_preserves_pointer(settings):
     settings = combination(settings)
     apis = {}
@@ -140,6 +178,22 @@ def test_rollback_refuses_changed_workspace_preserves_pointer(settings):
     with pytest.raises(p.PipelineError, match="workspace_revision_mismatch"):
         p.rollback(settings, api=apis["r1"])
     assert settings.active_manifest.read_bytes() == old
+
+
+def test_verify_rejects_mixed_sibling_orgs_even_with_matching_shas(settings):
+    settings = combination(settings)
+    revisions, _ = w.capture(settings)
+    revisions["pacappkor/kapa_skills"] = revisions.pop("kapanet/kapa_skills")
+    with pytest.raises(w.WorkspaceError, match="workspace_revision_mismatch"):
+        w.verify(settings, {"github_revisions": revisions})
+
+
+def test_verify_rejects_case_variant_of_managed_pin(settings):
+    settings = combination(settings)
+    revisions, _ = w.capture(settings)
+    revisions["pacappkor/KAPA_SKILLS"] = revisions["kapanet/kapa_skills"]
+    with pytest.raises(w.WorkspaceError, match="workspace_revision_mismatch"):
+        w.verify(settings, {"github_revisions": revisions})
 
 
 def test_legacy_manifest_without_required_pins_refuses(settings):

@@ -7,12 +7,12 @@
   "created_at": null,
   "source_runs": [],
   "github_revisions": {
-    "pacappkor/kapa_edu_1": null,
-    "pacappkor/kapa_edu_2": null,
-    "pacappkor/kapa_skills": null,
-    "pacappkor/kapa_knowledge": null,
-    "pacappkor/kapa_mcp": null,
-    "pacappkor/kapa_runtime": null
+    "kapanet/kapa_edu_1": null,
+    "kapanet/kapa_edu_2": null,
+    "kapanet/kapa_skills": null,
+    "kapanet/kapa_knowledge": null,
+    "kapanet/kapa_mcp": null,
+    "kapanet/kapa_runtime": null
   },
   "hugging_face_revisions": [],
   "parser_version": null,
