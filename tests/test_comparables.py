@@ -79,6 +79,17 @@ def test_partition_fields_are_matched_by_observation_service_district_and_month(
     합성_page.update(partition_provenance=[p],
                    partition_provenance_summary={'total': 2, 'limit': 1, 'truncated': True},
                    coverage={'release': scope, 'query': scope.copy()})
+    current_release = 합성_page['provenance']['release_id']
+    for producer, digest in ((current_release, '9' * 64), ('synthetic-producer', None)):
+        page = deepcopy(합성_page)
+        page['partition_provenance'][0].update(producer_release_id=producer, origin_digest=digest)
+        with pytest.raises(ComparisonError, match=r'partition_provenance\.origin_digest'):
+            render_comparison(page, [])
+    page = deepcopy(합성_page)
+    page['partition_provenance'][0].update(producer_release_id=current_release, origin_digest=None)
+    page['partition_provenance_summary'].update(total=1, truncated=False)
+    assert 'synthetic-run' in render_comparison(page, [])
+
     합성_page['data']['rows'][1]['lawd_code'] = '11140'
     choices = _choices(('c', '보류', '합성: 수집 시각 확인 필요', {}), ('d', '채택', '합성: 조건 확인', {}))
     records = _csv(render_comparison(합성_page, choices, output_format='csv'))
@@ -202,6 +213,14 @@ def test_duplicate_record_ids_require_ref_and_do_not_spread_a_decision(합성_pa
         render_comparison(합성_page, [])
 
 
+@pytest.mark.parametrize('ref', ['synthetic-other#page=1&item=1', 'synthetic-observation',
+                                 'synthetic-observation#page=1&item=0'])
+def test_source_payload_ref_requires_the_native_owner_and_locator(합성_page, ref):
+    합성_page['data']['rows'][0]['source_payload_ref'] = ref
+    with pytest.raises(ComparisonError, match=r'data\.rows\[0\]\.source_payload_ref'):
+        render_comparison(합성_page, [])
+
+
 def test_legacy_unknown_extras_get_one_fixed_warning_without_echo(합성_page):
     for row in 합성_page['data']['rows']:
         row['extra'] = {'synthetic-unexported-key': 'synthetic-unexported-value'}
@@ -301,8 +320,8 @@ def test_csv_formulas_are_still_text(합성_page):
     assert candidate['사유'] == "'  =1+1" and candidate['메모'] == "'\t합성"
 
 
-@pytest.mark.parametrize('reason', ['​', '\t\n 　', '', '͸', '\ud800', '\u0085'])
-def test_reason_requires_a_character_outside_excluded_unicode_categories(합성_page, reason):
+@pytest.mark.parametrize('reason', ['​', '\t\n 　', '', '͸', '\ud800', '\u0085', '️'])
+def test_reason_requires_a_letter_number_punctuation_or_symbol(합성_page, reason):
     with pytest.raises(ComparisonError, match=r'판단\[0\]\.reason'):
         render_comparison(합성_page, _choices(('d', '채택', reason, {})))
 
@@ -356,6 +375,7 @@ def test_cli_uses_no_config_and_writes_new_utf8_file(합성_page, format_, bom, 
     assert '파일이 이미 있습니다' in capsys.readouterr().err
     assert cli.main([*cmd, '--format', format_]) == 0
     stdout = capsys.readouterr().out
+    assert not stdout.startswith('﻿')
     assert '합성 단지' in stdout
     if format_ == 'markdown':
         assert '| 순번 | 키 |' in stdout

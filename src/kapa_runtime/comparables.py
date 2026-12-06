@@ -79,7 +79,7 @@ def _text(value, field, *, nullable=False, nonblank=False, pattern=None):
         kind = category(char)
         _require(kind not in ('Cf', 'Cs') and (kind != 'Cc' or char in '\t\r\n'),
                  field, '제어 문자나 형식 문자는 허용되지 않습니다.')
-        visible |= kind[0] != 'Z' and kind not in ('Cc', 'Cf', 'Cn', 'Co', 'Cs')
+        visible |= kind[0] in 'LNPS'
     _require((not nonblank or visible) and (pattern is None or re.fullmatch(pattern, value)),
              field, '유효한 문자열이어야 합니다.')
 
@@ -196,6 +196,9 @@ def _partitions(page):
         for key in ('producer_release_id', 'observation_id', 'run_id'):
             _text(part[key], field, nonblank=True)
         _text(part['origin_digest'], field, nullable=True, pattern=r'[0-9a-f]{64}')
+        current = part['producer_release_id'] == page['provenance']['release_id']
+        _require((part['origin_digest'] is None) == current, f'{field}.origin_digest',
+                 '관측 생산 릴리스와 원본 해시가 맞지 않습니다.')
         _text(part['evidence_digest'], field, pattern=r'[0-9a-f]{64}')
         _timestamp(part['fetched_at'], field)
         prev = part['previous_observation']
@@ -296,6 +299,9 @@ def _rows(rows):
                 omitted_extra = True
         refs = ids.setdefault(row['record_version_id'], set())
         ref = row['source_payload_ref']
+        owner, _, locator = ref.partition('#')
+        _require(owner == row['observation_id'] and re.fullmatch(r'page=[1-9][0-9]*&item=[1-9][0-9]*', locator),
+                 f'{field}.source_payload_ref', '원자료 참조가 후보의 관측 ID 또는 참조 형식과 맞지 않습니다.')
         _require(ref not in refs, f'{field}.source_payload_ref', '레코드 ID와 원자료 참조가 모두 중복됩니다.')
         refs.add(ref)
     return ids, omitted_extra

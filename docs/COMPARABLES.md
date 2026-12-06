@@ -23,7 +23,7 @@ kapa-runtime compare-transactions --transactions search.json --decisions decisio
 kapa-runtime compare-transactions --transactions search.json --decisions decisions.json --format csv --output comparison.csv
 ```
 
-- 입력은 UTF-8 JSON이다(BOM 허용). 조회 실패, 서울 아파트가 아닌 행, 형식 오류, 알 수 없는 키, 조회 행과 맞지 않는 판단은 거부한다. 예외로 원자료의 `extra` 안에 있는 미등록 확장 필드는 출력하지 않고 경고만 남긴다. 출력은 새 파일에만 쓴다. CSV 파일에는 Excel에서 한글을 읽기 쉽게 UTF-8 BOM을 붙인다. `--output`을 생략하면 표준 출력에 표시한다.
+- 입력은 UTF-8 JSON이다(BOM 허용). 조회 실패, 서울 아파트가 아닌 행, 형식 오류, 알 수 없는 키, 조회 행과 맞지 않는 판단은 거부한다. 예외로 원자료의 `extra` 안에 있는 미등록 확장 필드는 출력하지 않고 경고만 남긴다. `--output`을 지정하면 새 파일에만 쓴다. 표준 출력의 CSV에는 BOM이 없다. Windows에서 Excel로 열려면 UTF-8 BOM을 붙이는 `--output`을 사용한다.
 - Markdown 기본 표에는 비교 항목과 판단을 담고, 전체 레코드 ID와 출처는 표 아래에서 순번과 짧은 키로 찾는다. `--detail full`은 넓은 표를 출력한다. CSV는 항상 전체 열을 출력하며 `구분` 열로 후보와 조회 정보를 나눈다. 두 형식 모두 조회 순서를 유지한다. 수식처럼 읽힐 수 있는 텍스트에는 CSV에서 앞에 작은따옴표를 붙인다.
 - 수집 정보는 해당 행과 일치하는 파티션을 확인할 수 있을 때만 표시한다. 출처가 서로 모순되면 응답을 거부한다. 조회 응답 시각, 관측 시각, 수집 시각은 공표 시각이 아니다. 저장된 응답이나 판본을 다시 검증하지 않는다.
 - 최신 수록 월은 잠정치다. 2025-10 일부 자치구 누락 사례가 있었음(판본별로 다름). 0행은 거래가 없었다는 뜻이 아니다. `get_data_coverage`로 확인할 때는 이 도구가 **현재 ACTIVE** 스냅샷을 읽으므로, 응답의 `provenance.manifest_sha256`을 저장한 조회 응답과 먼저 대조한다. 다르면 그 수록 범위를 표에 적용하지 않는다.
