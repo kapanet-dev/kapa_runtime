@@ -84,7 +84,7 @@ def test_cursor_binds_provenance_and_filters(tmp_path):
 def test_shard_digest_and_bounded_batches(tmp_path, monkeypatch):
     manifest = fixture(tmp_path, size=BATCH_SIZE * 2 + 1)
     shard = dict(schema_version='kapa-runtime-coverage/1',
-                 license='SPDX-License-Identifier: AGPL-3.0-only',
+                 license='SPDX-License-Identifier: GPL-3.0-only',
                  selected_partitions=manifest['selected_partitions'], coverage=manifest['coverage'])
     payload = json.dumps(shard).encode()
     digest = hashlib.sha256(payload).hexdigest()

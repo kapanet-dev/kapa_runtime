@@ -440,7 +440,7 @@ def test_sharded_parent_materializes_and_retries(setup):
     from kapa_runtime.releases import manifest_v2 as v2
     parent = json.loads(setup.active_manifest.read_text())
     block = dict(schema_version='kapa-runtime-coverage/1',
-                 license='SPDX-License-Identifier: AGPL-3.0-only',
+                 license='SPDX-License-Identifier: GPL-3.0-only',
                  selected_partitions=parent['selected_partitions'], coverage=parent['coverage'])
     payload = json.dumps(block, sort_keys=True).encode()
     sha = hashlib.sha256(payload).hexdigest()
@@ -563,7 +563,7 @@ def test_reused_parent_shard_with_undeclared_observations(setup):
             target.write_bytes((setup.snapshots_dir / 'A' / file['path']).read_bytes())
     block = dict(schema_version='kapa-runtime-coverage/1', selected_partitions=parts,
                  coverage=coverage_for_partitions(parts, []),
-                 license='SPDX-License-Identifier: AGPL-3.0-only')
+                 license='SPDX-License-Identifier: GPL-3.0-only')
     payload = json.dumps(block).encode()
     sha = hashlib.sha256(payload).hexdigest()
     name = f'manifests/coverage/{sha}.json'

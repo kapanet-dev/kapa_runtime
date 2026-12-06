@@ -232,9 +232,7 @@ def resolve_snapshot(manifest, loader):
         bounded_strings(shard)
         require(isinstance(shard, dict) and set(shard) == {"schema_version", "selected_partitions", "coverage", "license"}
                 and shard["schema_version"] == "kapa-runtime-coverage/1"
-                # Shards published before the license change are immutable.
-                and shard["license"] in ("SPDX-License-Identifier: AGPL-3.0-only",
-                                         "SPDX-License-Identifier: GPL-3.0-only"), "Invalid flat shard")
+                and shard["license"] == "SPDX-License-Identifier: GPL-3.0-only", "Invalid flat shard")
         ordered(shard["selected_partitions"], partition, MAX_SHARD_ENTRIES)
         _, sets = validate_block(shard["selected_partitions"], shard["coverage"])
         shard_pairs = {k[:2] for k in sets["declared"] | sets["observed"]}
