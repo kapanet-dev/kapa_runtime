@@ -71,6 +71,34 @@ def _comparison_command(args) -> int:
     return 0
 
 
+def _time_adjustment_command(args) -> int:
+    from .comparables import ComparisonError, load_json
+    from .time_adjustment import render_time_adjustment
+
+    try:
+        result = render_time_adjustment(load_json(args['input'], '시점수정 입력'), output_format=args['format'])
+    except ComparisonError as exc:
+        print(f'시점수정 입력 오류 — {exc}', file=sys.stderr)
+        return 2
+    try:
+        if args['output'] is None:
+            reconfigure = getattr(sys.stdout, 'reconfigure', None)
+            if reconfigure is not None:
+                reconfigure(newline='')
+            sys.stdout.write(result.table)
+        else:
+            encoding = 'utf-8-sig' if args['format'] == 'csv' else 'utf-8'
+            with args['output'].open('x', encoding=encoding, newline='') as stream:
+                stream.write(result.table)
+    except FileExistsError:
+        print('시점수정 출력 오류 — 파일이 이미 있습니다. 다른 이름을 사용하세요.', file=sys.stderr)
+        return 1
+    except OSError:
+        print('시점수정 출력 오류 — 출력 파일이나 스트림에 쓸 수 없습니다.', file=sys.stderr)
+        return 1
+    return 3 if result.has_holds else 0
+
+
 def main(argv=None) -> int:
     # Real console/redirection streams must not inherit a Windows legacy code
     # page. StringIO/test capture streams already carry Unicode and may lack it.
@@ -86,6 +114,10 @@ def main(argv=None) -> int:
     comparison.add_argument('--detail', choices=('compact', 'full'), default='compact',
                             help='Markdown 표 상세 수준 (CSV는 항상 전체 열 출력)')
     comparison.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
+    adjustment = commands.add_parser('time-adjustment', help='시점수정 계산표 작성')
+    adjustment.add_argument('--input', type=Path, required=True, help='사건·선택 지수·사례 JSON')
+    adjustment.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
+    adjustment.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
     for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
@@ -116,6 +148,11 @@ def main(argv=None) -> int:
             command.add_argument("--include-cancelled", action="store_true")
     args = vars(parser.parse_args(argv))
     name = args.pop("command")
+    if name == 'time-adjustment':
+        reconfigure_error = getattr(sys.stderr, 'reconfigure', None)
+        if reconfigure_error is not None:
+            reconfigure_error(encoding='utf-8')
+        return _time_adjustment_command(args)
     if name == 'compare-transactions':
         reconfigure_error = getattr(sys.stderr, 'reconfigure', None)
         if reconfigure_error is not None:
