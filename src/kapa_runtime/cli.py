@@ -47,7 +47,7 @@ def _comparison_command(args) -> int:
     try:
         table = render_comparison(load_json(args['transactions'], '조회 결과'),
                                   load_json(args['decisions'], '판단 파일'),
-                                  output_format=args['format'])
+                                  output_format=args['format'], detail=args['detail'])
     except ComparisonError as exc:
         print(f'비교표 입력 오류 — {exc}', file=sys.stderr)
         return 2
@@ -83,6 +83,8 @@ def main(argv=None) -> int:
     comparison.add_argument('--transactions', type=Path, required=True, help='search_transactions 응답 JSON')
     comparison.add_argument('--decisions', type=Path, required=True, help='사용자 판단 JSON')
     comparison.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
+    comparison.add_argument('--detail', choices=('compact', 'full'), default='compact',
+                            help='Markdown 표 상세 수준 (CSV는 항상 전체 열 출력)')
     comparison.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
     for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch"):
         command = commands.add_parser(name)

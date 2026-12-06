@@ -55,7 +55,7 @@ def test_renders_only_user_decisions_in_input_order(합성_page):
     markdown = render_comparison(합성_page, choices)
     assert '재조회 &#124; 기록<br>예정' in markdown
     assert '84.9900' in markdown and '미결정' in markdown
-    assert '합성 미수집 구간' in markdown and '2025년 10월' in markdown
+    assert '합성 미수집 구간' in markdown and '2025-10 일부 자치구 누락 사례' in markdown
     records = _csv(render_comparison(합성_page, choices, output_format='csv'))
     rows = [r for r in records if r['구분'] == '후보']
     assert [r['레코드 ID'] for r in rows] == ['d' * 64, 'c' * 64]
@@ -76,8 +76,8 @@ def test_partition_fields_are_matched_by_observation_service_district_and_month(
          'previous_observation': {'observation_id': 'synthetic-previous', 'producer_release_id': 'synthetic-previous-release',
                                   'digest': 'f' * 64}}
     scope = {'scope': 'digest-bound-exact-sets', 'details': '합성 exact coverage'}
-    합성_page.update(partition_provenance=[p, {**p, 'deal_ymd': '202511', 'run_id': 'synthetic-other'}],
-                   partition_provenance_summary={'total': 3, 'limit': 2, 'truncated': True},
+    합성_page.update(partition_provenance=[p],
+                   partition_provenance_summary={'total': 2, 'limit': 1, 'truncated': True},
                    coverage={'release': scope, 'query': scope.copy()})
     합성_page['data']['rows'][1]['lawd_code'] = '11140'
     choices = _choices(('c', '보류', '합성: 수집 시각 확인 필요', {}), ('d', '채택', '합성: 조건 확인', {}))
@@ -92,10 +92,35 @@ def test_partition_fields_are_matched_by_observation_service_district_and_month(
 
     # Without a contract month, a truncated provenance list cannot identify the partition.
     합성_page['data']['rows'][0]['contract_date'] = None
-    합성_page['partition_provenance'].pop()
-    합성_page['partition_provenance_summary']['limit'] = 1
     records = _csv(render_comparison(합성_page, choices, output_format='csv'))
     assert next(r for r in records if r['구분'] == '후보')['수집 실행 ID'] == ''
+
+    # Every header is still attributable to a particular row, even if a result was truncated.
+    for replacement in ({'status': 'zero'}, {'observation_id': 'synthetic-wrong'}, {'deal_ymd': '202511'}):
+        page = deepcopy(합성_page)
+        page['data']['rows'][0]['contract_date'] = '2025-10-02'
+        page['partition_provenance'][0].update(replacement)
+        with pytest.raises(ComparisonError, match='partition_provenance'):
+            render_comparison(page, [])
+    page = deepcopy(합성_page)
+    page['partition_provenance_summary'] = {'total': 1, 'limit': 1, 'truncated': False}
+    with pytest.raises(ComparisonError, match='partition_provenance'):
+        render_comparison(page, [])
+
+    markdown = render_comparison(합성_page, choices)
+    assert '### 1. ' + 'd' * 12 in markdown and '수집 정보**: 미확인' in markdown
+
+    # When both partitions are listed, verify the complete mapping and keep the full row provenance.
+    합성_page['partition_provenance'].append({**p, 'lawd_code': '11140', 'run_id': 'synthetic-other'})
+    합성_page['partition_provenance_summary'].update(limit=2, truncated=False)
+    markdown = render_comparison(합성_page, choices)
+    assert '수집 실행 ID**: synthetic-run' in markdown
+    assert '수집 실행 ID**: synthetic-other' in markdown
+    assert '이전 관측 근거 SHA-256**: ' + 'f' * 64 in markdown
+    # A snapshot cannot list two current owners of the same service/district/month.
+    합성_page['partition_provenance'][1].update(lawd_code='11110', observation_id='synthetic-other-owner')
+    with pytest.raises(ComparisonError, match='중복 파티션'):
+        render_comparison(합성_page, [])
 
 
 def test_empty_and_partial_results_keep_caveats_in_both_formats(합성_page):
@@ -106,8 +131,12 @@ def test_empty_and_partial_results_keep_caveats_in_both_formats(합성_page):
         assert '조회 결과 일부' in render_comparison(page, [], output_format=output_format)
         page.update(data={'rows': [], 'total': 0}, status='no_data', next_cursor=None)
         table = render_comparison(page, [], output_format=output_format)
-        for expected in ('0행은 거래가 없었다는 뜻이 아닙니다', '최신 수록 월은 잠정치', '19개 구', 'synthetic-release'):
+        for expected in ('0행은 거래가 없었다는 뜻이 아닙니다', '최신 수록 월은 잠정치',
+                         '2025-10 일부 자치구 누락 사례가 있었음(판본별로 다름)',
+                         '현재 ACTIVE 스냅샷', '저장한 조회 응답과 같은지', 'synthetic-release'):
             assert expected in table
+        assert '19개 구' not in table and '21개 구' not in table
+        assert 'provenance.manifest' in table
         if output_format == 'csv':
             assert {r['구분'] for r in _csv(table)} == {'조회 정보'}
     합성_page['data']['total'] = 3  # Last page still is not the full query.
@@ -127,14 +156,59 @@ def test_rejects_invalid_decisions(합성_page, bad):
         render_comparison(합성_page, [bad])
 
 
-def test_rejects_duplicate_ids(합성_page):
+def test_duplicate_record_ids_require_ref_and_do_not_spread_a_decision(합성_page):
+    rows = 합성_page['data']['rows']
+    first_ref = rows[0]['source_payload_ref']
+    second_ref = first_ref.replace('item=1', 'item=2')
     decisions = _choices(('d', '채택', '합성', {}))
     with pytest.raises(ComparisonError, match='중복 판단'):
-        render_comparison(합성_page, decisions * 2)
-    합성_page['data']['rows'].append(합성_page['data']['rows'][0])
+        render_comparison(합성_page, [*decisions, {**decisions[0], 'source_payload_ref': first_ref}])
+    rows.insert(1, {**rows[0], 'source_payload_ref': second_ref})
     합성_page['data']['total'] = 3
-    with pytest.raises(ComparisonError, match='중복 레코드'):
+    with pytest.raises(ComparisonError, match='같은 레코드 ID가 여러 행'):
+        render_comparison(합성_page, decisions)
+    with pytest.raises(ComparisonError, match='해당하는 원자료 참조가 아닙니다'):
+        render_comparison(합성_page, [{**decisions[0], 'source_payload_ref': 'synthetic-wrong'}])
+    decisions[0]['source_payload_ref'] = second_ref
+    candidates = [r for r in _csv(render_comparison(합성_page, decisions, output_format='csv')) if r['구분'] == '후보']
+    assert [r['사용자 판단'] for r in candidates] == ['미결정', '채택', '미결정']
+    assert [r['원자료 참조'] for r in candidates[:2]] == [first_ref, second_ref]
+    markdown = render_comparison(합성_page, decisions)
+    assert f'| 1 | {"d" * 12} / page=1&amp;item=1 |' in markdown
+    assert f'| 2 | {"d" * 12} / page=1&amp;item=2 |' in markdown
+    rows[1]['source_payload_ref'] = first_ref
+    with pytest.raises(ComparisonError, match='모두 중복'):
         render_comparison(합성_page, [])
+
+
+def test_legacy_unknown_extras_get_one_fixed_warning_without_echo(합성_page):
+    for row in 합성_page['data']['rows']:
+        row['extra'] = {'synthetic-unexported-key': 'synthetic-unexported-value'}
+    for output_format in ('markdown', 'csv'):
+        table = render_comparison(합성_page, [], output_format=output_format)
+        assert table.count('원자료 확장 필드 일부 생략') == 1
+        assert 'synthetic-unexported' not in table
+    # Current allowlisted values still have their original type contract.
+    row['extra'] = {'dealingGbn': False}
+    with pytest.raises(ComparisonError, match='extra'):
+        render_comparison(합성_page, [])
+
+
+def test_compact_markdown_keeps_claims_once_and_keys_the_row_details(합성_page):
+    compact = render_comparison(합성_page, [])
+    table, detail = compact.split('## 후보별 출처 상세')
+    assert '| 순번 | 키 | 단지명 | 제공 주소 |' in table
+    assert '| 거래금액(원) | 보증금(원) | 월세(원) |' in table
+    assert '| 매니페스트 SHA-256 |' not in table
+    assert 'synthetic-release' in table and 'synthetic-release' not in detail
+    assert table.count('미결정') == 2
+    assert f'### 1. {"d" * 12}' in detail and f'### 2. {"c" * 12}' in detail
+    assert 'd' * 64 in detail and 'synthetic-observation#page=1&amp;item=1' in detail
+    wide = render_comparison(합성_page, [], detail='full')
+    assert '| 레코드 ID | 거래 유형 |' in wide and '| 매니페스트 SHA-256 |' in wide
+    assert '## 후보별 출처 상세' not in wide
+    assert (render_comparison(합성_page, [], output_format='csv')
+            == render_comparison(합성_page, [], output_format='csv', detail='full'))
 
 
 @pytest.mark.parametrize(('keys', 'value'), [
@@ -144,7 +218,7 @@ def test_rejects_duplicate_ids(합성_page):
     (('data', 'rows', 0, 'area_m2'), 84.99), (('data', 'rows', 0, 'price_krw'), True),
     (('data', 'rows', 0, 'contract_date'), '2025-02-29'),
     (('data', 'rows', 0, 'first_seen_at'), '2026-12-01T01:00:00'),
-    (('data', 'rows', 0, 'extra', 'score'), '100'),
+    (('data', 'rows', 0, 'extra'), '합성 객체가 아님'),
     (('data', 'rows', 0, 'unknown'), 123), (('coverage', 'query', 'unknown'), 123),
     (('provenance', 'hugging_face_revisions', 0, 'unknown'), 123),
 ])
@@ -192,6 +266,11 @@ def test_note_and_source_are_not_executable_markup_or_formulas(합성_page):
     markdown = render_comparison(합성_page, choices)
     assert '&lt;img&gt;' in markdown and '<img>' not in markdown
     assert r'\[합성\]' in markdown
+    assert 'https&#8203;://example.invalid' in markdown and 'https://example.invalid' not in markdown
+    choices[0]['notes'] += ' www.example.invalid synthetic@example.invalid'
+    markdown = render_comparison(합성_page, choices)
+    assert 'www&#8203;.example.invalid' in markdown and 'synthetic@&#8203;example.invalid' in markdown
+    choices[0]['notes'] = '\t합성'
     table = _csv(render_comparison(합성_page, choices, output_format='csv'))
     candidate = next(r for r in table if r['구분'] == '후보')
     assert candidate['사유'] == "'  =1+1" and candidate['메모'] == "'\t합성"
@@ -226,7 +305,12 @@ def test_cli_uses_no_config_and_writes_new_utf8_file(합성_page, format_, bom, 
     assert cli.main(args) == 1 and output.read_bytes() == original
     assert '파일이 이미 있습니다' in capsys.readouterr().err
     assert cli.main([*cmd, '--format', format_]) == 0
-    assert '합성 단지' in capsys.readouterr().out
+    stdout = capsys.readouterr().out
+    assert '합성 단지' in stdout
+    if format_ == 'markdown':
+        assert '| 순번 | 키 |' in stdout
+        assert cli.main([*cmd, '--detail', 'full']) == 0
+        assert '| 매니페스트 SHA-256 |' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('invalid', ['[{"reason": "합성", "reason": "중복"}]', '[NaN]', '[Infinity]'])

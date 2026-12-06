@@ -25,7 +25,7 @@ _SEOUL = frozenset('11110 11140 11170 11200 11215 11230 11260 11290 11305 11320 
 _SERVICES = {'sale': 'molit-apartment-sale', 'rent': 'molit-apartment-rent'}
 _CAVEATS = (
     '자료의 최신 수록 월은 잠정치입니다. 한 페이지의 가장 최근 계약월을 최신 수록 월로 보지 마세요.',
-    '서울 아파트 시장자료는 2025년 10월에 일부 자치구(19개 구)만 수록됐습니다. 이 응답의 실제 범위는 별도로 확인하세요.',
+    '2025-10 일부 자치구 누락 사례가 있었음(판본별로 다름).',
     '0행은 거래가 없었다는 뜻이 아닙니다. 조회 조건, 취소 제외, 미수집 및 조회 오류를 구분하세요.',
     '법적 검증 및 감정평가 결과가 아닙니다. 제공된 거래금액을 그대로 표시하며 사례 추천·순위·가격 산출을 하지 않습니다.',
 )
@@ -164,6 +164,7 @@ def _partitions(page):
                  'partition_provenance_summary', '파티션 건수와 맞지 않습니다.')
     else:
         _require(not parts, 'partition_provenance', '이 범위에는 파티션 출처가 없습니다.')
+    partition_keys = set()
     for part in parts:
         field = 'partition_provenance'
         _obj(part, field, 'service_id lawd_code deal_ymd producer_release_id origin_digest observation_id '
@@ -171,7 +172,10 @@ def _partitions(page):
         _enum(part['service_id'], field, _SERVICES.values())
         _text(part['lawd_code'], field, pattern=r'[0-9]{5}')
         _text(part['deal_ymd'], field, pattern=r'[0-9]{4}(?:0[1-9]|1[0-2])')
-        _enum(part['status'], field, ('success', 'zero'))
+        _require(part['status'] == 'success', field, '후보를 반환한 파티션의 수집 상태는 success여야 합니다.')
+        partition_key = (part['service_id'], part['lawd_code'], part['deal_ymd'])
+        _require(partition_key not in partition_keys, field, '중복 파티션입니다.')
+        partition_keys.add(partition_key)
         for key in ('producer_release_id', 'observation_id', 'run_id'):
             _text(part[key], field, nonblank=True)
         _text(part['origin_digest'], field, nullable=True, pattern=r'[0-9a-f]{64}')
@@ -183,11 +187,57 @@ def _partitions(page):
             _text(prev['observation_id'], field, nonblank=True)
             _text(prev['producer_release_id'], field, nonblank=True)
             _text(prev['digest'], field, pattern=r'[0-9a-f]{64}')
+            _require(prev['observation_id'] != part['observation_id'], field, '이전 관측 ID가 현재 관측 ID와 같습니다.')
         key = (part['observation_id'], part['service_id'], part['lawd_code'])
-        matches = index.setdefault(key, {})
-        _require(part['deal_ymd'] not in matches, field, '중복 파티션입니다.')
-        matches[part['deal_ymd']] = part
+        index.setdefault(key, {})[part['deal_ymd']] = part
     return index
+
+
+def _row_partitions(page, rows, index):
+    if page['coverage']['query']['scope'] == 'snapshot-present-records':
+        return [{} for row in rows]
+    summary = page['partition_provenance_summary']
+    truncated = summary['truncated']
+    field = 'partition_provenance'
+    _require((bool(rows) == bool(summary['total'])) and summary['total'] <= len(rows), field,
+             '후보 행 수와 파티션 수가 맞지 않습니다.')
+    # An ACTIVE snapshot has at most one current observation per service/district/month.
+    owners = {(service, code, month): observation for (observation, service, code), parts in index.items()
+              for month in parts}
+    dated_contributors = set()
+    dated_owners = dict(owners)
+    undated_counts = {}
+    missing_keys = set()
+    result = []
+    for row in rows:
+        observation, service, code = row['observation_id'], _SERVICES[row['transaction_type']], row['lawd_code']
+        matches = index.get((observation, service, code), {})
+        if row['contract_date'] is None:
+            key = (observation, service, code)
+            undated_counts[key] = undated_counts.get(key, 0) + 1
+            part = next(iter(matches.values())) if len(matches) == 1 and not truncated else {}
+        else:
+            month = row['contract_date'][:7].replace('-', '')
+            owner = dated_owners.setdefault((service, code, month), observation)
+            _require(owner == observation, field, '파티션과 후보의 관측 ID가 맞지 않습니다.')
+            part = matches.get(month, {})
+            key = (observation, service, code, month)
+            (dated_contributors if part else missing_keys).add(key)
+        result.append(part)
+    # Each listed partition without a dated match needs a distinct undated row.
+    for (service, code, month), observation in owners.items():
+        group = (observation, service, code)
+        if (*group, month) not in dated_contributors:
+            _require(undated_counts.get(group, 0) > 0, field, '어느 후보와도 맞지 않는 파티션입니다.')
+            undated_counts[group] -= 1
+    # An undated row can share a missing partition with a dated row from the same observation.
+    dated_missing = {key[:3] for key in missing_keys}
+    needed = len(missing_keys) + sum(count > 0 and group not in index and group not in dated_missing
+                                     for group, count in undated_counts.items())
+    capacity = len(missing_keys) + sum(undated_counts.values())
+    _require(needed <= summary['total'] - len(owners) <= capacity, field,
+             '후보 행과 파티션 출처가 맞지 않습니다.')
+    return result
 
 
 @cache
@@ -196,7 +246,8 @@ def _extra_fields(transaction_type):
 
 
 def _rows(rows):
-    ids = set()
+    ids = {}
+    omitted_extra = False
     for i, row in enumerate(rows):
         field = f'data.rows[{i}]'
         _obj(row, field, _ROW_FIELDS)
@@ -218,13 +269,19 @@ def _rows(rows):
             _date(row[name], f'{field}.{name}')
         for name in ('first_seen_at', 'last_seen_at'):
             _timestamp(row[name], f'{field}.{name}')
-        _obj(row['extra'], f'{field}.extra', optional=_extra_fields(row['transaction_type']))
-        for value in row['extra'].values():
-            _text(value, f'{field}.extra', nullable=True)
-        row_id = row['record_version_id']
-        _require(row_id not in ids, f'{field}.record_version_id', '중복 레코드 ID입니다.')
-        ids.add(row_id)
-    return ids
+        extra = row['extra']
+        _require(isinstance(extra, dict), f'{field}.extra', '객체여야 합니다.')
+        allowed = _extra_fields(row['transaction_type'])
+        for name, value in extra.items():
+            if name in allowed:
+                _text(value, f'{field}.extra', nullable=True)
+            else:
+                omitted_extra = True
+        refs = ids.setdefault(row['record_version_id'], set())
+        ref = row['source_payload_ref']
+        _require(ref not in refs, f'{field}.source_payload_ref', '레코드 ID와 원자료 참조가 모두 중복됩니다.')
+        refs.add(ref)
+    return ids, omitted_extra
 
 
 def _page(page):
@@ -263,23 +320,33 @@ def _page(page):
     for name in ('warnings', 'limitations', 'unresolved_gaps'):
         _texts(page[name], name)
     _coverage(page['coverage'])
-    return _rows(rows), _partitions(page)
+    ids, omitted_extra = _rows(rows)
+    return ids, _row_partitions(page, rows, _partitions(page)), omitted_extra
 
 
 def _decisions(values, ids):
     decisions = {}
     for i, item in enumerate(_list(values, '판단 목록')):
         field = f'판단[{i}]'
-        _obj(item, field, 'record_version_id decision reason', 'notes')
+        _obj(item, field, 'record_version_id decision reason', 'notes source_payload_ref')
         row_id = item['record_version_id']
         _text(row_id, f'{field}.record_version_id', nonblank=True)
         _require(row_id in ids, f'{field}.record_version_id', '이 조회 페이지에 없는 레코드 ID입니다.')
-        _require(row_id not in decisions, f'{field}.record_version_id', '중복 판단입니다.')
+        refs = ids[row_id]
+        if 'source_payload_ref' in item:
+            ref = item['source_payload_ref']
+            _text(ref, f'{field}.source_payload_ref', nonblank=True)
+            _require(ref in refs, f'{field}.source_payload_ref', '레코드 ID에 해당하는 원자료 참조가 아닙니다.')
+        else:
+            _require(len(refs) == 1, f'{field}.source_payload_ref', '같은 레코드 ID가 여러 행에 있습니다. 원자료 참조를 입력하세요.')
+            ref = next(iter(refs))
+        key = (row_id, ref)
+        _require(key not in decisions, f'{field}.record_version_id', '중복 판단입니다.')
         _enum(item['decision'], f'{field}.decision', ('채택', '배제', '보류'))
         _text(item['reason'], f'{field}.reason', nonblank=True)
         if 'notes' in item:
             _text(item['notes'], f'{field}.notes')
-        decisions[row_id] = (item['decision'], item['reason'], item.get('notes', ''))
+        decisions[key] = (item['decision'], item['reason'], item.get('notes', ''))
     return decisions
 
 
@@ -307,17 +374,10 @@ def load_json(path, label):
 
 
 def _cells(page, decisions, partitions, revisions):
-    for row in page['data']['rows']:
+    for row, part in zip(page['data']['rows'], partitions, strict=True):
         service = _SERVICES[row['transaction_type']]
-        matches = partitions.get((row['observation_id'], service, row['lawd_code']), {})
-        if row['contract_date'] is None:
-            # A truncated list may hide another month with the same observation ID.
-            part = (next(iter(matches.values()))
-                    if len(matches) == 1 and not page['partition_provenance_summary'].get('truncated') else {})
-        else:
-            month = row['contract_date'][:7].replace('-', '')
-            part = matches.get(month, {})
         row_id = row['record_version_id']
+        key = (row_id, row['source_payload_ref'])
         yield (row_id, '매매' if row['transaction_type'] == 'sale' else '전월세',
                row['lawd_code'], row['building_name'], row['address_original'],
                {'partial': '일부', 'full': '전체', 'none': '없음'}[row['address_visibility']], row['contract_date'],
@@ -329,10 +389,10 @@ def _cells(page, decisions, partitions, revisions):
                part.get('producer_release_id'), part.get('status'), part.get('evidence_digest'),
                (part.get('previous_observation') or {}).get('observation_id'), page['provenance']['release_id'],
                page['provenance']['manifest_sha256'], revisions,
-               *decisions.get(row_id, ('미결정', '', '')))
+               *decisions.get(key, ('미결정', '', '')))
 
 
-def _details(page, revisions):
+def _details(page, revisions, omitted_extra):
     rows = len(page['data']['rows'])
     total = page['data']['total']
     yield '조회 행수', f'{rows}행 (전체 일치 {total}건)'
@@ -349,7 +409,10 @@ def _details(page, revisions):
         yield '수집 출처', '수집 출처가 일부만 제공됐습니다. 빈 수집 시각은 미확인입니다.'
     elif not summary:
         yield '수집 출처', '이 응답에는 수집 시각과 수집 실행 ID가 없습니다. 관측 시각은 수집·공표 시각을 대신하지 않습니다.'
-    yield '조회 범위 확인', '필요한 지역·월의 수집 여부와 미확인 구간은 get_data_coverage에서 별도로 확인하세요.'
+    yield '조회 범위 확인', ('get_data_coverage는 현재 ACTIVE 스냅샷을 읽습니다. 응답의 provenance.manifest_sha256이 '
+                         '저장한 조회 응답과 같은지 먼저 확인하세요. 다르면 수록 범위를 이 표에 적용하지 마세요.')
+    if omitted_extra:
+        yield '조회 경고', '원자료 확장 필드 일부 생략'
     for key, label in (('release', '릴리스 범위'), ('query', '응답의 조회 범위')):
         yield label, json.dumps(page['coverage'][key], ensure_ascii=False, sort_keys=True)
     for key, label in (('warnings', '조회 경고'), ('limitations', '조회 한계'), ('unresolved_gaps', '미해결 공백')):
@@ -363,7 +426,9 @@ def _markdown(value):
     if value is None:
         return ''
     text = escape(str(value).strip().replace('\r\n', '\n').replace('\r', '\n'), quote=False)
-    # Keep notes and source text literal: don't create links, HTML or extra cells.
+    # Break GFM's bare URL, www and email prefixes; escape explicit Markdown and HTML below.
+    text = re.sub(r'(?i)\b(https?|ftp)(?=://)|\b(www)(?=\.)|(?<=[\w.+-])(@)(?=[\w.-]+\.[a-z]{2,})',
+                  r'\g<0>&#8203;', text)
     return re.sub(r'([\\`*_\[\]~!])', r'\\\1', text).replace('|', '&#124;').replace('\n', '<br>')
 
 
@@ -374,14 +439,67 @@ def _csv_cell(value):
     return value
 
 
-def render_comparison(page, decisions, *, output_format='markdown') -> str:
+_COMPACT_COLUMNS = ('단지명', '제공 주소', '계약일', '전용면적(㎡)', '층', '건축연도',
+                    '거래금액(원)', '보증금(원)', '월세(원)', '취소 표시(원자료)', '취소일',
+                    '사용자 판단', '사유', '메모')
+_ROW_DETAILS = ('레코드 ID', '거래 유형', '자치구 코드', '주소 공개 범위', '원자료 금액', '원자료 단위',
+                '제공기관·출처', '서비스 ID', '관측 ID', '원자료 참조', '최초 관측 시각', '최종 관측 시각',
+                '수집 시각', '수집 실행 ID', '관측 생산 릴리스', '수집 상태', '수집 근거 SHA-256', '이전 관측 ID')
+
+
+def _markdown_row(row):
+    return '| ' + ' | '.join(map(_markdown, row)) + ' |'
+
+
+def _markdown_table(columns, rows):
+    yield _markdown_row(columns)
+    yield _markdown_row(['---'] * len(columns))
+    yield from map(_markdown_row, rows)
+
+
+def _compact_markdown(cells, ids, partitions):
+    keys, records = [], []
+    for values in cells:
+        row = dict(zip(_COLUMNS, values, strict=True))
+        records.append(row)
+        row_id = row['레코드 ID']
+        ref = row['원자료 참조']
+        item_ref = re.search(r'#(page=[0-9]+&item=[0-9]+)\Z', ref)
+        suffix = item_ref[1] if item_ref else ref
+        keys.append(row_id[:12] + (f' / {suffix}' if len(ids[row_id]) > 1 else ''))
+    yield from _markdown_table(('순번', '키', *_COMPACT_COLUMNS),
+                               ((n, key, *(row[name] for name in _COMPACT_COLUMNS))
+                                for n, (key, row) in enumerate(zip(keys, records, strict=True), start=1)))
+    if records:
+        yield ''
+        yield '## 후보별 출처 상세'
+    for n, (key, row, part) in enumerate(zip(keys, records, partitions, strict=True), start=1):
+        yield ''
+        yield f'### {n}. {_markdown(key)}'
+        for label in _ROW_DETAILS:
+            if row[label] is not None:
+                yield f'- **{label}**: {_markdown(row[label])}'
+        if part:
+            if part['origin_digest'] is not None:
+                yield f"- **관측 생산 근거 SHA-256**: {_markdown(part['origin_digest'])}"
+            yield f"- **수집 대상 월**: {_markdown(part['deal_ymd'])}"
+            previous = part['previous_observation']
+            if previous:
+                yield f"- **이전 관측 생산 릴리스**: {_markdown(previous['producer_release_id'])}"
+                yield f"- **이전 관측 근거 SHA-256**: {_markdown(previous['digest'])}"
+        else:
+            yield '- **수집 정보**: 미확인'
+
+
+def render_comparison(page, decisions, *, output_format='markdown', detail='compact') -> str:
     """Render a validated search_transactions envelope without ranking or inference."""
     _enum(output_format, '형식', ('markdown', 'csv'))
-    ids, partitions = _page(page)
+    _enum(detail, '상세 수준', ('compact', 'full'))
+    ids, partitions, omitted_extra = _page(page)
     choices = _decisions(decisions, ids)
     revisions = '; '.join(f"{ref['repo_id']}@{ref['commit_sha']}" for ref in page['snapshot_refs'])
     cells = _cells(page, choices, partitions, revisions)
-    details = _details(page, revisions)
+    details = _details(page, revisions, omitted_extra)
     if output_format == 'csv':
         stream = StringIO(newline='')
         output = csv.writer(stream)
@@ -393,6 +511,6 @@ def render_comparison(page, decisions, *, output_format='markdown') -> str:
         return stream.getvalue()
     lines = ['# 서울 아파트 거래사례 비교표', '']
     lines.extend(f'- **{label}**: {_markdown(message)}' for label, message in details)
-    lines += ['', '| ' + ' | '.join(_COLUMNS) + ' |', '| ' + ' | '.join(['---'] * len(_COLUMNS)) + ' |']
-    lines.extend('| ' + ' | '.join(map(_markdown, row)) + ' |' for row in cells)
+    lines.append('')
+    lines.extend(_markdown_table(_COLUMNS, cells) if detail == 'full' else _compact_markdown(cells, ids, partitions))
     return '\n'.join(lines) + '\n'
