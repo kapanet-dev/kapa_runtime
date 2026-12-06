@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # kapa_runtime
 
-[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pacappkor/kapa_runtime/traffic/.traffic/badge-views.json)](https://github.com/pacappkor/kapa_runtime)
-[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pacappkor/kapa_runtime/traffic/.traffic/badge-clones.json)](https://github.com/pacappkor/kapa_runtime)
+[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_runtime/traffic/.traffic/badge-views.json)](https://github.com/kapanet/kapa_runtime)
+[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_runtime/traffic/.traffic/badge-clones.json)](https://github.com/kapanet/kapa_runtime)
 
 KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런타임. 코드는 공개하며 운영 데이터와 자격증명은 저장소 밖에 둔다.
 

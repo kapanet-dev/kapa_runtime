@@ -32,7 +32,7 @@ from .registry import ServiceRegistry
 from .releases.activate import activate as replace_active, rollback as restore_previous
 from .releases.hf import _HubWriter, download_bytes
 from .releases import workspace as workspace_guard
-from .releases.manifest import build_manifest, dump_manifest, load_manifest as _decode_manifest, relative_path, manifest_digest
+from .releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, load_manifest as _decode_manifest, relative_path, manifest_digest
 from .storage.parquet import SCHEMA, schema_for, _safe_path, read_partition, write_partition
 from .storage.metadata import read_json, read_metadata
 from .storage.query import TransactionQuery
@@ -478,7 +478,7 @@ def build(settings, *, release_id):
         files = sorted(_verify_complete(root, meta), key=lambda f: f["path"])
         m = build_manifest(release_id=release_id, state="validated", files=files,
             parser_version=molit_rtms.PARSER_VERSION, source_runs=[c["run_id"] for c in meta["completed"].values()],
-            github_revisions={"pacappkor/kapa_runtime": sha, **siblings},
+            github_revisions={f"{GITHUB_ORG}/kapa_runtime": sha, **siblings},
             coverage={"services": list(SERVICES), "lawd_code": meta["lawd_code"], "deal_ymd": meta["deal_ymd"], "complete": True},
             quality={"passed": True, "legal_verified": False, "fixture_revision": sha,
                      "terms_evidence": terms_evidence, "workspace_warnings": workspace_warnings})

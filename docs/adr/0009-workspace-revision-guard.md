@@ -31,6 +31,14 @@ SHA는 Git tracked tree를 식별할 뿐 ignored 파일 전체를 증명하지 �
 
 지원 sibling 집합이나 lock 형식 변경, submodule 지원, 비신뢰 저장소 입력, 다중 운영자 또는 ignored 입력까지 포함하는 재현성 보장이 필요하면 소유권·고정 revision·조회 분리 계약을 함께 재검토한다.
 
+## GitHub 조직 이전 후속 결정
+
+새 매니페스트는 `kapanet`으로 기록하고, 기존 GitHub 조직으로 기록된 매니페스트는
+키·다이제스트를 바꾸지 않고 읽는다. 한 매니페스트의 관리 저장소 이름에는 조직을
+섞지 않는다. 새 형식 첫 게시 이후에는 구 형식 전용 바이너리로 복귀할 수 없으므로
+배포 전에 양 형식 호환 바이너리를 확보한다. 자세한 전환 순서는
+[배포 관문](../RUNBOOK.md#github-조직-전환-배포-관문)을 따른다.
+
 ## 근거
 
 [Workspace guard](../../src/kapa_runtime/releases/workspace.py), [OS 소유권 정책](../../src/kapa_runtime/releases/owners.py), [파이프라인](../../src/kapa_runtime/pipeline.py), [설정](../../src/kapa_runtime/config.py), [운영 절차](../RUNBOOK.md)의 Multi-repository activation guard 및 로컬 조회 MCP 절.

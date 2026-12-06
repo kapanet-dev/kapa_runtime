@@ -34,7 +34,7 @@ def publication(setup, monkeypatch):
         api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b)
                                            for n, b in payloads.items()])
     parent['state'] = 'published'
-    parent['github_revisions'] = {'pacappkor/kapa_runtime': 'a' * 40}
+    parent['github_revisions'] = {'kapanet/kapa_runtime': 'a' * 40}
     parent['hugging_face_revisions'] = [dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])]
     parent['staging_revision'] = dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha'])
     dump_manifest(parent, settings.active_manifest)
