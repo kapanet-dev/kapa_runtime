@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 02. 지식 모델과 에이전트 컨텍스트
 
 ## 기술별 역할

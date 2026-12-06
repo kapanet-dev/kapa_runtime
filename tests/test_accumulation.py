@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 from datetime import datetime
 import hashlib
 import json
@@ -51,6 +51,14 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(a.p, 'load_secret', lambda *args: Secret('test-only-secret'))
     monkeypatch.setattr(a.p, '_git_revision', lambda settings: 'a' * 40)
     monkeypatch.setattr(a.p.workspace_guard, 'capture', lambda settings: ({}, []))
+
+    # MockTransport doesn't freeze the timestamps recorded by the adapter.
+    class FixedAdapterDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(a.adapter, 'datetime', FixedAdapterDatetime)
     original = a._plan
     def small(settings, store, resolved, policy, clock):
         _, budget, reference = original(settings, store, resolved, policy, clock)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic Git siblings; no network and no real workspace mutations."""
 from dataclasses import replace
 import json

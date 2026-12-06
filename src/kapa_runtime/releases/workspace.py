@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Offline, read-only Git provenance and sibling compatibility checks."""
 from __future__ import annotations
 

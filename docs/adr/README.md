@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 아키텍처 결정 기록
 
 [원본 설계 v0.1](../design/README.md)은 역사적 사본이다. 아래 ADR은 `7e7b1f1`(P0 PR #1)의 코드와 [운영 절차](../RUNBOOK.md)를 기준으로 원본에서 유지·보완·변경한 결정을 기록하며, ADR-0001에는 PR #10의 data MCP 구현을 반영한다. ADR-0002의 provenance 공개 예외와 ADR-0008·0009의 workspace 소유권·revision guard는 `1f3f877`의 코드·운영 절차 및 2026-11-11 사용자 결정을 반영한다. 원본의 private-only, 미지 extra 보존, 공개 HFPublisher 계약을 현재 동작으로 해석하지 않는다. 실행은 운영 절차와 코드, 에이전트 작업은 [AGENTS](../../AGENTS.md)를 따른다. AGENTS의 P0 모듈 계약 중 역사적 설명보다 아래 변경 기록을 우선 확인한다.

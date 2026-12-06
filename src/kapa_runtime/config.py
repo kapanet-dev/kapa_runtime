@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Explicit, key-free runtime configuration. No filesystem writes on load."""
 from __future__ import annotations
 

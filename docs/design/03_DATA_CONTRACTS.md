@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 03. 데이터 계약과 릴리스
 
 이 문서는 논리 계약이다. 실행용 JSON Schema·DDL·마이그레이션은 구현 단계에서 작성한다. examples의 JSON은 형태를 보여 주는 미완성 예시다.

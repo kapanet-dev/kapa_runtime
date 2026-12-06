@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Frozen v2 job publication through private verification and journaled deltas."""
 from __future__ import annotations
 

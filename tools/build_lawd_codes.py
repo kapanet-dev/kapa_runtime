@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Rebuild the offline reference from a locally supplied MOIS full-data ZIP or TSV.
 
 No network access. The ZIP must contain exactly one member; no extraction occurs.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Strict, canonical release manifests. Hash checks never confer legal approval."""
 from __future__ import annotations
 

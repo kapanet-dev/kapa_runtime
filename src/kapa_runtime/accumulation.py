@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Opt-in, local-only pair jobs. No publisher or ACTIVE mutation lives here."""
 from __future__ import annotations
 

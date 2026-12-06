@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Hash/schema-valid files must still satisfy the historical row decoder."""
 import hashlib
 import json

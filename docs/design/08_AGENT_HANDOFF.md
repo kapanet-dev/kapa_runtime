@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 08. 후속 에이전트 인계: 준비된 키와 추가 API 요청
 
 업데이트: 2026-11-10 (Asia/Seoul). 사용자 지시를 구현 작업에 인계하는 문서다.

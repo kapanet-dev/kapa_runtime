@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Allowlisted unit mapping; fingerprints are candidates, not deduplication IDs."""
 from __future__ import annotations
 

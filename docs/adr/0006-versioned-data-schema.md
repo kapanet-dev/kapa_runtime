@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0006: 데이터 스키마 v2와 기본 거부 extra 필드
 
 상태: 채택(구현 기록) · 기록일: 2026-11-11 · 기준: `7e7b1f1`

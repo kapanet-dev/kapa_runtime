@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Fail-closed P0 orchestration, independent of the command-line interface.
 
 A release declares both P0 services for one region/month. Each is collected once;

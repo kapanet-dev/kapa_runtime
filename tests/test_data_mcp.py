@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Official SDK protocol coverage; synthetic local snapshots, no provider calls."""
 from contextlib import closing
 import asyncio

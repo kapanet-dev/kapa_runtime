@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Metadata resource bounds apply before loading an entire cumulative snapshot."""
 import hashlib
 import json

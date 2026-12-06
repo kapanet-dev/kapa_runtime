@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 from datetime import date, datetime, timedelta, timezone
 from importlib.resources import files
 import importlib.util

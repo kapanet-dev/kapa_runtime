@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header><body><items><item><aptDong>909</aptDong><aptNm>합성테스트아파트</aptNm><buildYear>2019</buildYear><buyerGbn>개인</buyerGbn><cdealDay> </cdealDay><cdealType> </cdealType><dealAmount>123,456</dealAmount><dealDay>7</dealDay><dealMonth>10</dealMonth><dealYear>2025</dealYear><dealingGbn>중개거래</dealingGbn><estateAgentSggNm>가상구</estateAgentSggNm><excluUseAr>81.2340</excluUseAr><floor>9</floor><jibun>999-88</jibun><landLeaseholdGbn>N</landLeaseholdGbn><rgstDate> </rgstDate><sggCd>11110</sggCd><slerGbn>개인</slerGbn><umdNm>가상동</umdNm></item></items><numOfRows>1</numOfRows><pageNo>1</pageNo><totalCount>1</totalCount></body></response>

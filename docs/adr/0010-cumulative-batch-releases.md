@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0010: 누적 batch release와 manifest shard 계약
 
 상태: 계약 채택, 운영 통합 전 · 날짜: 2026-11-12 · 관련: issue #3

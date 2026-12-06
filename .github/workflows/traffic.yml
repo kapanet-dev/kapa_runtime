@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 # Copy to .github/workflows/traffic.yml on the caller's main (default) branch.
 name: Daily traffic
 on:

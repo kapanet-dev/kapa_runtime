@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
@@ -9,7 +9,7 @@ version = "0.1.0.dev0"
 description = "KAPA public-data collection, normalization, controlled data release and local workflow-state runtime"
 readme = "README.md"
 requires-python = ">=3.12"
-license = "GPL-3.0-only"
+license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
