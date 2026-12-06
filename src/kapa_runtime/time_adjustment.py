@@ -9,7 +9,9 @@ from datetime import date
 from decimal import Context, Decimal, localcontext
 from io import StringIO
 
-from .comparables import ComparisonError, _csv_cell, _enum, _list, _markdown, _obj, _require, _text
+from .comparables import (
+    ComparisonError, _csv_cell, _enum, _list, _markdown, _markdown_table, _obj, _require, _text,
+)
 
 
 _FORMULA = '기준시점 지수값 ÷ 사례시점 지수값'
@@ -27,6 +29,7 @@ _PERIODS = {
 }
 _APARTMENT = ('아파트 매매가격지수', '아파트 전세가격지수')
 _CATEGORIES = ('지가변동률', *_APARTMENT, '생산자물가지수', '기타')
+_CASE_ID = r'[0-9A-Za-z가-힣][0-9A-Za-z가-힣._-]{0,63}'
 _COLUMNS = ('사례 ID', '기준시점', '기준값', '사례시점', '사례값', '비율', '상태', '사유', '보간 근거')
 
 
@@ -45,7 +48,7 @@ class _Level:
 
 
 def _period(token, granularity, field):
-    _text(token, field, pattern=_PERIODS[granularity][0])
+    _text(token, field, nonblank=True, pattern=_PERIODS[granularity][0])
     try:
         if granularity == 'weekly':
             return date.fromisocalendar(int(token[:4]), int(token[4:]), 1)
@@ -75,7 +78,7 @@ def _series(items, granularity, retrieved, base_period):
                 issues.append(f'{field}({token}): 지수 기준기간이 섞여 있습니다.')
         if start > retrieved:
             issues.append(f'{field}({token}): 조회일 이후 기간입니다.')
-        _text(raw, f'{field} 값', pattern=r'[+-]?[0-9]{1,60}(?:\.[0-9]{1,60})?')
+        _text(raw, f'{field} 값', nonblank=True, pattern=r'[+-]?[0-9]{1,60}(?:\.[0-9]{1,60})?')
         value = Decimal(raw)
         if value <= 0:
             issues.append(f'{field}({token}): 지수값이 양수가 아닙니다.')
@@ -123,6 +126,7 @@ def _calculate(data):
     _obj(data, '입력', 'reference_period cases asset_category index series',
          'appraiser_justification interpolation_method')
     asset = data['asset_category']
+    _text(asset, '대상 물건 구분', nonblank=True)
     _enum(asset, '대상 물건 구분', ('토지', '집합건물', '건물', '기타'))
     index = data['index']
     _obj(index, '선택 지수', (*_INDEX_DETAILS, 'granularity'))
@@ -130,6 +134,7 @@ def _calculate(data):
         _text(index[key], label, nonblank=True)
     category, granularity = index['category'], index['granularity']
     _enum(category, '지수 구분', _CATEGORIES)
+    _text(granularity, '기간 단위', nonblank=True)
     _enum(granularity, '기간 단위', _PERIODS)
     retrieved = _period(index['retrieved_on'], 'daily', '조회일')
     reference = data['reference_period']
@@ -138,6 +143,7 @@ def _calculate(data):
     if 'appraiser_justification' in data:
         _text(justification, '감정평가사 적용 사유', nonblank=True)
     method = data.get('interpolation_method', 'none')
+    _text(method, '보간 방법', nonblank=True)
     _enum(method, '보간 방법', ('none', 'linear'))
 
     cases = _list(data['cases'], '사례 목록')
@@ -146,7 +152,7 @@ def _calculate(data):
     for case in cases:
         _obj(case, '사례', 'id period')
         case_id = case['id']
-        _text(case_id, '사례 ID', nonblank=True)
+        _text(case_id, '사례 ID', nonblank=True, pattern=_CASE_ID)
         _require(case_id not in case_dates, '사례 ID', '중복 ID입니다.')
         case_dates[case_id] = _period(case['period'], granularity, '사례시점')
 
@@ -209,7 +215,7 @@ def render_time_adjustment(data, *, output_format='markdown') -> RenderedTimeAdj
     else:
         lines = ['# 시점수정 계산표', '']
         lines.extend(f'- **{label}**: {_markdown(message)}' for label, message in details)
-        lines += ['', '| ' + ' | '.join(_COLUMNS) + ' |', '| ' + ' | '.join(['---'] * len(_COLUMNS)) + ' |']
-        lines.extend('| ' + ' | '.join(map(_markdown, row)) + ' |' for row in rows)
+        lines.append('')
+        lines.extend(_markdown_table(_COLUMNS, rows))
         table = '\n'.join(lines) + '\n'
     return RenderedTimeAdjustment(table, any(row[6] == '보류' for row in rows))

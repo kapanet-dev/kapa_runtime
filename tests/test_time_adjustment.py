@@ -23,7 +23,7 @@ def 합성():
             'unit': '지수', 'base_period': '2026-01=100', 'retrieved_on': '2026-03-12',
             'revision': '합성 판본 A', 'granularity': 'monthly',
         },
-        'cases': [{'id': '합성 A', 'period': '2026-02'}, {'id': '합성 B', 'period': '2026-01'}],
+        'cases': [{'id': '합성-A', 'period': '2026-02'}, {'id': '합성-B', 'period': '2026-01'}],
         'series': [{'period': '2026-03', 'value': '0102.00'},
                    {'period': '2026-01', 'value': '100'},
                    {'period': '2026-02', 'value': '101.0', 'base_period': '2026-01=100'}],
@@ -40,7 +40,7 @@ def _csv(data):
 def test_monthly_preserves_tokens_case_order_and_evidence(합성):
     report, details, rows = _csv(합성)
     assert not report.has_holds
-    assert [r['사례 ID'] for r in rows] == ['합성 A', '합성 B']
+    assert [r['사례 ID'] for r in rows] == ['합성-A', '합성-B']
     assert [r['비율'] for r in rows] == ['1.00990099', '1.02000000']
     assert [r['사례값'] for r in rows] == ['101.0', '100']
     assert all(r['기준값'] == '0102.00' and r['상태'] == '계산' for r in rows)
@@ -48,12 +48,12 @@ def test_monthly_preserves_tokens_case_order_and_evidence(합성):
     assert ('유의사항', '법적 검증 아님 / 적용 지수의 적정성은 감정평가사 판단') in details
     assert ('판본', '합성 판본 A') in details
     markdown = render_time_adjustment(합성).table
-    assert 'ROUND\\_HALF\\_UP' in markdown and '중간 반올림 없음' in markdown
-    assert '| 합성 A | 2026-03 | 0102.00 | 2026-02 | 101.0 | 1.00990099 |' in markdown
+    assert 'ROUND_HALF_UP' in markdown and '중간 반올림 없음' in markdown
+    assert '| `합성-A` | `2026-03` | `0102.00` | `2026-02` | `101.0` | `1.00990099` |' in markdown
 
 
 def test_iso_week_across_year_boundary(합성):
-    합성.update(reference_period='202101', cases=[{'id': '합성 A', 'period': '202053'}], series=[
+    합성.update(reference_period='202101', cases=[{'id': '합성-A', 'period': '202053'}], series=[
         {'period': '202053', 'value': '100'}, {'period': '202101', 'value': '110.50'},
     ])
     합성['index'].update(granularity='weekly', retrieved_on='2021-01-07')
@@ -70,7 +70,7 @@ def test_iso_week_across_year_boundary(합성):
 
 def test_daily_land_level_same_retrieval_day(합성):
     합성.update(asset_category='토지', reference_period='2024-02-29',
-              cases=[{'id': '합성 A', 'period': '2024-02-28'}], series=[
+              cases=[{'id': '합성-A', 'period': '2024-02-28'}], series=[
                   {'period': '2024-02-28', 'value': '1.0012'}, {'period': '2024-02-29', 'value': '1.0012'},
               ])
     합성['index'].update(name='합성 토지 누적계수', category='지가변동률', granularity='daily',
@@ -192,20 +192,59 @@ def test_strict_value_tokens(합성, bad_value):
 
 def test_csv_guards_all_free_text_and_preserves_protected_value(합성):
     합성['index'].update(source='  =합성', publisher='\t합성', revision='\n합성', table='＠합성')
-    합성['cases'][0]['id'] = '+합성'
     합성['series'][0]['value'] = '+00102.00'
     _, details, rows = _csv(합성)
     detail = dict(details)
     assert detail['출처'] == "'  =합성"
     assert detail['제공기관'] == "'\t합성" and detail['판본'] == "'\n합성"
     assert detail['통계표·계열'] == "'＠합성"
-    assert rows[0]['사례 ID'] == "'+합성" and rows[0]['기준값'] == "'+00102.00"
+    assert rows[0]['사례 ID'] == '합성-A' and rows[0]['기준값'] == "'+00102.00"
 
 
-def test_markdown_escapes_input_text(합성):
-    합성['cases'][0]['id'] = '| <b>합성</b>\n[새](https://example.invalid)'
+def test_markdown_renders_input_as_literal_code_spans(합성):
+    합성['index']['source'] = '| <b>합성</b>\n[새](https://example.invalid)'
+    합성.update(asset_category='건물', appraiser_justification='`합성` | [사유](https://example.invalid)')
     text = render_time_adjustment(합성).table
-    assert '&#124; &lt;b&gt;합성&lt;/b&gt;<br>\\[새\\]' in text
+    assert '- **출처**: `| <b>합성</b> [새](https://example.invalid)`' in text
+    assert '- **감정평가사 적용 사유**: `` `합성` | [사유](https://example.invalid) ``' in text
+
+
+@pytest.mark.parametrize('invalid', ['​', '‮', ' \t\r\n '])
+def test_invisible_justification_does_not_unlock_mismatch(합성, invalid, tmp_path, capsys):
+    from kapa_runtime.cli import main
+
+    합성.update(asset_category='건물', appraiser_justification=invalid)
+    source = tmp_path / 'case.json'
+    source.write_text(json.dumps(합성), encoding='utf-8')
+    assert main(['time-adjustment', '--input', str(source)]) == 2
+    capture = capsys.readouterr()
+    assert not capture.out and '감정평가사 적용 사유' in capture.err
+
+
+@pytest.mark.parametrize('invalid', ['​', '‮', ' \t\r\n '])
+def test_invisible_required_provenance_is_rejected(합성, invalid):
+    합성['index']['publisher'] = invalid
+    with pytest.raises(ComparisonError, match='제공기관'):
+        _csv(합성)
+
+
+@pytest.mark.parametrize('invalid', ['A-17 ', ' A-17', 'A-17\n', '+합성', 'A/17', 'A​17', 'A' * 65])
+def test_case_id_rejects_values_outside_allowlist(합성, invalid):
+    합성['cases'][0]['id'] = 'A-17'
+    합성['cases'][1]['id'] = invalid
+    with pytest.raises(ComparisonError, match='사례 ID'):
+        _csv(합성)
+
+
+def test_case_id_rejects_exact_duplicate_without_normalizing(합성):
+    합성['cases'][0]['id'] = 'A-17'
+    합성['cases'][1]['id'] = 'A-17'
+    with pytest.raises(ComparisonError, match='중복 ID'):
+        _csv(합성)
+    합성['cases'][1]['id'] = '가A-17_.' + 'x' * 57
+    _, _, rows = _csv(합성)
+    assert [r['사례 ID'] for r in rows] == ['A-17', 합성['cases'][1]['id']]
+    assert len(rows[1]['사례 ID']) == 64
 
 
 def test_cli_exclusive_utf8_output_and_no_runtime_configuration(합성, tmp_path, capsys, monkeypatch):
@@ -217,7 +256,7 @@ def test_cli_exclusive_utf8_output_and_no_runtime_configuration(합성, tmp_path
     args = ['time-adjustment', '--input', str(source), '--format', 'csv', '--output']
     assert main([*args, str(output)]) == 0
     before = output.read_bytes()
-    assert before.startswith(codecs.BOM_UTF8) and '합성 A'.encode() in before
+    assert before.startswith(codecs.BOM_UTF8) and '합성-A'.encode() in before
     assert b'\r\r\n' not in before
     assert main([*args, str(output)]) == 1 and output.read_bytes() == before
     assert main([*args, str(source)]) == 1 and source.read_text(encoding='utf-8-sig').startswith('{')
