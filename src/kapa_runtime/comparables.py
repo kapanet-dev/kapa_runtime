@@ -6,10 +6,10 @@ import csv
 from dataclasses import fields
 from datetime import date, datetime
 from functools import cache
-from html import escape
 from io import StringIO
 import json
 import re
+from unicodedata import category
 
 from .models import TransactionRecord
 from .registry import ServiceRegistry
@@ -39,12 +39,23 @@ _TEXT_NULLABLE = ('address_original building_name source_price source_price_unit
                   'provider_record_id contract_term new_or_renewal').split()
 _INT_NULLABLE = ('price_krw floor build_year deposit_krw monthly_rent_krw '
                  'previous_deposit_krw previous_monthly_rent_krw').split()
+# label, source mapping, field: every format uses this same provenance schema.
+_PROVENANCE_FIELDS = (
+    ('제공기관·출처', 'context', 'provider'), ('서비스 ID', 'context', 'service'),
+    ('관측 ID', 'row', 'observation_id'), ('원자료 참조', 'row', 'source_payload_ref'),
+    ('최초 관측 시각', 'row', 'first_seen_at'), ('최종 관측 시각', 'row', 'last_seen_at'),
+    ('수집 시각', 'part', 'fetched_at'), ('수집 실행 ID', 'part', 'run_id'),
+    ('관측 생산 릴리스', 'part', 'producer_release_id'), ('수집 상태', 'part', 'status'),
+    ('수집 근거 SHA-256', 'part', 'evidence_digest'), ('수집 대상 월', 'part', 'deal_ymd'),
+    ('관측 생산 근거 SHA-256', 'part', 'origin_digest'),
+    ('이전 관측 ID', 'previous', 'observation_id'), ('이전 관측 생산 릴리스', 'previous', 'producer_release_id'),
+    ('이전 관측 근거 SHA-256', 'previous', 'digest'),
+    ('스냅샷 릴리스', 'snapshot', 'release_id'), ('매니페스트 SHA-256', 'snapshot', 'manifest_sha256'),
+    ('HF 판본', 'snapshot', 'revisions'),
+)
 _COLUMNS = ('레코드 ID', '거래 유형', '자치구 코드', '단지명', '제공 주소', '주소 공개 범위', '계약일', '전용면적(㎡)',
             '층', '건축연도', '거래금액(원)', '보증금(원)', '월세(원)', '원자료 금액', '원자료 단위',
-            '취소 표시(원자료)', '취소일',
-            '제공기관·출처', '서비스 ID', '관측 ID', '원자료 참조', '최초 관측 시각', '최종 관측 시각',
-            '수집 시각', '수집 실행 ID', '관측 생산 릴리스', '수집 상태', '수집 근거 SHA-256', '이전 관측 ID', '스냅샷 릴리스',
-            '매니페스트 SHA-256', 'HF 판본', '사용자 판단', '사유', '메모')
+            '취소 표시(원자료)', '취소일', *(label for label, _, _ in _PROVENANCE_FIELDS), '사용자 판단', '사유', '메모')
 
 
 def _require(ok, field, message):
@@ -62,8 +73,14 @@ def _obj(value, field, required='', optional=''):
 def _text(value, field, *, nullable=False, nonblank=False, pattern=None):
     if value is None and nullable:
         return
-    _require(isinstance(value, str) and not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]', value)
-             and (not nonblank or bool(value.strip())) and (pattern is None or re.fullmatch(pattern, value)),
+    _require(isinstance(value, str), field, '유효한 문자열이어야 합니다.')
+    visible = False
+    for char in value:
+        kind = category(char)
+        _require(kind not in ('Cf', 'Cs') and (kind != 'Cc' or char in '\t\r\n'),
+                 field, '제어 문자나 형식 문자는 허용되지 않습니다.')
+        visible |= kind[0] != 'Z' and kind not in ('Cc', 'Cf', 'Cn', 'Co', 'Cs')
+    _require((not nonblank or visible) and (pattern is None or re.fullmatch(pattern, value)),
              field, '유효한 문자열이어야 합니다.')
 
 
@@ -373,9 +390,12 @@ def load_json(path, label):
         raise ComparisonError(f'{label}: UTF-8 JSON 파일을 읽을 수 없습니다.') from None
 
 
-def _cells(page, decisions, partitions, revisions):
+def _cells(page, decisions, partitions, snapshot):
     for row, part in zip(page['data']['rows'], partitions, strict=True):
-        service = _SERVICES[row['transaction_type']]
+        provenance = {
+            'context': {'provider': '국토교통부 / 공공데이터포털', 'service': _SERVICES[row['transaction_type']]},
+            'row': row, 'part': part, 'previous': part.get('previous_observation') or {}, 'snapshot': snapshot,
+        }
         row_id = row['record_version_id']
         key = (row_id, row['source_payload_ref'])
         yield (row_id, '매매' if row['transaction_type'] == 'sale' else '전월세',
@@ -384,15 +404,11 @@ def _cells(page, decisions, partitions, revisions):
                row['area_m2'], row['floor'], row['build_year'], row['price_krw'], row['deposit_krw'],
                row['monthly_rent_krw'], row['source_price'], row['source_price_unit'],
                row['cancellation_status'], row['cancellation_date'],
-               '국토교통부 / 공공데이터포털', service, row['observation_id'], row['source_payload_ref'],
-               row['first_seen_at'], row['last_seen_at'], part.get('fetched_at'), part.get('run_id'),
-               part.get('producer_release_id'), part.get('status'), part.get('evidence_digest'),
-               (part.get('previous_observation') or {}).get('observation_id'), page['provenance']['release_id'],
-               page['provenance']['manifest_sha256'], revisions,
+               *(provenance[source].get(name) for _, source, name in _PROVENANCE_FIELDS),
                *decisions.get(key, ('미결정', '', '')))
 
 
-def _details(page, revisions, omitted_extra):
+def _details(page, snapshot, omitted_extra):
     rows = len(page['data']['rows'])
     total = page['data']['total']
     yield '조회 행수', f'{rows}행 (전체 일치 {total}건)'
@@ -401,9 +417,9 @@ def _details(page, revisions, omitted_extra):
     yield '요청 ID', page['request_id']
     yield '조회 응답 시각', page['observed_at']
     yield '취소 제외 건수', str(page['excluded']['count'])
-    yield '스냅샷 릴리스', page['provenance']['release_id']
-    yield '매니페스트 SHA-256', page['provenance']['manifest_sha256']
-    yield 'HF 판본', revisions or '미제공'
+    for label, source, name in _PROVENANCE_FIELDS:
+        if source == 'snapshot':
+            yield label, snapshot[name] or '미제공'
     summary = page['partition_provenance_summary']
     if summary.get('truncated'):
         yield '수집 출처', '수집 출처가 일부만 제공됐습니다. 빈 수집 시각은 미확인입니다.'
@@ -422,14 +438,20 @@ def _details(page, revisions, omitted_extra):
         yield '유의사항', caveat
 
 
-def _markdown(value):
-    if value is None:
+def _markdown(value, *, table=False):
+    if value is None or value == '':
         return ''
-    text = escape(str(value).strip().replace('\r\n', '\n').replace('\r', '\n'), quote=False)
-    # Break GFM's bare URL, www and email prefixes; escape explicit Markdown and HTML below.
-    text = re.sub(r'(?i)\b(https?|ftp)(?=://)|\b(www)(?=\.)|(?<=[\w.+-])(@)(?=[\w.-]+\.[a-z]{2,})',
-                  r'\g<0>&#8203;', text)
-    return re.sub(r'([\\`*_\[\]~!])', r'\\\1', text).replace('|', '&#124;').replace('\n', '<br>')
+    if type(value) is int:
+        return str(value)
+    # Code spans prevent inline interpretation, including links. Escape pipes for the table parser.
+    text = re.sub(r'\r\n|[\r\n  ]', ' ', str(value))
+    if table:
+        text = text.replace('|', r'\|')
+    fence = '`' * (1 + max(map(len, re.findall(r'`+', text)), default=0))
+    if text.startswith(('`', ' ')) or text.endswith(('`', ' ')):
+        if text.strip(' '):  # CommonMark preserves a span consisting entirely of spaces.
+            text = f' {text} '
+    return f'{fence}{text}{fence}'
 
 
 def _csv_cell(value):
@@ -443,21 +465,17 @@ _COMPACT_COLUMNS = ('단지명', '제공 주소', '계약일', '전용면적(㎡
                     '거래금액(원)', '보증금(원)', '월세(원)', '취소 표시(원자료)', '취소일',
                     '사용자 판단', '사유', '메모')
 _ROW_DETAILS = ('레코드 ID', '거래 유형', '자치구 코드', '주소 공개 범위', '원자료 금액', '원자료 단위',
-                '제공기관·출처', '서비스 ID', '관측 ID', '원자료 참조', '최초 관측 시각', '최종 관측 시각',
-                '수집 시각', '수집 실행 ID', '관측 생산 릴리스', '수집 상태', '수집 근거 SHA-256', '이전 관측 ID')
-
-
-def _markdown_row(row):
-    return '| ' + ' | '.join(map(_markdown, row)) + ' |'
+                *(label for label, source, _ in _PROVENANCE_FIELDS if source != 'snapshot'))
 
 
 def _markdown_table(columns, rows):
-    yield _markdown_row(columns)
-    yield _markdown_row(['---'] * len(columns))
-    yield from map(_markdown_row, rows)
+    yield '| ' + ' | '.join(columns) + ' |'
+    yield '| ' + ' | '.join(['---'] * len(columns)) + ' |'
+    for row in rows:
+        yield '| ' + ' | '.join(_markdown(value, table=True) for value in row) + ' |'
 
 
-def _compact_markdown(cells, ids, partitions):
+def _compact_markdown(cells, ids):
     keys, records = [], []
     for values in cells:
         row = dict(zip(_COLUMNS, values, strict=True))
@@ -473,21 +491,13 @@ def _compact_markdown(cells, ids, partitions):
     if records:
         yield ''
         yield '## 후보별 출처 상세'
-    for n, (key, row, part) in enumerate(zip(keys, records, partitions, strict=True), start=1):
+    for n, (key, row) in enumerate(zip(keys, records, strict=True), start=1):
         yield ''
         yield f'### {n}. {_markdown(key)}'
         for label in _ROW_DETAILS:
             if row[label] is not None:
                 yield f'- **{label}**: {_markdown(row[label])}'
-        if part:
-            if part['origin_digest'] is not None:
-                yield f"- **관측 생산 근거 SHA-256**: {_markdown(part['origin_digest'])}"
-            yield f"- **수집 대상 월**: {_markdown(part['deal_ymd'])}"
-            previous = part['previous_observation']
-            if previous:
-                yield f"- **이전 관측 생산 릴리스**: {_markdown(previous['producer_release_id'])}"
-                yield f"- **이전 관측 근거 SHA-256**: {_markdown(previous['digest'])}"
-        else:
+        if row['수집 상태'] is None:
             yield '- **수집 정보**: 미확인'
 
 
@@ -497,9 +507,10 @@ def render_comparison(page, decisions, *, output_format='markdown', detail='comp
     _enum(detail, '상세 수준', ('compact', 'full'))
     ids, partitions, omitted_extra = _page(page)
     choices = _decisions(decisions, ids)
-    revisions = '; '.join(f"{ref['repo_id']}@{ref['commit_sha']}" for ref in page['snapshot_refs'])
-    cells = _cells(page, choices, partitions, revisions)
-    details = _details(page, revisions, omitted_extra)
+    snapshot = {**page['provenance'], 'revisions': '; '.join(
+        f"{ref['repo_id']}@{ref['commit_sha']}" for ref in page['snapshot_refs'])}
+    cells = _cells(page, choices, partitions, snapshot)
+    details = _details(page, snapshot, omitted_extra)
     if output_format == 'csv':
         stream = StringIO(newline='')
         output = csv.writer(stream)
@@ -512,5 +523,5 @@ def render_comparison(page, decisions, *, output_format='markdown', detail='comp
     lines = ['# 서울 아파트 거래사례 비교표', '']
     lines.extend(f'- **{label}**: {_markdown(message)}' for label, message in details)
     lines.append('')
-    lines.extend(_markdown_table(_COLUMNS, cells) if detail == 'full' else _compact_markdown(cells, ids, partitions))
+    lines.extend(_markdown_table(_COLUMNS, cells) if detail == 'full' else _compact_markdown(cells, ids))
     return '\n'.join(lines) + '\n'

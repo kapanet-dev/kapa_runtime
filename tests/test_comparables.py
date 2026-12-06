@@ -53,7 +53,7 @@ def _csv(table):
 def test_renders_only_user_decisions_in_input_order(합성_page):
     choices = _choices(('d', '배제', '합성: 특수 거래 여부 확인 불가', {'notes': '재조회 | 기록\n예정'}))
     markdown = render_comparison(합성_page, choices)
-    assert '재조회 &#124; 기록<br>예정' in markdown
+    assert r'`재조회 \| 기록 예정`' in markdown
     assert '84.9900' in markdown and '미결정' in markdown
     assert '합성 미수집 구간' in markdown and '2025-10 일부 자치구 누락 사례' in markdown
     records = _csv(render_comparison(합성_page, choices, output_format='csv'))
@@ -70,7 +70,7 @@ def test_renders_only_user_decisions_in_input_order(합성_page):
 
 def test_partition_fields_are_matched_by_observation_service_district_and_month(합성_page):
     p = {'service_id': 'molit-apartment-sale', 'lawd_code': '11110', 'deal_ymd': '202510',
-         'producer_release_id': 'synthetic-producer', 'origin_digest': None,
+         'producer_release_id': 'synthetic-producer', 'origin_digest': '9' * 64,
          'observation_id': 'synthetic-observation', 'run_id': 'synthetic-run',
          'fetched_at': '2026-12-01T01:00:00+00:00', 'status': 'success', 'evidence_digest': 'e' * 64,
          'previous_observation': {'observation_id': 'synthetic-previous', 'producer_release_id': 'synthetic-previous-release',
@@ -89,6 +89,27 @@ def test_partition_fields_are_matched_by_observation_service_district_and_month(
     assert rows[0]['수집 근거 SHA-256'] == 'e' * 64
     assert rows[0]['이전 관측 ID'] == 'synthetic-previous'
     assert any('일부만' in r['조회 내용'] for r in records)
+    compact = render_comparison(합성_page, choices)
+    wide = [line[2:-2].split(' | ') for line in render_comparison(합성_page, choices, detail='full').splitlines()
+            if line.startswith('| ')]
+    first_wide_row = dict(zip(wide[0], wide[2], strict=True))
+    expected_provenance = {
+        '제공기관·출처': '국토교통부 / 공공데이터포털', '서비스 ID': p['service_id'], '관측 ID': p['observation_id'],
+        '원자료 참조': 합성_page['data']['rows'][0]['source_payload_ref'],
+        '최초 관측 시각': 합성_page['data']['rows'][0]['first_seen_at'],
+        '최종 관측 시각': 합성_page['data']['rows'][0]['last_seen_at'], '수집 시각': p['fetched_at'],
+        '수집 실행 ID': p['run_id'], '관측 생산 릴리스': p['producer_release_id'], '수집 상태': p['status'],
+        '수집 근거 SHA-256': p['evidence_digest'], '수집 대상 월': p['deal_ymd'],
+        '관측 생산 근거 SHA-256': p['origin_digest'], '이전 관측 ID': p['previous_observation']['observation_id'],
+        '이전 관측 생산 릴리스': p['previous_observation']['producer_release_id'],
+        '이전 관측 근거 SHA-256': p['previous_observation']['digest'],
+        '스냅샷 릴리스': 합성_page['provenance']['release_id'], '매니페스트 SHA-256': 'a' * 64,
+        'HF 판본': 'synthetic/synthetic-data@' + 'b' * 40,
+    }
+    for label, value in expected_provenance.items():
+        assert rows[0][label] == value
+        assert first_wide_row[label] == f'`{value}`'
+        assert f'- **{label}**: `{value}`' in compact
 
     # Without a contract month, a truncated provenance list cannot identify the partition.
     합성_page['data']['rows'][0]['contract_date'] = None
@@ -108,15 +129,15 @@ def test_partition_fields_are_matched_by_observation_service_district_and_month(
         render_comparison(page, [])
 
     markdown = render_comparison(합성_page, choices)
-    assert '### 1. ' + 'd' * 12 in markdown and '수집 정보**: 미확인' in markdown
+    assert f'### 1. `{"d" * 12}`' in markdown and '수집 정보**: 미확인' in markdown
 
     # When both partitions are listed, verify the complete mapping and keep the full row provenance.
     합성_page['partition_provenance'].append({**p, 'lawd_code': '11140', 'run_id': 'synthetic-other'})
     합성_page['partition_provenance_summary'].update(limit=2, truncated=False)
     markdown = render_comparison(합성_page, choices)
-    assert '수집 실행 ID**: synthetic-run' in markdown
-    assert '수집 실행 ID**: synthetic-other' in markdown
-    assert '이전 관측 근거 SHA-256**: ' + 'f' * 64 in markdown
+    assert '수집 실행 ID**: `synthetic-run`' in markdown
+    assert '수집 실행 ID**: `synthetic-other`' in markdown
+    assert f'이전 관측 근거 SHA-256**: `{"f" * 64}`' in markdown
     # A snapshot cannot list two current owners of the same service/district/month.
     합성_page['partition_provenance'][1].update(lawd_code='11110', observation_id='synthetic-other-owner')
     with pytest.raises(ComparisonError, match='중복 파티션'):
@@ -174,8 +195,8 @@ def test_duplicate_record_ids_require_ref_and_do_not_spread_a_decision(합성_pa
     assert [r['사용자 판단'] for r in candidates] == ['미결정', '채택', '미결정']
     assert [r['원자료 참조'] for r in candidates[:2]] == [first_ref, second_ref]
     markdown = render_comparison(합성_page, decisions)
-    assert f'| 1 | {"d" * 12} / page=1&amp;item=1 |' in markdown
-    assert f'| 2 | {"d" * 12} / page=1&amp;item=2 |' in markdown
+    assert f'| 1 | `{"d" * 12} / page=1&item=1` |' in markdown
+    assert f'| 2 | `{"d" * 12} / page=1&item=2` |' in markdown
     rows[1]['source_payload_ref'] = first_ref
     with pytest.raises(ComparisonError, match='모두 중복'):
         render_comparison(합성_page, [])
@@ -202,8 +223,8 @@ def test_compact_markdown_keeps_claims_once_and_keys_the_row_details(합성_page
     assert '| 매니페스트 SHA-256 |' not in table
     assert 'synthetic-release' in table and 'synthetic-release' not in detail
     assert table.count('미결정') == 2
-    assert f'### 1. {"d" * 12}' in detail and f'### 2. {"c" * 12}' in detail
-    assert 'd' * 64 in detail and 'synthetic-observation#page=1&amp;item=1' in detail
+    assert f'### 1. `{"d" * 12}`' in detail and f'### 2. `{"c" * 12}`' in detail
+    assert 'd' * 64 in detail and '`synthetic-observation#page=1&item=1`' in detail
     wide = render_comparison(합성_page, [], detail='full')
     assert '| 레코드 ID | 거래 유형 |' in wide and '| 매니페스트 SHA-256 |' in wide
     assert '## 후보별 출처 상세' not in wide
@@ -260,20 +281,49 @@ def test_rent_values_stay_separate_and_nullable(합성_page):
         '전월세', '', '10000000', '0')
 
 
-def test_note_and_source_are_not_executable_markup_or_formulas(합성_page):
-    합성_page['data']['rows'][0]['building_name'] = '<img> [합성](https://example.invalid) |'
+def test_markdown_source_and_notes_are_literal_code_spans(합성_page):
+    row = 합성_page['data']['rows'][0]
+    row.update(building_name='<img> [합성](https://example.invalid) |', address_original='//example.org/source')
+    합성_page['warnings'] = ['자료_https://example.org']
+    notes = '`자료_https://example.org` `` //example.org/source | 합성\r\n끝`'
+    choices = _choices(('d', '채택', '  =1+1', {'notes': notes}))
+    for detail in ('compact', 'full'):
+        markdown = render_comparison(합성_page, choices, detail=detail)
+        assert r'| `<img> [합성](https://example.invalid) \|` | `//example.org/source` |' in markdown
+        assert r'| `   =1+1 ` | ``` `자료_https://example.org` `` //example.org/source \| 합성 끝` ``` |' in markdown
+        assert '- **조회 경고**: `자료_https://example.org`' in markdown
+
+
+def test_csv_formulas_are_still_text(합성_page):
     choices = _choices(('d', '채택', '  =1+1', {'notes': '\t합성'}))
-    markdown = render_comparison(합성_page, choices)
-    assert '&lt;img&gt;' in markdown and '<img>' not in markdown
-    assert r'\[합성\]' in markdown
-    assert 'https&#8203;://example.invalid' in markdown and 'https://example.invalid' not in markdown
-    choices[0]['notes'] += ' www.example.invalid synthetic@example.invalid'
-    markdown = render_comparison(합성_page, choices)
-    assert 'www&#8203;.example.invalid' in markdown and 'synthetic@&#8203;example.invalid' in markdown
-    choices[0]['notes'] = '\t합성'
     table = _csv(render_comparison(합성_page, choices, output_format='csv'))
     candidate = next(r for r in table if r['구분'] == '후보')
     assert candidate['사유'] == "'  =1+1" and candidate['메모'] == "'\t합성"
+
+
+@pytest.mark.parametrize('reason', ['​', '\t\n 　', '', '͸', '\ud800', '\u0085'])
+def test_reason_requires_a_character_outside_excluded_unicode_categories(합성_page, reason):
+    with pytest.raises(ComparisonError, match=r'판단\[0\]\.reason'):
+        render_comparison(합성_page, _choices(('d', '채택', reason, {})))
+
+
+@pytest.mark.parametrize('char', [chr(i) for i in (*range(0x202A, 0x202F), *range(0x2066, 0x206A),
+                                                   0x200B, 0x200D, 0xFEFF)])
+def test_format_characters_are_rejected_even_inside_otherwise_valid_text(합성_page, char):
+    text = f'합{char}성'
+    for reason, notes, field in ((text, {}, 'reason'), ('합성', {'notes': text}, 'notes')):
+        with pytest.raises(ComparisonError, match=field):
+            render_comparison(합성_page, _choices(('d', '채택', reason, notes)))
+    합성_page['data']['rows'][0]['building_name'] = text
+    with pytest.raises(ComparisonError, match='building_name'):
+        render_comparison(합성_page, [])
+
+
+@pytest.mark.parametrize('field', ['observation_id', 'record_version_id', 'fingerprint', 'source_payload_ref'])
+def test_all_required_record_text_uses_the_same_nonblank_rule(합성_page, field):
+    합성_page['data']['rows'][0][field] = '　͸'
+    with pytest.raises(ComparisonError, match=field):
+        render_comparison(합성_page, [])
 
 
 def _cli_input(tmp_path, page):
