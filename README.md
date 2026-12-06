@@ -31,3 +31,7 @@ SDK 프로토콜 테스트: `uv run --locked --extra test --extra mcp python -I 
 ## 서울 아파트 거래사례 비교표
 
 `kapa-runtime compare-transactions`는 저장한 `search_transactions` 응답과 감정평가사가 직접 작성한 판단 파일을 Markdown 또는 CSV 표로 묶는다. 네트워크 연결·자격증명·런타임 설정이 필요 없고 자동 채택, 순위, 평가액 산출을 하지 않는다. [비교표 사용법](docs/COMPARABLES.md)을 참고한다.
+
+## 시점수정 계산표
+
+`kapa-runtime time-adjustment`는 감정평가사가 선택·입력한 지수의 기준시점 값과 사례시점 값으로 비율을 계산한다. 지수를 추천·조회하거나 평가액을 산출하지 않는다. [시점수정 계산표 사용법](docs/TIME-ADJUSTMENT.md)을 참고한다.
