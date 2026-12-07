@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Offline regressions for unattended collection's pre-review findings."""
 import copy
 from dataclasses import replace
