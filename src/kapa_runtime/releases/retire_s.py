@@ -29,7 +29,7 @@ def retire_layout_s_migration(settings, *, release_id, apply=False, dry_run=True
             writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
             p._require(journal[phase]['repo'] == writer.repo_id, 'publication_target_changed')
             entries = journal[phase + '_restore']
-            baseline = spool.replay(entries, inventory_digest(entries), writer)
+            baseline = spool.replay(entries, inventory_digest(entries), writer, file_backed=True)
             head, _ = writer._head_tree()
             writer._verify_inventory(head, baseline, settings.cache_dir / 'layout-s-retire')
             tag_head = journal.get('tag_heads', {}).get(phase, journal[phase]['parent'])
