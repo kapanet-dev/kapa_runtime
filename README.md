@@ -10,6 +10,94 @@ KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런�
 
 2026-11-11 공개 정책에 따라 이 저장소는 공개 코드 경계이며, 로컬 운영 데이터는 저장소 밖의 `data_root`에 둔다. HF `pacappkor/kapa-market-data`는 공개 market 데이터셋이고 `pacappkor/kapa-market-data-staging`은 비공개 검증용이다. HF 설정 기본값은 여전히 private이며, 검토된 `market` 역할만 명시적 public 설정과 서비스별 이용조건 검토를 허용한다. 실제 가시성과 설정이 다르면 자동 변경 없이 거부한다. knowledge-index, evals, property, matters는 private을 유지하며 raw·로그·자격증명은 공개하지 않는다.
 
+## 빠른 시작
+
+로컬 조회 도구만 설치합니다. 운영자 자격증명이나 HF 접속은 필요 없습니다.
+
+### 도구 준비
+
+Windows PowerShell (설치했다면 새 터미널을 여세요):
+
+```powershell
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) { winget install --exact --id Git.Git --source winget --accept-package-agreements --accept-source-agreements }
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { winget install --exact --id astral-sh.uv --source winget --accept-package-agreements --accept-source-agreements }
+```
+
+macOS (Homebrew가 없으면 [공식 설치 안내](https://brew.sh/)를 먼저 따르세요):
+
+```bash
+brew install git uv
+```
+
+Ubuntu·Debian (sudo가 물으면 로그인 암호 입력):
+
+```bash
+sudo apt-get update && sudo apt-get install -y git curl
+if ! command -v uv >/dev/null; then (set -e; d=$(mktemp -d); curl -fsSL https://astral.sh/uv/install.sh -o "$d/install.sh"; sh "$d/install.sh"); fi
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### 전용 복제본 열기
+
+아래부터 같은 터미널을 사용하세요. 이미 복제했다면 기존 파일을 그대로 사용합니다. 다른 저장소이면 중단하세요.
+
+Windows PowerShell:
+
+```powershell
+$repo = Join-Path $env:USERPROFILE 'KAPA-local/kapa_runtime'
+$url = 'https://github.com/kapanet-dev/kapa_runtime.git'
+if (-not (Test-Path -LiteralPath $repo)) { git clone --depth 1 $url $repo }
+if ((git -C $repo remote get-url origin) -ne $url) { throw 'Unexpected checkout' }
+Set-Location -LiteralPath $repo
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+repo="$HOME/KAPA-local/kapa_runtime"
+url='https://github.com/kapanet-dev/kapa_runtime.git'
+mkdir -p "$HOME/KAPA-local" && { test -d "$repo" || git clone --depth 1 "$url" "$repo"; } && test "$(git -C "$repo" remote get-url origin)" = "$url" && cd "$repo"
+```
+
+### 설치 및 확인
+
+잠금 파일대로 설치합니다. `usage: kapa-runtime`으로 시작하는 도움말이 보이면 CLI 준비가 끝났습니다.
+
+Windows PowerShell:
+
+```powershell
+uv sync --locked --extra mcp --python 3.12
+if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
+./.venv/Scripts/kapa-runtime.exe --help
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+uv sync --locked --extra mcp --python 3.12 && .venv/bin/kapa-runtime --help
+```
+
+[조회 클라이언트 연결](docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 마친 뒤 사용하세요. 중단할 때는 먼저 클라이언트 등록을 해제하세요.
+
+### 사용 중지
+
+도구를 닫고 아래를 실행하면 이 안내 전용 복제본이 `.saved`로 이동합니다. 원고·생성물은 보존합니다. 백업 이름이 이미 있으면 덮어쓰지 않습니다. 완전히 제거하려면 보존할 변경이 없는지 확인한 뒤 파일 관리자에서 이 `.saved` 폴더만 휴지통으로 옮기세요. 공유 도구는 제거하지 않습니다.
+
+Windows PowerShell:
+
+```powershell
+Set-Location $env:USERPROFILE
+$repo = Join-Path $env:USERPROFILE 'KAPA-local/kapa_runtime'
+if ((Test-Path -LiteralPath $repo) -and -not (Test-Path -LiteralPath "$repo.saved")) { Move-Item -LiteralPath $repo -Destination "$repo.saved" }
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+cd "$HOME" && repo="$HOME/KAPA-local/kapa_runtime"
+if [ -d "$repo" ] && [ ! -e "$repo.saved" ]; then mv "$repo" "$repo.saved"; fi
+```
+
 ## Codespaces
 
 GitHub 저장소의 **Code → Codespaces**에서 개발 환경을 열면 CI와 같은 Python 3.12 및 `uv.lock` 기반 테스트 환경이 설치됩니다.
@@ -26,13 +114,7 @@ Hugging Face(HF)·데이터 API 자격증명과 운영 데이터는 제공되지
 
 ## 로컬 데이터 조회 MCP
 
-`uv sync --locked --extra mcp` 후 `KAPA_RUNTIME_CONFIG`에 명시적 JSON 설정 경로를 제공하고
-`kapa-runtime-mcp` (또는 `python -I -B -m kapa_runtime.mcp.server`)를 실행한다.
-stdio 전용이며 `list_data_capabilities`, `search_transactions`, `get_data_coverage` 읽기 도구를 제공한다.
-ACTIVE manifest와 로컬 ledger에 결속된 snapshot만 읽고 자격증명·HF SDK를 불러오거나
-네트워크 조회·수집·publish·activate하지 않는다. 토큰이 없는 전용 설정을 권장한다.
-등록 예시, 허용 필터, 결과 상태는 [RUNBOOK](docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 참고한다.
-SDK 프로토콜 테스트: `uv run --locked --extra test --extra mcp python -I -B -m pytest -p no:cacheprovider -q tests/test_data_mcp.py`.
+읽기 전용 stdio 서버는 `list_data_capabilities`, `search_transactions`, `get_data_coverage`를 제공합니다. [빠른 시작](#빠른-시작)과 [클라이언트 등록 및 해제](docs/RUNBOOK.md#로컬-조회-mcp-stdio)를 따르세요. 서버는 ACTIVE manifest와 장부에 결속된 로컬 snapshot만 읽습니다.
 
 ## 서울 아파트 거래사례 비교표
 
