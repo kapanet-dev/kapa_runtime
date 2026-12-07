@@ -21,7 +21,10 @@ from test_layout_s import candidate
 from test_manifest_v2 import partitions
 
 
-def rows_for(part, count, extra_len=700):
+def rows_for(part, count, *, width=0):
+    # Exercise decoded byte limits with fewer, wider rows. Keep the padding in
+    # a typed string: JSON serialization throughput is not the proof under test.
+    padding = 'x' * width
     for i in range(count):
         row = {f.name: None for f in schema_for('kapa-runtime-data/2')}
         row.update(observation_id=part['observation_id'], record_version_id=f'v{i:06d}', fingerprint=f'f{i:06d}',
@@ -29,7 +32,7 @@ def rows_for(part, count, extra_len=700):
             contract_date=date(2025, 10, 1), lawd_code=part['lawd_code'], address_visibility='partial',
             first_seen_at=datetime(2026, 11, 12, tzinfo=timezone.utc),
             last_seen_at=datetime(2026, 11, 12, tzinfo=timezone.utc), match_status='unresolved',
-            extra=json.dumps({'k': 'x' * extra_len, 'i': i}), area_m2=Decimal('84.0000'))
+            building_name=padding, extra=json.dumps({'i': i}), area_m2=Decimal('84.0000'))
         yield row
 
 
@@ -46,9 +49,9 @@ def test_big_sido_month_splits_decoded_groups_not_observations():
     observations = []
     for code in ('11110', '11140', '11170', '11200', '11215', '11230', '11260', '11290', '11305', '11320'):
         for part in partitions(region=code):
-            count = 3000 if part['service_id'].endswith('rent') else 1
+            count = 64 if part['service_id'].endswith('rent') else 1
             part['rows'] = part['files'][0]['rows'] = count
-            observations.append((part, list(rows_for(part, count))))
+            observations.append((part, list(rows_for(part, count, width=32 * 1024))))
     ref, body, parts = s.make_pack('A', 2026, observations)
     manifest, payloads = s.build(template(), parts, [{n: p[n] for n in KEY} for p in parts],
                                  [ref], {ref['path']: body})
@@ -60,7 +63,7 @@ def test_big_sido_month_splits_decoded_groups_not_observations():
         assert group.total_byte_size <= 32 * 1024 * 1024
         assert all(group.column(j).total_uncompressed_size <= 16 * 1024 * 1024 for j in range(group.num_columns))
         assert reader.read_row_group(i, columns=['deal_ymd']).column(0).unique().to_pylist() == ['202510']
-    assert sum(r['rows'] for r in manifest['current_files']) == 30010
+    assert sum(r['rows'] for r in manifest['current_files']) == 650
     assert s.verify(manifest, payloads.__getitem__, archive=True)['current_digest'] == manifest['current_digest']
     ref2, body2, parts2 = s.make_pack('A', 2026, observations)
     assert ref2 == ref and body2 == body and parts2 == parts
@@ -89,9 +92,9 @@ def test_current_over_256_mib_has_bounded_streaming_rss(tmp_path, capsys):
         code = f'{11 + index:02d}110'
         observations = []
         for part in partitions(producer, region=code):
-            count = 14000 if part['service_id'].endswith('rent') else 1
+            count = 512 if part['service_id'].endswith('rent') else 1
             part['rows'] = part['files'][0]['rows'] = count
-            observations.append((part, list(rows_for(part, count, 850))))
+            observations.append((part, list(rows_for(part, count, width=32 * 1024))))
         ref, body, parts = s.make_pack(producer, 2026, observations)
         packs.append(ref)
         payloads[ref['path']] = body

@@ -295,20 +295,25 @@ def _scan_overlap(secrets):
 
 def _stage_source(source, target, name, secrets):
     """Freeze and scan one file; retain only its path, size and hash in memory."""
+    with _local_stream(source) as stream, target.open('xb') as output:
+        result = _stage_stream(stream, output, secrets)
+    if name.casefold().endswith('.parquet'):
+        _scan_parquet(target, secrets, name)
+    return result
+
+
+def _stage_stream(stream, output, secrets):
     overlap = _scan_overlap(secrets)
     block = max(IO_BUFFER, overlap)
     tail, size, hasher = b'', 0, hashlib.sha256()
-    with _local_stream(source) as stream, target.open('xb') as output:
-        while chunk := stream.read(block):
-            size += len(chunk)
-            if size > MAX_FILE:
-                raise StateBundleError('state_file_oversize_or_special')
-            scan_secret_payload(tail + chunk, 'state-bytes', secrets)
-            hasher.update(chunk)
-            output.write(chunk)
-            tail = (tail + chunk)[-overlap:]
-    if name.casefold().endswith('.parquet'):
-        _scan_parquet(target, secrets, name)
+    while chunk := stream.read(block):
+        size += len(chunk)
+        if size > MAX_FILE:
+            raise StateBundleError('state_file_oversize_or_special')
+        scan_secret_payload(tail + chunk, 'state-bytes', secrets)
+        hasher.update(chunk)
+        output.write(chunk)
+        tail = (tail + chunk)[-overlap:]
     return {'sha256': hasher.hexdigest(), 'size': size}
 
 
