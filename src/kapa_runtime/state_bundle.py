@@ -15,8 +15,8 @@ import tempfile
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
-from . import pipeline as p
-from .credentials import load_secret
+from . import pipeline as p, state_auth
+from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
 from .releases.manifest import dumps_manifest, manifest_digest, relative_path
@@ -267,6 +267,7 @@ def pull(settings, *, api=None):
         # Never overwrite a working ledger or allow a partial restore to be saved.
         if root.exists() and any(root.iterdir()):
             raise StateBundleError('state_pull_requires_empty_root')
+        auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
@@ -276,7 +277,8 @@ def pull(settings, *, api=None):
         temp = Path(tempfile.mkdtemp(prefix='state-pull-', dir=root.parent))
         staged = replace(settings, data_root=temp)
         try:
-            index = validate_index(_read(writer, staged, head, INDEX))
+            index = validate_index(state_auth.verify(_read(writer, staged, head, INDEX),
+                                                     auth, writer.repo_id, StateBundleError))
             for name, entry in index['files'].items():
                 payload = _read(writer, staged, head, 'blobs/' + entry['sha256'])
                 if len(payload) != entry['size'] or digest(payload) != entry['sha256']:
@@ -326,6 +328,7 @@ def _remote_blob_matches(writer, settings, head, name, payload):
 
 def push(settings, *, initial=False, api=None):
     with exclusive(settings):
+        auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
@@ -339,6 +342,11 @@ def push(settings, *, initial=False, api=None):
             if bound != {'repo': writer.repo_id, 'head': head}:
                 raise StateBundleError('state_parent_changed')
         secrets = tuple(writer.secret_values())
+        if auth is not None:
+            secrets += (Secret(auth.hex()),)
+            if not initial:
+                validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
+                                                 auth, writer.repo_id, StateBundleError))
         files, payloads = {}, {}
         total = 0
         # Writer lock spans the backup and evidence scan for a coherent bundle.
@@ -379,6 +387,9 @@ def push(settings, *, initial=False, api=None):
                         raise StateBundleError('state_bundle_oversize')
         index = encoded({'format': 'kapa-state/1', 'files': files, 'digest': digest(encoded(files))})
         validate_index(index)
+        index = state_auth.sign(index, auth, writer.repo_id)
+        if len(index) > MAX_INDEX:
+            raise StateBundleError('state_index_oversize')
         scan_secret_payload(index, INDEX, secrets)
         payloads[INDEX] = index
         operations = []
