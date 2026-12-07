@@ -24,7 +24,7 @@ def publish(settings, api, job):
 def seed(settings, api, patch):
     _real_scope(settings, patch)
     with patch.context() as fault:
-        _actual_cap(fault, 3)
+        _actual_cap(fault, 4)
         assert collect(settings, 'first')['pairs'] == 1
     publish(settings, api, 'first')
 
@@ -293,7 +293,7 @@ def test_admission_finalization_refuses_wrong_frozen_binding(migration, monkeypa
     settings, api = _cutover(migration)
     _real_scope(settings, monkeypatch)
     with monkeypatch.context() as fault:
-        _actual_cap(fault, 3)
+        _actual_cap(fault, 4)
         assert collect(settings, 'first')['pairs'] == 1
     finalize = admission.finalize_job
     def corrupt(store, job):
@@ -464,7 +464,7 @@ def test_withdrawal_keeps_other_sido_selection_and_current_profile(migration, mo
 def test_actual_delta_does_not_rehash_parent_readme(migration, monkeypatch):
     settings, _ = _cutover(migration)
     _real_scope(settings, monkeypatch)
-    _actual_cap(monkeypatch, 3)
+    _actual_cap(monkeypatch, 4)
     original = a.p._hash
     def faulty(path):
         if path == settings.snapshots_dir / 'to-s' / 'README.md':
