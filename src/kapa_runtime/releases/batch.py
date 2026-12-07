@@ -283,7 +283,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 p._require(journal.get('kind') == 'layout-s', 'publication_ledger_conflict')
                 p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
                 spool = Spool(settings.state_db.parent / 'publication-spool')
-                payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
+                payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer, file_backed=True)
                 p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
                 sha = final['hugging_face_revisions'][0]['commit_sha']
                 stage = p._publisher(settings, api, staging=True, read_only=True)
