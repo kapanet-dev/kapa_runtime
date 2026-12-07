@@ -14,7 +14,7 @@ from kapa_runtime import accumulation as a
 from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
-from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
+from kapa_runtime.releases.manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, dump_manifest, manifest_digest
 from kapa_runtime.releases.manifest_v2 import coverage_for_partitions
 from kapa_runtime.storage.parquet import write_partition
 from kapa_runtime.storage.state import StateStore
@@ -88,7 +88,7 @@ def synthetic_card_manifest():
     pairs = sorted({(part['lawd_code'], part['deal_ymd']) for part in parts})
     keys = [{k: part[k] for k in ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]
     manifest = root()
-    manifest.update(release_id=release, github_revisions={'pacappkor/kapa_runtime': 'b' * 40},
+    manifest.update(release_id=release, github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'b' * 40},
                     selected_partitions=parts, coverage=coverage_for_partitions(parts, keys),
                     batch_scope={'declared_pairs': [dict(lawd_code=c, deal_ymd=m) for c, m in pairs]})
     sale, rent = a.SERVICES
@@ -99,8 +99,10 @@ def synthetic_card_manifest():
 
 
 @pytest.mark.parametrize('sharded', [False, True])
-def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded):
+@pytest.mark.parametrize('github_org', (GITHUB_ORG, *LEGACY_GITHUB_ORGS))
+def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, github_org):
     manifest = synthetic_card_manifest()
+    manifest["github_revisions"] = {f"{github_org}/kapa_runtime": "b" * 40}
     paths = sorted(file['path'] for part in manifest['selected_partitions'] for file in part['files'])
     registry = a.ServiceRegistry.load()
     synthetic_registry = a.ServiceRegistry([
