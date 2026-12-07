@@ -592,6 +592,7 @@ def _card_review_date(evidence):
 def _dataset_card(manifest, load_shard):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
+    revision = p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime") or "미기록"
     parts = snapshot['selected_partitions']
     paths = sorted(f['path'] for part in parts for f in part['files'])
     labels = dict(zip(SERVICES, ('매매', '전월세')))
@@ -684,7 +685,7 @@ def _dataset_card(manifest, load_shard):
               '이 값만으로 일괄 중복 제거하지 마세요.',
               '', '## 품질 근거와 재현성', '',
               f'- 릴리스 ID: `{snapshot["release_id"]}`',
-              f'- 런타임 코드 Git SHA: `{snapshot["github_revisions"]["pacappkor/kapa_runtime"]}` (HF 커밋 SHA와 별개)',
+              f'- 런타임 코드 Git SHA: `{revision}` (HF 커밋 SHA와 별개)',
               '- 현행 검증 근거는 `manifests/release.json.quality`(릴리스 매니페스트의 `quality` 필드)입니다. '
               '매니페스트에는 선택 파일의 해시와 행 수도 기록합니다.',
               '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '']
