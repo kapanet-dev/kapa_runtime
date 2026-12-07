@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Lexical, root-first no-link checks; never resolve a path before inspection."""
 from pathlib import Path
 import os

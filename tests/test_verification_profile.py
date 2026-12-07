@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Deterministic, network-free verification-kernel profile.
 
 Run with pytest -s to print per-phase download / SHA-256 byte / decoded row
