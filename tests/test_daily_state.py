@@ -353,3 +353,106 @@ def test_posix_explicit_trust_decision(tmp_path, monkeypatch):
     workspace._trusted_owner(repo, ('uid:1001',))
     with pytest.raises(workspace.WorkspaceError, match='untrusted_owner'):
         workspace._trusted_owner(repo, ())
+
+
+def test_production_state_adapter_roundtrip(state, monkeypatch):
+    settings, api = state
+
+    class BareApi:
+        create_commit = staticmethod(api.create_commit)
+        create_repo = staticmethod(api.create_repo)
+        repo_info = staticmethod(api.repo_info)
+        list_repo_files = staticmethod(api.list_repo_files)
+        get_paths_info = staticmethod(api.get_paths_info)
+
+    monkeypatch.setattr(b.p, 'HfApi', lambda **kwargs: BareApi())
+    monkeypatch.setattr(b, 'HfApi', lambda **kwargs: BareApi(), raising=False)
+    monkeypatch.setattr(b.p, 'hf_hub_download', api.hf_hub_download)
+    b.push(settings, initial=True)
+    restored = copy_settings(settings, 'production-adapter')
+    assert b.pull(restored)['state'] == 'restored'
+    (restored.data_root / 'operator-policy.json').write_text('{"changed": true}')
+    b.push(restored)
+    assert api.downloads
+
+
+def test_scan_aliases_ignore_unmapped_default_environment(state, monkeypatch):
+    settings, api = state
+    monkeypatch.setenv('RONE_API_KEY', 'unmapped-ambient-example')
+    assert 'rone' not in b.p._secret_aliases(settings, hf=True)
+    b.push(settings, initial=True, api=api)
+    legacy = replace(settings, credential_env={})
+    assert 'rone' in b.p._secret_aliases(legacy)
+
+
+@pytest.mark.parametrize('case', ['v1', 'v2', 'secret_v1', 'unknown', 'wrong_shape'])
+def test_state_scan_historical_parquet(state, case):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from kapa_runtime.storage.parquet import schema_for
+
+    settings, api = state
+    path = settings.staging_dir / 'historical' / 'part.parquet'
+    path.parent.mkdir(parents=True)
+    schema = schema_for('kapa-runtime-data/2' if case == 'v2' else 'kapa-runtime-data/1')
+    if case == 'unknown':
+        schema = schema.with_metadata({b'schema_version': b'unknown-version'})
+    elif case == 'wrong_shape':
+        schema = schema.remove(0)
+    row = {name: None for name in schema.names}
+    row['extra'] = json.dumps({'legacy': 'TESTKEY-not-real' if case == 'secret_v1' else 'safe'})
+    pq.write_table(pa.Table.from_pylist([row], schema=schema), path, compression='gzip')
+    if case in ('secret_v1', 'unknown', 'wrong_shape'):
+        message = 'configured secret' if case == 'secret_v1' else 'schema outside runtime allowlist'
+        with pytest.raises(PublishError, match=message):
+            b.push(settings, initial=True, api=api)
+    else:
+        b.push(settings, initial=True, api=api)
+        restored = copy_settings(settings, 'restored-historical')
+        b.pull(restored, api=api)
+        assert (restored.staging_dir / 'historical' / 'part.parquet').read_bytes() == path.read_bytes()
+
+
+@pytest.mark.parametrize('change_final', [False, True])
+def test_state_restores_journal_bound_built_snapshot(publication, monkeypatch, change_final):
+    from importlib import import_module
+    from kapa_runtime.releases import batch
+    activate = import_module('kapa_runtime.releases.activate')
+    from kapa_runtime.releases.manifest import manifest_digest
+
+    settings, api = publication
+    api.create_repo('owner/state', private=True)
+    settings = replace(settings, hf_repos={**settings.hf_repos, 'state': 'state'})
+    writer = _HubWriter(api, 'owner', 'state', role='state', secret_values=lambda: [Secret('TESTKEY-not-real')])
+    monkeypatch.setattr(b, '_writer', lambda *a: writer)
+    canonical = settings.manifests_dir / 'B.json'
+    frozen = b.p._read_manifest(canonical)
+    original = activate._atomic_write
+
+    def interrupt(path, payload):
+        original(path, payload)
+        if path == canonical:
+            raise RuntimeError('interrupted final manifest install')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(activate, '_atomic_write', interrupt)
+        with pytest.raises(RuntimeError, match='interrupted final manifest install'):
+            batch.publish_batch(settings, job_id='B', api=api)
+    assert manifest_digest(b.p._read_manifest(canonical)) != manifest_digest(frozen)
+    with StateStore(settings.state_db) as store:
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
+    if change_final:
+        final = b.p._read_manifest(canonical)
+        final['github_revisions']['kapanet-dev/kapa_runtime'] = 'b' * 40
+        from kapa_runtime.releases.manifest import dump_manifest
+        dump_manifest(final, canonical)
+    b.push(settings, initial=True, api=api)
+    restored = copy_settings(settings, 'restore-interrupted')
+    if change_final:
+        with pytest.raises(ValueError, match='frozen_manifest_changed'):
+            b.pull(restored, api=api)
+        assert not restored.data_root.exists()
+    else:
+        assert b.pull(restored, api=api)['state'] == 'restored'
+        assert (restored.manifests_dir / 'B.json').read_bytes() == canonical.read_bytes()
+        assert batch.publish_batch(restored, job_id='B', api=api)['state'] == 'published'

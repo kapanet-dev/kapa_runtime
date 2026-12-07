@@ -126,7 +126,7 @@ def _check_parquet_expansion(metadata):
 
 
 def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_version="kapa-runtime-data/2") -> None:
-    """Scan common wire encodings and decoded compressed Parquet strings."""
+    """Scan wire encodings and decoded strings; None accepts only frozen runtime schemas."""
     patterns = set()
     hex_patterns = set()
     for secret in secrets:
@@ -151,9 +151,11 @@ def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_
     check(payload)
     if name.lower().endswith(".parquet"):
         try:
-            from ..storage.parquet import schema_for
+            from ..storage.parquet import runtime_schema_version, schema_for
             reader = pq.ParquetFile(pa.BufferReader(payload))
-            if not reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True):
+            valid = (runtime_schema_version(reader.schema_arrow) is not None if schema_version is None
+                     else reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True))
+            if not valid:
                 raise PublishError("Parquet schema outside runtime allowlist", reason="local_scan")
             _check_parquet_expansion(reader.metadata)
             rows = string_bytes = 0
