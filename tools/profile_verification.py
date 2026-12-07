@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Offline production-kernel profile against an explicitly pinned local baseline.
 
 Requires a source checkout and the test extra. No runtime config, credentials,

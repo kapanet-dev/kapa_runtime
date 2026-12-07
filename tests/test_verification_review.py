@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Independent-review regressions, bounded probes and Windows reparse coverage."""
 import copy
 import hashlib
