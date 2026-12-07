@@ -698,11 +698,21 @@ def test_attribute_scan_aggregate_budget(tmp_path, monkeypatch, kind):
         w.revision(path)
 
 
-def test_parent_alias_uses_canonical_path(tmp_path, monkeypatch):
-    path = repo(tmp_path, "canonical")
+def test_parent_symlink_refused_before_git(tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    path = repo(parent, "canonical")
     alias = tmp_path / "alias"
-    symlink(alias, tmp_path, directory=True)
-    spelling = alias / path.name
+    symlink(alias, parent, directory=True)
+    monkeypatch.setattr(w, "_run_git", lambda *a: pytest.fail("Git ran through a parent symlink"))
+    with pytest.raises(w.WorkspaceError, match="workspace_repository_unsafe_config"):
+        w.revision(alias / path.name)
+
+
+def test_parent_component_uses_canonical_path(tmp_path, monkeypatch):
+    path = repo(tmp_path, "canonical")
+    # A noncanonical but link-free spelling still reaches Git as a resolved path.
+    spelling = path / ".." / path.name
     original = w._bounded_git_output
     def checked(command, env, max_bytes=None):
         assert command[2] == "safe.directory=" + path.resolve().as_posix()
