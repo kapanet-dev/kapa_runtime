@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0012: Simple S layout with immutable release packs
 
+> **적용 범위:** 누적 거래 자료를 변경하지 않는 릴리스 팩으로 구성하는 S 레이아웃과 기존 저장소의 전환 조건을 기록한다.
+>
+> **주의:** S 선택은 운영 전환 완료를 뜻하지 않는다. [운영 절차](../RUNBOOK.md)의 감독하 전환과 복원 검증을 별도로 거친다.
+
 **Status:** S selected by the owner on 2026-11-15; bounded implementation submitted
 for independent review. Production cutover and nationwide resource/Hub-viewer
 rollout gates remain pending. See implementation notes below.

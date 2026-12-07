@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0013: Sharded continuation-state packs
 
+> **적용 범위:** 다음 수집을 재개하는 데 필요한 비공개 상태 파일을 여러 팩에 나눠 저장하고 복원하는 설계다.
+>
+> **주의:** 공개 거래 자료의 배치 방식과는 별개다. 구현 여부와 운영 도입 여부를 구분하고, 용량 추산을 서비스 보장 한도로 해석하지 않는다.
+
 **Status:** Implemented; independent review and supervised rollout pending
 
 **Date:** 2026-11-15

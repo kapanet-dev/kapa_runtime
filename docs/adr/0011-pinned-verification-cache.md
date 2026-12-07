@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0011: Pinned verification proofs and disposable content cache
 
+> **적용 범위:** 고정 커밋에서 확인한 검증 근거를 이용해 동일한 파일을 반복 다운로드하는 비용을 줄이는 설계다.
+>
+> **주의:** 로컬 캐시만으로는 검증되지 않는다. 근거가 없거나 일치하지 않으면 캐시를 신뢰하지 않고 원래 검증 절차를 따른다.
+
 **Status:** Proposed implementation; independent review and operator rollout pending
 
 **Date:** 2026-11-15
