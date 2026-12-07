@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 from dataclasses import replace
 from datetime import datetime, date, timezone
 from decimal import Decimal
@@ -16,7 +16,7 @@ from kapa_runtime import accumulation as a
 from kapa_runtime.credentials import Secret
 from kapa_runtime.releases import layout_s as s
 from kapa_runtime.releases.hf import _HubWriter, PublishError
-from kapa_runtime.releases.manifest import build_manifest, dump_manifest, manifest_digest
+from kapa_runtime.releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, manifest_digest
 from kapa_runtime.releases.manifest_v2 import KEY
 from kapa_runtime.releases.migrate_s import migrate_layout_s
 from kapa_runtime.storage.parquet import schema_for
@@ -93,7 +93,7 @@ def migration(setup, monkeypatch):
     for repo, private in [('owner/data', False), ('owner/data-staging', True)]:
         api.create_repo(repo, private=private)
         api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b) for n, b in payloads.items()])
-    parent.update(state='published', github_revisions={'pacappkor/kapa_runtime': 'a' * 40},
+    parent.update(state='published', github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'a' * 40},
         hugging_face_revisions=[dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])],
         staging_revision=dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha']))
     dump_manifest(parent, settings.active_manifest)
