@@ -383,7 +383,7 @@ def prepare(settings, store, parent, *, release_id, queue=None):
     m, payloads = s.build(template, selected, resolved['coverage']['declared'], refs,
         pack_bytes, routing=parent['routing'], withdrawn=recorded | set(parent['withdrawn_observations']),
         preserve=(keep_current, keep_selection))
-    notice = s.card(m)
+    notice = s.card(m, payloads.__getitem__)
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
     return m, payloads
