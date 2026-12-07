@@ -45,6 +45,12 @@ SCHEMAS = {version: _FROZEN_SCHEMA.with_metadata({b"schema_version": version.enc
            for version in ("kapa-runtime-data/1", "kapa-runtime-data/2")}
 
 
+def runtime_schema_version(schema):
+    """Recognize an exact frozen runtime schema, including its version metadata."""
+    return next((version for version, expected in SCHEMAS.items()
+                 if schema.equals(expected, check_metadata=True)), None)
+
+
 def schema_for(version):
     if version not in SCHEMAS:
         raise ValueError("unsupported data schema version")
