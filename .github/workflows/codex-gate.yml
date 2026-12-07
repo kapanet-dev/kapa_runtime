@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Replace 27d163368911a0bd5ab4d5e65d20cab6a10b5a42 with the reviewed full central commit SHA.
+name: Codex review gate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  statuses: write
+  pull-requests: read
+jobs:
+  gate:
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request != null
+    uses: kapanet-dev/.github/.github/workflows/codex-gate.yml@27d163368911a0bd5ab4d5e65d20cab6a10b5a42
