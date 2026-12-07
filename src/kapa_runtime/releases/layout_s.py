@@ -691,7 +691,7 @@ def card(m, loader):
              'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
              '', '## 출처와 이용조건', '',
              '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
-             '런타임 코드의 GPL-3.0-only 라이선스와 별개입니다. '
+             '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다. '
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')

@@ -95,6 +95,7 @@ def test_s_daily_publish_after_migration(migration):
     assert len(api.commits) == before + 2
     card = api.repos['owner/data']['files']['README.md'].decode('utf-8')
     assert '릴리스 ID: `s-day`' in card
+    assert '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.' in card
     assert '| 2025-10 | 1 | 1 / 1 |' in card  # Inherited selection.
     assert '| 2026-11 | 2 | 2 / 2 |' in card  # New zero pairs.
     assert '검토일:' not in card and card.count('검토일 미기록') == 2
