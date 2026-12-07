@@ -11,13 +11,18 @@ permissions:
 
 jobs:
   test:
-    name: Python 3.12 / ${{ matrix.os }}
+    name: Python 3.12 / ${{ matrix.os }}${{ matrix.suffix }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - {os: ubuntu-latest, shard: all, suffix: ''}
+          - {os: windows-latest, shard: core, suffix: ' / core'}
+          - {os: windows-latest, shard: layout, suffix: ' / layout'}
+          - {os: windows-latest, shard: accumulation, suffix: ' / accumulation'}
+          - {os: windows-latest, shard: verification, suffix: ' / verification'}
     steps:
       - name: Check out runtime only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,4 +41,18 @@ jobs:
       - name: Install locked package and test dependencies
         run: uv sync --locked --extra test --python 3.12
       - name: Run synthetic fixture tests
-        run: uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider
+        env:
+          KAPA_CI_SHARD: ${{ matrix.shard }}
+        run: uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider --durations=30
+
+  suite-gate:
+    # Preserve the required check name; a failed or cancelled shard cannot pass.
+    name: Python 3.12 / windows-latest
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every matrix job to pass
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$TEST_RESULT" = success
