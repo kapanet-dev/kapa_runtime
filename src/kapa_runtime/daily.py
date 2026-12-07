@@ -93,10 +93,13 @@ def _daily_run(settings, *, fixture_revision=None, clock):
         except (KeyboardInterrupt, SystemExit):
             _atomic_write(stop, b'daily_run_interrupted; operator investigation required\n')
             raise
-        except Exception:
+        except Exception as exc:
             # Never persist arbitrary upstream exception text or credentials.
-            _atomic_write(stop, b'daily_run_failed; operator investigation required\n')
-            return {'state': 'failed', 'error_code': 'daily_run_failed', 'exit_code': 1}
+            code = 'daily_run_failed'
+            if isinstance(exc, p.PipelineError) and exc.error_code == 'layout_s_pair_budget_exceeded':
+                code = 'layout_s_pair_budget_exceeded'
+            _atomic_write(stop, f'{code}; operator investigation required\n'.encode())
+            return {'state': 'failed', 'error_code': code, 'exit_code': 1}
     finally:
         os.close(fd)
         lock.unlink()

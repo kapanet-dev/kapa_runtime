@@ -42,6 +42,9 @@ def admit_pairs(items, parent, *, pair_bytes=2 * 5 * 1024 * 1024):
         byte_count = (sum(current.get(f'data/current/{kind}/sido={sido}/year={year}', 0)
                      for kind, sido, year in next_groups) + selections + (len(accepted) + 1) * pair_bytes + 1024 * 1024)
         if ops > s.MAX_OPS or byte_count > s.MAX_BYTES:
+            if not accepted:
+                from ..pipeline import PipelineError
+                raise PipelineError('layout_s_pair_budget_exceeded')
             break
         accepted.append(item)
         groups, sidos = next_groups, next_sidos
@@ -77,7 +80,9 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
         store._connection.execute('UPDATE collection_jobs SET data=? WHERE job_id=?', (_dump(data), job))
     pack, body, fresh = s.make_pack(job, year, [(part, legacy_rows(part, source_payloads)) for part in parts])
     packs = copy.deepcopy(parent['release_packs']) + [pack]
-    payloads = {r['path']: a._load(parent_root, r['path']) for r in parent['release_packs']}
+    inherited = {r['path']: r for r in parent['release_packs']}
+    p._require(pack['path'] not in inherited, 'layout_s_pack_path_conflict')
+    payloads = {name: parent_root / relative_path(name) for name in inherited}
     payloads[pack['path']] = body
     selected = {key(p): {n: copy.deepcopy(v) for n, v in p.items() if n != 'files'}
                 for p in resolved['selected_partitions']}
@@ -118,8 +123,9 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     payloads['README.md'] = notice
     # Exact local-baseline delta before freezing. Remote repair/control differences
     # are also measured at BOTH destinations before any publication intent.
-    changed = {n: b for n, b in payloads.items() if not (parent_root / relative_path(n)).exists() or
-               hashlib.sha256(b).hexdigest() != p._hash(parent_root / relative_path(n))}
+    changed = {n: b for n, b in payloads.items() if n not in inherited and (
+        not (parent_root / relative_path(n)).exists() or
+        hashlib.sha256(b).hexdigest() != p._hash(parent_root / relative_path(n)))}
     removed = {f['path'] for f in s.inventory(parent)} - set(payloads) - {'manifests/release.json'}
     p._require(len(changed) + len(removed) + 1 <= s.MAX_OPS and
                sum(map(len, changed.values())) + len(dumps_manifest(m).encode()) <= s.MAX_BYTES,
@@ -127,16 +133,20 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     frozen = settings.data_root / 'accumulation' / 'frozen' / job
     from .activate import _atomic_write
     from .hf import scan_secret_payload
-    for n, b in payloads.items():
-        scan_secret_payload(b, n, secrets, schema_version=s.DATA)
-        # Only new/derived bytes need continuation copies; inherited packs already
-        # exist as exact frozen producer evidence or at pinned HF revisions.
-        if n.startswith('data/releases/') and n != pack['path']:
-            continue
-        target = frozen / relative_path(n)
-        _safe_path(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(target, b)
+    def load(name):
+        source = payloads[name]
+        return s.checked_pack_bytes(inherited[name], source) if name in inherited else source
+
+    for name in payloads:
+        payload = load(name)
+        scan_secret_payload(payload, name, secrets, schema_version=s.DATA)
+        # Inherited packs already exist in pinned revisions or frozen producer evidence.
+        if name not in inherited:
+            target = frozen / relative_path(name)
+            _safe_path(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(target, payload)
+        del payload
     destination = settings.snapshots_dir / job
     _safe_path(destination)
     complete = False
@@ -160,13 +170,13 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     if not complete:
         with tempfile.TemporaryDirectory(dir=settings.snapshots_dir, prefix='s-build-') as temporary:
             candidate = Path(temporary) / 'snapshot'
-            materialize(m, candidate, payloads.__getitem__, enabled=True)
+            materialize(m, candidate, load, enabled=True)
             if destination.exists():
                 os.replace(destination, Path(temporary) / 'old-partial')
             os.replace(candidate, destination)
     else:
         p._verify_local(destination, m)
-    store.record_snapshot(m, loader=payloads.__getitem__)
+    store.record_snapshot(m, loader=load)
     _atomic_write(settings.manifests_dir / (job + '.json'), dumps_manifest(m).encode())
     data['snapshot_digest'] = manifest_digest(m)
     store._connection.execute("UPDATE collection_jobs SET state='built',data=? WHERE job_id=?", (_dump(data), job))
