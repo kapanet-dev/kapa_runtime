@@ -93,22 +93,114 @@ uploaded to Actions artifacts/caches. Hub caches are ephemeral runner files.
 
 ## Bundle and concurrency protocol
 
-`state-index.json` (`kapa-state/1`) maps relative continuation paths to SHA-256 and
-size, and includes the canonical file-map digest. Bytes live at `blobs/<sha256>`.
+`state-index.json` writes **`kapa-state/2`** and still reads legacy `kapa-state/1`.
+The file map retains relative paths, SHA-256 and sizes; v2 adds a hash-bound blob
+map keyed by blob SHA-256 with (pack ordinal, offset, length), and an ordered
+pack size/hash list. The ordinal derives its sharded path from the pack hash;
+redundant blob hashes and repeated pack paths are not serialized. Legacy expanded
+v2 indexes remain readable, but upgrade old v2 clients before writing compact v2. Content-addressed packs
+live at `blobs/ab/cd/<pack_sha256>.pack`. Both raw pages and Parquet, as well as
+other continuation files, are packed. New distinct bytes are hash-sorted into
+64 MiB target packs (a larger single file gets its own pack, at most 256 MiB).
+Write-once observation evidence is packed separately from mutable ledger, policy,
+daily files, manifests and staging. Mutable packs compact automatically at 25%
+dead bytes, and before retained mutable dead bytes would breach the physical cap.
+Compaction never deletes remote files. Unchanged evidence reuses existing ranges.
+Every pack and every extracted file
+is individually size/hash verified on pull. See [ADR-0013](adr/0013-state-bundle-sharding.md).
 SQLite uses its consistent backup API under the ledger writer lock. The bundle
 retains manifests, policy, accumulation/raw evidence, staging, publication-spool
 journals, and daily STOP/pending. It excludes snapshot trees, runtime configs,
 credentials, caches, locks, WAL, SHM and SQLite `-journal` files. Frozen pending
 snapshots retain generated README/shard metadata alongside immutable evidence,
-not a snapshot backup. Unchanged blobs are compared against pinned-head LFS
-SHA-256/size metadata and omitted from commit operations. Missing or ambiguous
-metadata falls back to downloading and comparing bytes; mismatches refuse.
-Obsolete blobs are removed from the current tree; HF history still needs a
-retention policy.
+not a snapshot backup. Unchanged packs are compared against pinned-head LFS
+SHA-256/size metadata and omitted from commit operations. A verified receipt
+matching repo, exact immutable head and index digest also proves unchanged
+ordinary git objects with matching size and full git OID metadata; the git SHA-1
+is not treated as SHA-256. Contradictory size/LFS metadata still refuses, and
+malformed metadata or unbound legacy receipts take full-download fallback.
+Push also binds reused offsets to local content: fully occupied packs are hashed
+from local ranges. Sparse ranges already verified by that exact receipt need no
+extra range download; legacy/mismatched receipts require live-range comparison.
+Daily payload downloads stay O(new packs) for both LFS and ordinary git storage,
+although metadata requests and local hashing remain O(history). This relies on
+trusted local receipts and immutable HF commit contents, not a hostile server
+changing bytes behind the same SHA.
+New uploads are fully downloaded and verified at their returned commit.
+**Push never deletes old packs or flat blobs.** Use explicit operator GC below.
 
-Limits are 256 MiB/file, 2 GiB logical state, 100,000 files, 16 MiB index. A limit
-refuses instead of pruning audit evidence. Plan reviewed external archival before
-reaching these bounds; never manually delete ledger-bound evidence.
+Limits remain 256 MiB/logical file, 2 GiB logical state, 100,000 logical files,
+16 MiB encoded index, plus 2 GiB of referenced packs and 100,000 remote-tree files
+(including orphans and unrelated files). Mutable dead bytes compact automatically;
+sparse immutable evidence may still need explicit repack, never evidence deletion.
+At 240 new blobs/day, flat layout reached 10,000/folder in 42 days and 100,000 files
+in 417 days. Ordinary two-stream runs add about 730/3,650/7,300 packs over
+1/5/10 years before retries/GC; packing does not remove logical index growth.
+
+The measured synthetic long-path index costs 193.94 B/file in v1, 454.88 in the
+original expanded v2, and **296.87 in compact v2**. Thus 16 MiB is about 56,513
+files / 236 days / 7.7 months (previous v2: 36,883 files / 154 days / 5.1 months),
+not the 417-day file-count horizon. Actual path lengths/dedup change this estimate.
+At **80% index usage**, push and pull return `warnings: ["state_index_near_limit"]`
+(about 45,210 files / 188 days / 6.2 months for this fixture). Plan archival then.
+
+**The old 512 MiB aggregate push guard is removed.** Push supports the full
+2 GiB logical-state limit using disk-backed streaming, rather than holding all
+payloads and packs in memory. It freezes a coherent SQLite/file snapshot under
+the ledger lock into `cache/state-transfer/push-*`, scans raw bytes with overlapping
+1 MiB windows, and checks Parquet schema/expansion/decoded secrets one file and
+batch at a time. Packs are hashed while streaming to files and uploaded by path.
+Each pack is re-hashed immediately before SDK operation construction and checked
+again at the returned commit. A local mutation during SDK file reopening could
+still upload an invalid unreferenced object, but post-commit verification refuses
+before publishing its index; trusted single-writer permissions remain essential.
+The at-most-16-MiB index is committed from immutable scanned bytes and read back
+at the new head for size/SHA-256 verification before a success receipt is written.
+
+Reused ranges and new remote pack downloads are verified as bounded streams.
+Pull and GC now also stream packs and individually verified ranges (including
+legacy flat objects), rather than allocating whole packs: pull writes into the
+isolated root and GC discards checked chunks. Temporary snapshots/packs are
+cleaned on success or failure, and verified pack cache downloads are disposable.
+The regression uses >15 MiB packs with an 8 MiB allocation ceiling for each of
+push/pull/GC, so whole-pack buffering fails. This is not an exact process RSS bound:
+index/path metadata, SDK buffers and Arrow's bounded decode batches add overhead;
+published-snapshot reconstruction retains its separate preexisting file limits.
+
+Reserve temporary disk headroom of about **two logical-state copies** (up to
+4 GiB for frozen inputs + new packs), a SQLite backup up to 256 MiB, one pack
+verification download up to 256 MiB, and index/SDK metadata, beyond existing data.
+Frozen inputs are removed before upload and pack cache downloads after use. Disk
+exhaustion fails safely without switching the index to missing content. A limit
+never prunes evidence. The operator's reported ~124 MB after four batches is
+already too close to a 512 MiB ceiling for unattended growth; it is not a reason
+to remove recovery evidence or weaken the 2 GiB/index warning gates.
+
+### What accumulation content must survive
+
+The current bundle includes all allowed `accumulation/` files. This streaming
+change adds **no new exclusions**. Keep a verified offline backup and use the
+following recovery contracts, not directory size alone, when planning retention:
+
+| Content | Retain / rationale |
+|---|---|
+| `accumulation/data/observations/<id>/raw/page-*.xml` | Required sanitized original evidence. `_verify_result` replays completed attempts from these exact page hashes, including pending jobs. Public market snapshots do not contain raw pages and cannot reconstruct them. |
+| Parquet beneath `accumulation/data/observations/<id>/` | Required immutable normalized evidence bound to attempt/partition hashes; pending builds and replay compare these bytes with raw normalization. Historical ownership/audit references can outlive ACTIVE. Do not remove merely because a newer observation is selected. |
+| `accumulation/frozen/<job>/README.md` and coverage shards | Required generated metadata for built-but-unpublished jobs. `_reconstruct` / `_frozen_bytes` select the exact manifest-bound hashes when rebuilding snapshots. A generic current README or regenerated coverage is not a substitute. Keep older metadata until reviewed ledger-aware retention proves it unnecessary. |
+| Legacy `accumulation/raw/`, root README/coverage metadata or other legacy layouts | Keep by default. `_frozen_bytes` explicitly searches the accumulation root as a fallback; unknown paths must not be labeled disposable solely from their names. |
+| Random `TemporaryDirectory` children left by `_save_result` after a hard crash | Normally transient Parquet writer scratch. `_save_result` copies final bytes to immutable observation paths before binding them in attempt evidence; healthy temporary directories are already removed. A future exclusion is reasonable only after identifying owned scratch paths and proving no attempt/manifest/frozen reference points there. No broad `tmp*` exclusion is added here. |
+
+Derived complete trees under **`snapshots/`**, and disposable **`cache/`** content,
+are already outside the bundle and rebuilt/verified from pinned published data or
+frozen pending evidence. If redundant staging/cache copies are currently placed
+inside `accumulation/`, propose moving future scratch into a dedicated cache-owned
+namespace with an explicit ownership marker and ledger/manifest-reference check
+before excluding it. Do not infer that arbitrary existing subdirectories are caches.
+Likewise **`staging/`** is still bundled conservatively: some publication/recovery
+paths may need candidate bytes. **`state/publication-spool/`** is durable journal
+and replay evidence, not disposable cache. Any narrower allowlist needs separate
+recovery tests (pending, built, published-not-active, rollback and historical owners)
+and operator-approved retention; streaming alone does not establish that safety.
 
 Pull requires an empty data root. An isolated temporary root verifies every index
 path/hash/size, duplicate keys, traversal and links, then SQLite integrity and
@@ -129,13 +221,61 @@ inventories. Arbitrary historical snapshots are not restored for offline queries
 repair; retain the offline backup for those recovery cases. No snapshot bytes are
 bundled. Failed reconstruction installs no ledger/receipt.
 
-Pull records repo and head. Push refuses a moved head, checks immediately before
-commit, and supplies HF `parent_commit` for atomic compare-and-swap. Initial push
-also uses a parent-bound commit. Actions concurrency supplements this check.
+Pull records repo, head and the fully verified index digest. Successful push/GC
+refresh that binding; old repo/head-only receipts remain usable with slower
+range verification. Every push/GC commit refuses a moved head, checks
+immediately before commit, and supplies HF `parent_commit` for atomic
+compare-and-swap. Each commit has at most **90 operations**. Packs go first; the
+index is always a separate last commit. Intermediate heads retain the complete
+old index, or no index during initial setup. Actions concurrency still applies.
+The cap reduces operation-count pressure; it does not guarantee a 60-second
+transfer deadline for large packs.
+
+An atomic local `.state-transfer.json` checkpoint records each validated returned
+OID immediately, before the post-commit head check, along with command mode.
+It is separate from bundled state; a concurrent head still refuses. Retry the **same command on
+the same root** after resolving the interruption; already uploaded packs are
+verified and reused without duplicate adds. Do not switch to GC or repack during
+an unfinished transfer. A successful finalization updates `.state-parent.json`
+and removes the checkpoint. Never hand-edit either receipt. If the remote commit
+succeeded but its response/checkpoint was lost, or any other writer moved head,
+retry fails closed with a parent/head error. Disable scheduling, preserve the
+original root, investigate, and pull into a different empty root for reconciliation.
+A terminated process may leave a transfer lock: prove no writer remains before
+removing it. A fresh ephemeral runner can pull the old complete index at a partial
+push head; unfinished local changes/STOP may not have reached that index.
+
 A failed pull or fixture-evidence check never triggers push; once both pass,
-push is attempted after daily failure so STOP and pending survive. A failed push or forcibly terminated runner may prevent that
-persistence: inspect the run before retrying. Two HF repos and ephemeral runners
-cannot provide a cross-repository transaction.
+push is attempted after daily failure so STOP and pending survive. A failed push
+or forcibly terminated runner may prevent that persistence: inspect the run before
+retrying. Two HF repos and ephemeral runners cannot provide a cross-repository
+transaction.
+
+### Migration, compaction and explicit GC
+
+Disable scheduling and stop all writers. Keep a verified offline backup. Upgrade
+all state readers/writers together: old clients do **not** understand a v2 head.
+Pull an existing flat bundle into an empty root, then `state push` performs the
+one-time v2 repack automatically. Verify a separate fresh pull before GC. Migration
+needs spare remote-tree entries for new packs; do not wait until the repo is at
+its file-count ceiling.
+
+For an already-v2 bundle, compact unused ranges explicitly:
+
+```sh
+uv run --locked kapa-runtime state push --repack --config recovery.json
+# Supervise a fresh state pull with a separate empty-root config and verify it.
+uv run --locked kapa-runtime state gc --config recovery.json
+```
+
+`gc` requires the matching local parent receipt and validates the current index
+and its referenced bytes before deleting anything. It deletes only recognized
+unreferenced flat blobs and canonical sharded packs in parent-bound batches of
+at most 90 operations. Live packs (including dead ranges within them), unknown
+paths and STOP are never deleted. GC can resume from acknowledged checkpoints;
+no automatic deletion runs on push, pull or daily-run. GC removes files from the
+current tree, not HF historical commits or LFS storage. Historical retention,
+rollover and archival require a separately reviewed operator policy.
 
 The collector requires an HMAC-authenticated state index. The HMAC binds the
 exact index bytes and HF repository ID; the index binds every continuation file.
