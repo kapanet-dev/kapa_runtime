@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 {
   "name": "kapa_runtime",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
