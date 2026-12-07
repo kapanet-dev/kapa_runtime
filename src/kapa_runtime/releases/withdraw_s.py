@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Explicit removal of permanently withdrawn observations from S head trees."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from . import layout_s as s
 from .activate import _atomic_write
 from .batch import _load, finalize_published_s
-from .manifest import build_manifest, dumps_manifest, manifest_digest, relative_path
+from .manifest import GITHUB_ORG, build_manifest, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import KEY
 from .publish_s import publish_s
 from .s_accumulation import (admission_inputs, admitted_evidence, check_admission, install_snapshot,
@@ -377,7 +377,7 @@ def prepare(settings, store, parent, *, release_id, queue=None):
                                          observations=[witnesses[oid] for oid in sorted(witnesses)])
     template = build_manifest(release_id=release_id, state='validated', files=[],
         created_at=datetime.now(timezone.utc), parser_version=parent['parser_version'], source_runs=[],
-        github_revisions={'pacappkor/kapa_runtime': revision, **siblings}, quality=quality)
+        github_revisions={f'{GITHUB_ORG}/kapa_runtime': revision, **siblings}, quality=quality)
     template.update(release_kind='batch', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, payloads = s.build(template, selected, resolved['coverage']['declared'], refs,
