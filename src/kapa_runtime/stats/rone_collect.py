@@ -1,0 +1,423 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Bounded R-ONE phase-1 collector. Only the operator may run it with a key."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+
+from kapa_runtime.credentials import Secret, redact as runtime_redact
+
+from .common import checked_path
+API = "https://www.reb.or.kr/r-one/openapi/"
+META, DATA = "SttsApiTbl", "SttsApiTblData"
+TABLES = {"T244183132827305": "매매가격지수", "T247713133046872": "전세가격지수"}
+REGIONS = ("전국", "서울")
+PAGE_SIZE = 100
+WEEK_COUNT = 52
+MIN_CALLS, MAX_CALLS = 8, 20
+KST = timezone(timedelta(hours=9))
+
+
+class Invalid(ValueError):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Invalid(message)
+
+
+def week_date(week):
+    require(isinstance(week, str) and re.fullmatch(r"[0-9]{6}", week), "Expected ISO YYYYWW")
+    try:
+        return date.fromisocalendar(int(week[:4]), int(week[4:]), 1)
+    except ValueError:
+        raise Invalid("Invalid ISO week") from None
+
+
+def week_code(day):
+    year, week, _ = day.isocalendar()
+    return f"{year:04d}{week:02d}"
+
+
+def window(end):
+    last = week_date(end)
+    return [week_code(last - timedelta(weeks=i)) for i in reversed(range(WEEK_COUNT))]
+
+
+def validate_end(end, now):
+    weeks = window(end)
+    # Thursday is the normal release day, not proof of release (operator confirms it).
+    require(week_date(end) + timedelta(days=3) <= now.astimezone(KST).date(),
+            "End week is not yet eligible for its usual publication day")
+    return weeks
+
+
+def unique_pairs(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs), "Duplicate JSON object key")
+    return result
+
+
+class NumberToken(str):
+    """A non-int JSON number with its original spelling."""
+
+
+def json_doc(text):
+    def exact_int(token):
+        # JSON integers round-trip exactly as int, except the valid token -0.
+        return NumberToken(token) if token == "-0" else int(token)
+
+    def invalid_constant(_):
+        raise Invalid("Non-finite JSON token")
+
+    try:
+        return json.loads(text, parse_float=NumberToken, parse_int=exact_int, parse_constant=invalid_constant,
+                          object_pairs_hook=unique_pairs)
+    except (ValueError, RecursionError) as exc:
+        if isinstance(exc, Invalid):
+            raise
+        raise Invalid("Invalid response JSON") from None
+
+
+def json_bytes(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def parse_response(text, service):
+    doc = json_doc(text)
+    require(isinstance(doc, dict) and isinstance(doc.get(service), list),
+            "R-ONE returned unexpected envelope or non-success RESULT")
+    blocks = doc[service]
+    require(all(isinstance(block, dict) for block in blocks), "Invalid R-ONE response block")
+    heads = [block["head"] for block in blocks if "head" in block]
+    require(len(heads) == 1 and isinstance(heads[0], list)
+            and all(isinstance(entry, dict) for entry in heads[0]), "Invalid R-ONE response head")
+    results = [entry["RESULT"] for entry in heads[0] if "RESULT" in entry]
+    require(len(results) == 1 and isinstance(results[0], dict) and results[0].get("CODE") == "INFO-000"
+            and "RESULT" not in doc and all("RESULT" not in block for block in blocks),
+            "R-ONE RESULT was not INFO-000")
+    counts = [entry["list_total_count"] for entry in heads[0] if "list_total_count" in entry]
+    require(len(counts) == 1 and type(counts[0]) is int and counts[0] > 0,
+            "R-ONE missing or invalid list_total_count")
+    rows = [block["row"] for block in blocks if "row" in block]
+    require(len(rows) == 1 and isinstance(rows[0], list) and all(isinstance(row, dict) for row in rows[0]),
+            "Invalid R-ONE row block")
+    return counts[0], rows[0]
+
+
+def validate_meta(meta, table):
+    name = meta.get("STATBL_NM")
+    valid_names = (f"(주) {TABLES[table]}", f"주간아파트동향 {TABLES[table]}(지역별)")
+    require(meta.get("STATBL_ID") == table and meta.get("DTACYCLE_CD") == "WK"
+            and meta.get("TOP_ORG_NM") == "한국부동산원" and meta.get("OPEN_STATE") == "Y"
+            and type(name) is str and len(name) <= 64 and name.strip(" ") in valid_names,
+            f"Unexpected table metadata for {table}")
+    require(type(meta.get("STAT_ID")) is str and re.fullmatch(r"[A-Za-z0-9_]{1,40}", meta["STAT_ID"]),
+            "Invalid source STAT_ID")
+
+
+def safe_id(value):
+    require(type(value) in (int, str) and re.fullmatch(r"[0-9]{1,20}", str(value)), "Invalid source ID")
+    return str(value)
+
+
+def row_identity(row, table, periods):
+    require(row.get("STATBL_ID") == table and row.get("DTACYCLE_CD") == "WK"
+            and row.get("WRTTIME_IDTFR_ID") in periods, "R-ONE row outside requested table/cycle/week")
+    require(row.get("GRP_ID") is None, "Unexpected group dimension")
+    return (safe_id(row.get("ITM_ID")), safe_id(row.get("CLS_ID")), row["WRTTIME_IDTFR_ID"])
+
+
+def discover(rows, table, end):
+    regional = {region: {} for region in REGIONS}
+    seen = set()
+    for row in rows:
+        identity = row_identity(row, table, [end])
+        require(identity not in seen, "Duplicate classification discovery row")
+        seen.add(identity)
+        item, cls, _ = identity
+        name, full = row.get("CLS_NM"), row.get("CLS_FULLNM")
+        for region in REGIONS:
+            accepted = {region, "서울특별시"} if region == "서울" else {region}
+            # A Seoul descendant (서울>...) is not the Seoul aggregate.
+            root_names = accepted | ({f"전국>{v}" for v in accepted} if region == "서울" else set())
+            if (type(name) is str and type(full) is str and len(name) <= 20 and len(full) <= 30
+                    and name.strip(" ") in accepted and full.strip(" ") in root_names):
+                if row.get("ITM_NM") == row.get("ITM_FULLNM") == "지수":
+                    regional[region][(item, cls)] = row
+    require(all(len(found) == 1 for found in regional.values()), "Cannot uniquely identify nationwide/Seoul index rows")
+    (item1, cls1), (item2, cls2) = [next(iter(regional[r])) for r in REGIONS]
+    require(item1 == item2 and cls1 != cls2, "Inconsistent discovered ID mapping")
+    require(table != next(iter(TABLES)) or item1 == "10001", "Sales index ID disagrees with probe")
+    return item1, {r: {"cls_id": cls, "cls_nm": row["CLS_NM"], "cls_fullnm": row["CLS_FULLNM"]}
+                   for r, found in regional.items() for (_, cls), row in found.items()}
+
+
+def base_reference(value):
+    match = re.fullmatch(r" *기준시점 *: *([0-9]{4})\.([0-9]{1,2})\.([0-9]{1,2})\.? *= *([0-9]{1,20}(?:\.[0-9]{1,20})?) *",
+                         value if type(value) is str and len(value) <= 100 else "")
+    require(match is not None, "Missing or unrecognized table basis")
+    try:
+        base = date(*(int(v) for v in match.groups()[:3])).isoformat()
+    except ValueError:
+        raise Invalid("Invalid table basis date") from None
+    require(any(c in "123456789" for c in match[4]), "Invalid non-positive table basis value")
+    return base, match[4]
+
+
+def meta_params(table):
+    return {"STATBL_ID": table, "pSize": 5}
+
+
+def data_params(table, first, last, *, item=None, cls=None):
+    params = {"STATBL_ID": table, "DTACYCLE_CD": "WK", "START_WRTTIME": first,
+              "END_WRTTIME": last, "pSize": PAGE_SIZE}
+    if item is not None:
+        params.update(ITM_ID=item, CLS_ID=cls)
+    return params
+
+
+def url(service, params, page, key):
+    return f"{API}{service}.do?" + urlencode({"KEY": key, "Type": "json", **params, "pIndex": page}, safe="*")
+
+
+def plan(end):
+    start = window(end)[0]
+    yield from (url(META, meta_params(t), 1, "***") for t in TABLES)
+    for table in TABLES:
+        yield url(DATA, data_params(table, end, end), 1, "***")
+        for region in ("NATIONWIDE", "SEOUL"):
+            yield url(DATA, data_params(table, start, end, item="INDEX_ID", cls=f"{region}_ID"), 1, "***")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def http_get(request_url):
+    # No redirects, ambient proxies, retries, or user-provided network destinations.
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request_url, timeout=30) as response:
+        require(response.status == 200, "R-ONE returned a non-200 HTTP status")
+        limit = 2 * 1024 * 1024
+        body = response.read(limit + 1)
+        require(len(body) <= limit, "R-ONE response exceeds size limit")
+        return body.decode("utf-8-sig")
+
+
+STRING_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"')
+NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+MISSING = {"": "empty_source_value", "-": "source_dash", "…": "source_ellipsis", "...": "source_ellipsis", "미공표": "not_published"}
+
+
+def key_patterns(key):
+    codecs = (quote, quote_plus)
+    once = {encode(key, safe="") for encode in codecs}
+    twice = {encode(value, safe="") for value in once for encode in codecs}
+    patterns = []
+    for form in sorted(once | twice, key=lambda s: (-len(s), s)):
+        # Case-fold only the hex digits in encoded octets (even when % became %25).
+        atoms = re.findall(r"%25[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|[\s\S]", form)
+        patterns.append("".join(f"(?i:{part})" if len(part) > 1 else re.escape(part) for part in atoms))
+    return re.compile("|".join([*patterns, re.escape(key)]))
+
+
+def reject_residual(value, pattern):
+    # Check the original and every decoded layer, including mixed +/% encodings.
+    # A decoding chain that is still changing at the limit is not trusted.
+    pending, checked = {value}, set()
+    for _ in range(10):
+        require(all(pattern.search(v) is None for v in pending), "Residual credential in R-ONE response")
+        checked.update(pending)
+        pending = {decode(v) for v in pending for decode in (unquote, unquote_plus)} - checked
+        require(len(pending) <= 16, "R-ONE response exceeded credential decoding limit")
+        if not pending:
+            return
+    raise Invalid("R-ONE response exceeded credential decoding limit")
+
+
+def redact(text, key):
+    pattern = key_patterns(key)
+
+    def string_token(match):
+        token = match[0]
+        try:
+            value = json.loads(token)
+        except ValueError:
+            return token  # The envelope parser rejects malformed JSON separately.
+        clean = pattern.sub("***", value)
+        reject_residual(clean, pattern)
+        return token if clean == value else json.dumps(clean, ensure_ascii=False)
+
+    # Work on decoded JSON strings first to avoid invalidating JSON escapes.
+    clean = pattern.sub("***", STRING_TOKEN.sub(string_token, text))
+    reject_residual(clean, pattern)
+    return clean
+
+
+def private_payload(service, count, rows, table):
+    """Store the response's validated data fields only; no arbitrary echo fields."""
+    if service == META:
+        fields = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
+        for row in rows:
+            validate_meta(row, table)
+            base_reference(row.get("RPSTUI_NM"))
+    else:
+        fields = ("STATBL_ID", "DTACYCLE_CD", "WRTTIME_IDTFR_ID", "WRTTIME_DESC", "GRP_ID", "CLS_ID", "CLS_NM",
+                  "CLS_FULLNM", "ITM_ID", "ITM_NM", "ITM_FULLNM", "UI_NM", "DTA_VAL")
+        for row in rows:
+            week = row.get("WRTTIME_IDTFR_ID")
+            row_identity(row, table, [week])
+            week_date(week)
+            require(type(row.get("WRTTIME_DESC")) is str and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row["WRTTIME_DESC"]),
+                    "Invalid source date label")
+            for name in ("CLS_NM", "CLS_FULLNM", "ITM_NM", "ITM_FULLNM", "UI_NM"):
+                value = row.get(name)
+                require(type(value) is str and re.fullmatch(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-]{1,100}", value),
+                        "Invalid source classification, item, or unit label")
+            require("DTA_VAL" in row, "Missing DTA_VAL field")
+            value = row["DTA_VAL"]
+            require(value is None or (type(value) is str and value in MISSING)
+                    or (type(value) in (int, str, NumberToken) and len(str(value)) <= 128 and NUMBER.fullmatch(str(value))),
+                    "Invalid raw source value")
+
+    for row in rows:
+        for field in fields:
+            value = row.get(field)
+            if isinstance(value, str):
+                require("\\u" not in value.lower() and ("%" not in value or (field == "UI_NM" and value == "%")),
+                        "Unexpected encoding marker in R-ONE projected field")
+
+    def encode(value):
+        return str(value) if type(value) is NumberToken else json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+    items = ["{" + ",".join(f'{encode(field)}:{encode(row.get(field))}' for field in fields) + "}" for row in rows]
+    return (f'{{"{service}":[{{"head":[{{"list_total_count":{count}}},{{"RESULT":{{"CODE":"INFO-000"}}}}]}},'
+            '{"row":[' + ",".join(items) + ']}]}\n')
+
+
+def validate_cap(cap):
+    require(type(cap) is int and MIN_CALLS <= cap <= MAX_CALLS, "--max-calls must be an integer from 8 through 20")
+
+
+class Collector:
+    def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep):
+        validate_cap(cap)
+        value = key.reveal()
+        require(value.isascii() and value.isprintable() and not any(c.isspace() for c in value)
+                and len(value) <= 1024 and "*" not in value, "Invalid R-ONE credential")
+        self.key = key
+        self.cap = cap
+        self.get = get
+        self.clock, self.pause = clock, pause
+        self.call_count, self.last_finished = 0, None
+
+    def fetch(self, stage, filename, service, params, page):
+        validate_cap(self.cap)
+        require(self.call_count < self.cap, "R-ONE call cap reached")
+        if self.last_finished is not None:
+            while (delay := 1.0 - (self.clock() - self.last_finished)) > 0:
+                self.pause(delay)
+        self.call_count += 1
+        failure = None
+        try:
+            text = self.get(url(service, params, page, self.key.reveal()))
+        except HTTPError as exc:
+            failure = "R-ONE HTTP error"
+            exc.close()
+        except Exception:
+            failure = "R-ONE request or response decode failed"
+        finally:
+            self.last_finished = self.clock()
+        if failure:
+            raise Invalid(failure)
+        clean = redact(text, self.key.reveal())
+        count, rows = parse_response(clean, service)
+        projected = private_payload(service, count, rows, params["STATBL_ID"])
+        require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
+        payload = projected.encode("utf-8")
+        (stage / filename).write_bytes(payload)
+        return count, rows, {"name": filename, "sha256": digest(payload)}
+
+    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None):
+        page, total = 1, None
+        refs, rows, seen = [], [], set()
+        while True:
+            count, batch, ref = self.fetch(stage, f"{prefix}-{page:03d}.json", service, params, page)
+            total = page_count(count, len(batch), params["pSize"], len(rows), total, expected)
+            remain = total - len(rows) - len(batch)
+            require(not one_page or not remain, "Metadata endpoint returned more than one page")
+            require((remain + params["pSize"] - 1) // params["pSize"] <= self.cap - self.call_count,
+                    "Cannot finish pagination within R-ONE call cap")
+            if identity:
+                for row in batch:
+                    key = identity(row)
+                    require(key not in seen, "Duplicate row across R-ONE pages")
+                    seen.add(key)
+            refs.append(ref)
+            rows.extend(batch)
+            if len(rows) == total:
+                return refs, rows
+            page += 1
+
+
+def page_count(count, length, size, so_far, total, expected=None):
+    require(total is None or count == total, "R-ONE list_total_count changed during pagination")
+    require(expected is None or count == expected, "R-ONE total differs from expected scope")
+    require(0 < length == min(size, count - so_far), "Incomplete or oversized R-ONE page")
+    return count
+
+
+def scoped_identity(row, table, weeks, item, cls):
+    identity = row_identity(row, table, weeks)
+    require(identity[:2] == (item, cls), "R-ONE item or region filter did not match confirmed IDs")
+    return identity
+
+
+def collect(raw_dir, end, client, observed):
+    weeks = validate_end(end, observed)
+    validate_cap(client.cap)
+    raw_dir = checked_path(raw_dir)
+    require(not raw_dir.exists(), "Raw target must be new")
+    raw_dir.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".rone-raw-", dir=raw_dir.parent) as temporary:
+        stage = Path(temporary) / "complete"
+        stage.mkdir()
+        snapshots = {}
+        for table in TABLES:
+            refs, rows = client.pages(stage, f"{table}-meta", META, meta_params(table), expected=1, one_page=True)
+            validate_meta(rows[0], table)
+            base_reference(rows[0].get("RPSTUI_NM"))
+            snapshots[table] = {"meta": refs}
+        for table, snapshot in snapshots.items():
+            refs, rows = client.pages(stage, f"{table}-discovery", DATA, data_params(table, end, end),
+                                      identity=lambda row: row_identity(row, table, [end]))
+            item, regions = discover(rows, table, end)
+            snapshot.update(discovery=refs, series={})
+            for index, region in enumerate(REGIONS, 1):
+                cls = regions[region]["cls_id"]
+                refs, _ = client.pages(stage, f"{table}-series{index}", DATA,
+                                       data_params(table, weeks[0], end, item=item, cls=cls), expected=WEEK_COUNT,
+                                       identity=lambda row: scoped_identity(row, table, weeks, item, cls))
+                snapshot["series"][region] = refs
+        manifest = json_bytes({"schema_version": 1, "end_week": end,
+            "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "tables": snapshots})
+        manifest_text = manifest.decode("utf-8")
+        require(runtime_redact(manifest_text, [client.key]) == manifest_text
+                and redact(manifest_text, client.key.reveal()) == manifest_text, "Residual credential in snapshot index")
+        (stage / "snapshot.json").write_bytes(manifest)
+        stage.rename(raw_dir)
+    return client.call_count

@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Invariants shared by the two standalone build contracts."""
+from hashlib import file_digest
+from pathlib import Path
+import re
+from kapa_runtime.storage.parquet import _safe_path
+
+
+class UnsupportedReleaseSchema(ValueError):
+    """The release layout must be supported before interpreting any entries."""
+
+
+def full_sha(value: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", value):
+        raise ValueError("expected a full 40-digit HF commit SHA")
+    return value.lower()
+
+
+def checked_path(path: Path) -> Path:
+    """Check before resolving: a link or Windows junction cannot define a work root."""
+    path = path.absolute()
+    if '..' in path.parts:
+        raise ValueError('Unexpected parent path component')
+    _safe_path(path)
+    return path
+
+
+def verify_tree(expected: Path, actual: Path) -> None:
+    def inventory(root):
+        return {checked_path(p).relative_to(root) for p in root.rglob('*')}
+
+    paths = inventory(expected)
+    if paths != inventory(actual):
+        raise ValueError('Public file tree differs')
+    for rel in paths:
+        left, right = expected / rel, actual / rel
+        if left.is_dir() and right.is_dir():
+            continue
+        if not left.is_file() or not right.is_file():
+            raise ValueError('Public file tree differs')
+        with left.open('rb') as a, right.open('rb') as b:
+            if file_digest(a, 'sha256').digest() != file_digest(b, 'sha256').digest():
+                raise ValueError('Public file digest/bytes differ')
