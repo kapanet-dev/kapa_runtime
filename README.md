@@ -22,9 +22,12 @@ KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런�
 
 `uv sync --locked --extra mcp` 후 `KAPA_RUNTIME_CONFIG`에 명시적 JSON 설정 경로를 제공하고
 `kapa-runtime-mcp` (또는 `python -I -B -m kapa_runtime.mcp.server`)를 실행한다.
-stdio 전용이며 `list_data_capabilities(service_id=null)`와
-`search_transactions(filters={}, limit=100, cursor=null)` 두 읽기 도구만 제공한다.
+stdio 전용이며 `list_data_capabilities`, `search_transactions`, `get_data_coverage` 읽기 도구를 제공한다.
 ACTIVE manifest와 로컬 ledger에 결속된 snapshot만 읽고 자격증명·HF SDK를 불러오거나
 네트워크 조회·수집·publish·activate하지 않는다. 토큰이 없는 전용 설정을 권장한다.
 등록 예시, 허용 필터, 결과 상태는 [RUNBOOK](docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 참고한다.
 SDK 프로토콜 테스트: `uv run --locked --extra test --extra mcp python -I -B -m pytest -p no:cacheprovider -q tests/test_data_mcp.py`.
+
+## 서울 아파트 거래사례 비교표
+
+`kapa-runtime compare-transactions`는 저장한 `search_transactions` 응답과 감정평가사가 직접 작성한 판단 파일을 Markdown 또는 CSV 표로 묶는다. 네트워크 연결·자격증명·런타임 설정이 필요 없고 자동 채택, 순위, 평가액 산출을 하지 않는다. [비교표 사용법](docs/COMPARABLES.md)을 참고한다.

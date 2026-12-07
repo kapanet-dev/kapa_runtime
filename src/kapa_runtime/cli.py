@@ -41,8 +41,37 @@ def _quiet_hub() -> None:
             child.propagate = True
 
 
+def _comparison_command(args) -> int:
+    from .comparables import ComparisonError, load_json, render_comparison
+
+    try:
+        table = render_comparison(load_json(args['transactions'], '조회 결과'),
+                                  load_json(args['decisions'], '판단 파일'),
+                                  output_format=args['format'], detail=args['detail'])
+    except ComparisonError as exc:
+        print(f'비교표 입력 오류 — {exc}', file=sys.stderr)
+        return 2
+    try:
+        if args['output'] is None:
+            reconfigure = getattr(sys.stdout, 'reconfigure', None)
+            if reconfigure is not None:
+                reconfigure(newline='')
+            sys.stdout.write(table)
+        else:
+            encoding = 'utf-8-sig' if args['format'] == 'csv' else 'utf-8'
+            # Never overwrite an existing table or a source/decisions file.
+            with args['output'].open('x', encoding=encoding, newline='') as stream:
+                stream.write(table)
+    except FileExistsError:
+        print('비교표 출력 오류 — 파일이 이미 있습니다. 다른 이름을 사용하세요.', file=sys.stderr)
+        return 1
+    except OSError:
+        print('비교표 출력 오류 — 출력 파일이나 스트림에 쓸 수 없습니다.', file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
-    _quiet_hub()
     # Real console/redirection streams must not inherit a Windows legacy code
     # page. StringIO/test capture streams already carry Unicode and may lack it.
     reconfigure = getattr(sys.stdout, "reconfigure", None)
@@ -50,6 +79,13 @@ def main(argv=None) -> int:
         reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="kapa-runtime")
     commands = parser.add_subparsers(dest="command", required=True)
+    comparison = commands.add_parser('compare-transactions', help='서울 아파트 거래사례 비교표 작성')
+    comparison.add_argument('--transactions', type=Path, required=True, help='search_transactions 응답 JSON')
+    comparison.add_argument('--decisions', type=Path, required=True, help='사용자 판단 JSON')
+    comparison.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
+    comparison.add_argument('--detail', choices=('compact', 'full'), default='compact',
+                            help='Markdown 표 상세 수준 (CSV는 항상 전체 열 출력)')
+    comparison.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
     for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
@@ -80,6 +116,12 @@ def main(argv=None) -> int:
             command.add_argument("--include-cancelled", action="store_true")
     args = vars(parser.parse_args(argv))
     name = args.pop("command")
+    if name == 'compare-transactions':
+        reconfigure_error = getattr(sys.stderr, 'reconfigure', None)
+        if reconfigure_error is not None:
+            reconfigure_error(encoding='utf-8')
+        return _comparison_command(args)
+    _quiet_hub()
     config = args.pop("config")
     try:
         settings = RuntimeSettings.load(config)
