@@ -164,7 +164,7 @@ def test_preview_keeps_destination_legacy_overlaps_separate(migration, monkeypat
             name = f'schemas/{phase}-only.json'
             api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=name, path_or_fileobj=b'{}')])
             old_baselines[phase] = dict(api.repos[repo]['files'])
-        def baseline(settings, store, writer):
+        def baseline(settings, store, writer, *, source_spool=None):
             phase = 'staging' if writer.expected_private else 'public'
             body = old_baselines[phase]
             return body, api.repos[writer.repo_id]['sha'], []
