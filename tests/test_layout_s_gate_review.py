@@ -358,6 +358,32 @@ def test_failed_carryover_prechecks_leave_fifo_resumable(migration, monkeypatch)
     assert collect(settings, 'carry')['pairs'] == 2
 
 
+
+def test_daily_stops_on_oversized_leading_carryover(migration, monkeypatch):
+    from kapa_runtime import daily
+
+    settings, api = _cutover(migration)
+    seed(settings, api, monkeypatch)
+    real_collect = a.collect_batch
+
+    def collect_without_network(settings, **kwargs):
+        with client(lambda request: pytest.fail('carryover contacted provider')) as http:
+            return real_collect(settings, client=http, **kwargs)
+
+    monkeypatch.setattr(a, 'collect_batch', collect_without_network)
+    monkeypatch.setattr(daily, 'publish_batch', lambda *a, **kw: pytest.fail('oversized carryover published'))
+    _actual_cap(monkeypatch, 1)
+    assert daily.daily_run(settings, clock=lambda: NOW) == {
+        'state': 'failed', 'error_code': 'layout_s_single_pair_budget_exceeded', 'exit_code': 1,
+    }
+    daily_root = settings.data_root / 'daily'
+    assert 'layout_s_single_pair_budget_exceeded' in (daily_root / 'STOP').read_text()
+    assert (daily_root / 'pending-job.txt').read_text() == 'daily-' + NOW.strftime('%Y%m%d-%H%M%S')
+    with StateStore(settings.state_db) as store:
+        assert len(admission.queued_inputs(store)) == 2
+    assert daily.daily_run(settings, clock=lambda: NOW) == {'state': 'stopped', 'exit_code': 4}
+
+
 @pytest.mark.parametrize('built', [False, True])
 def test_supervised_reconciliation_filters_complete_pairs(migration, monkeypatch, built):
     settings, api = _cutover(migration)
