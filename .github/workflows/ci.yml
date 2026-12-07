@@ -3,21 +3,58 @@ name: Synthetic tests
 
 on:
   push:
+    # Open feature branches are checked by the PR workflow. Keep tag runs.
+    branches: [main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # Only PRs share a group; GitHub can also replace pending runs in a group.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}-{2}', github.ref, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows_suite: ${{ steps.select.outcome == 'success' && steps.select.outputs.windows_suite || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 2
+          sparse-checkout: /tools/ci_select.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Select checks for the PR merge tree
+        id: select
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python -I -B tools/ci_select.py
+
   test:
+    needs: changes
+    if: ${{ !cancelled() }}
     name: Python 3.12 / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 25 || 10 }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    env:
+      WINDOWS_SMOKE: ${{ github.event_name == 'pull_request' && matrix.os == 'windows-latest' && needs.changes.result == 'success' && needs.changes.outputs.windows_suite == 'smoke' }}
     steps:
       - name: Check out runtime only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,8 +69,22 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.11.14'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       - name: Install locked package and test dependencies
         run: uv sync --locked --extra test --python 3.12
       - name: Run synthetic fixture tests
+        if: env.WINDOWS_SMOKE != 'true'
         run: uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider
+      - name: Smoke-test Windows filesystem and portable modules
+        if: env.WINDOWS_SMOKE == 'true'
+        run: >-
+          uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider
+          tests/test_workspace_guard.py::test_windows_owner_semantics
+          tests/test_workspace_guard.py::test_git_marker_reparse_refused_before_read
+          tests/test_workspace_guard.py::test_hidden_index_changes_refused
+          tests/test_workspace_guard.py::test_parent_alias_uses_canonical_path
+          tests/test_workspace_guard.py::test_reparse_rejected_before_target_following
+          tests/test_config.py tests/test_state.py
+          tests/test_parquet.py tests/test_activate.py
+          tests/test_comparables.py tests/test_time_adjustment.py tests/test_normalization.py
