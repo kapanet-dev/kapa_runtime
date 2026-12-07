@@ -115,7 +115,24 @@ def test_s_daily_publish_after_migration(migration, monkeypatch):
     with client() as http:
         result = a.collect_batch(settings, job_id='s-next', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
+    from kapa_runtime.releases import file_payload as fp
+    from kapa_runtime.releases.hf import _HubWriter
+    original_delta = _HubWriter._delta_plan
+    seen = []
+
+    def checked_delta(self, payloads, *args, **kwargs):
+        assert all(isinstance(payloads[name], fp.FilePayload) for name in old_packs)
+        operations, counts = original_delta(self, payloads, *args, **kwargs)
+        for op in operations:
+            if op.path_in_repo.startswith('data/releases/'):
+                assert op.path_in_repo not in old_packs
+                assert isinstance(op.path_or_fileobj, Path)
+        seen.append(self.repo_id)
+        return operations, counts
+
+    monkeypatch.setattr(_HubWriter, '_delta_plan', checked_delta)
     assert publish_batch(settings, job_id='s-next', api=api)['state'] == 'published'
+    assert frozenset(seen) == {'owner/data-staging', 'owner/data'}
     for name, body in old_packs.items():
         assert api.repos['owner/data']['files'][name] == body
     a.p.activate(settings, release_id='s-next', cumulative=True, api=api)

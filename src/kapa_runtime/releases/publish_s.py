@@ -6,8 +6,10 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
+from pathlib import Path
+import tempfile
 
-from . import layout_s as s
+from . import file_payload as fp, layout_s as s
 from .batch import _save, _load, _envelope, _commit
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
                  _verify_s_baseline, _error_reason)
@@ -20,7 +22,7 @@ from ..models import ReleaseState
 from ..storage.state import REQUIRED_GUARDS
 
 
-def _baseline(settings, store, writer):
+def _baseline(settings, store, writer, *, source_spool=None):
     """Verify the whole pinned tree against trusted current + retained ownership."""
     from .. import pipeline as p
     head, remote = writer._head_tree()
@@ -43,7 +45,11 @@ def _baseline(settings, store, writer):
                 body = writer._download(name, head, cache, sha, unchanged=True)
                 p._require(hashlib.sha256(body).hexdigest() == sha, 'layout_s_baseline_changed')
                 writer._inspect(body, name, schema_version=version)
-                payloads[name] = body
+                if source_spool is None:
+                    payloads[name] = body
+                else:
+                    entry = source_spool.put(body)
+                    payloads[name] = fp.FilePayload(source_spool.root / sha, entry['size'], sha)
             writer._require_head(head)
             return payloads, head, retained
     p._require(not manifests and set(remote) <= {'.gitattributes'}, 'layout_s_baseline_unverified')
@@ -126,7 +132,7 @@ def _restore(settings, store, job, journal, writer, phase, cache, guard):
     if not journal.get('migration') or journal.get(phase + '_cleanup', {}).get('attempted'):
         operator_stop(store, job, journal, 'post_cleanup_restore_forbidden')
     entries = journal[phase + '_restore']
-    baseline = Spool(store.path.parent / 'publication-spool').replay(entries, inventory_digest(entries), writer)
+    baseline = Spool(store.path.parent / 'publication-spool').replay(entries, inventory_digest(entries), writer, file_backed=True)
     allowed = {e['path'] for e in journal['inventory']} - set(baseline)
     head, remote = writer._head_tree()
     if not set(remote) - set(baseline) <= allowed:
@@ -223,6 +229,18 @@ def finalize_retirements(store, journal, job):
 
 
 def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=None, migration=False):
+    options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration)
+    if not dry_run:
+        return _publish_s(settings, store, **options)
+    from ..storage.parquet import _safe_path
+    cache = settings.cache_dir
+    _safe_path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='layout-s-preview-', dir=cache) as directory:
+        return _publish_s(settings, store, **options, source_spool=Spool(Path(directory)))
+
+
+def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migration, source_spool=None):
     from .. import pipeline as p, accumulation as a
     from .activate import _atomic_write
     p._require(settings.hf_visibilities.get('market') == 'public', 'batch_requires_public_market')
@@ -286,14 +304,15 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     def guard():
         check_parent(store, m['parent_snapshot'], active_path=settings.active_manifest, publication_job=job_id)
     guard()
+    source_spool = source_spool or spool
     if journal is None:
-        stage_old, stage_parent, stage_retained = _baseline(settings, store, staging)
-        public_old, public_parent, public_retained = _baseline(settings, store, public)
-        payloads = {f['path']: (root / relative_path(f['path'])).read_bytes() for f in s.inventory(m)}
+        stage_old, stage_parent, stage_retained = _baseline(settings, store, staging, source_spool=source_spool)
+        public_old, public_parent, public_retained = _baseline(settings, store, public, source_spool=source_spool)
+        payloads = {f['path']: fp.FilePayload.checked(root / relative_path(f['path']), f['sha256']) for f in s.inventory(m)}
         payloads['manifests/release.json'] = dumps_manifest(m).encode()
         if '.gitattributes' in public_old:
             payloads['.gitattributes'] = public_old['.gitattributes']
-        p._require(stage_old.get('.gitattributes') == public_old.get('.gitattributes'), 'layout_s_attributes_differ')
+        p._require(fp.equal(stage_old.get('.gitattributes'), public_old.get('.gitattributes')), 'layout_s_attributes_differ')
         retired = (set(stage_old) | set(public_old)) - set(payloads)
         if not migration:
             p._require(not any(n.startswith(('data/observations/', 'manifests/coverage/',
@@ -305,7 +324,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         p._require(not migration or retired <= mapped_retirements, 'layout_s_unmapped_legacy_path')
         for name in set(stage_old) & set(public_old):
             if name.startswith('data/'):
-                p._require(stage_old[name] == public_old[name], 'immutable_path_conflict')
+                p._require(fp.equal(stage_old[name], public_old[name]), 'immutable_path_conflict')
         overlaps = {'staging': {**stage_old, **payloads}, 'public': {**public_old, **payloads}}
         plans = {}
         for phase, writer, old, parent in (('staging', staging, stage_old, stage_parent),
@@ -343,20 +362,20 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
         p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
                    'publication_target_changed')
     _transition(store, job_id, m)
-    payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
+    payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging, file_backed=True)
     def overlap_for(phase, writer):
         if not migration:
             return payloads
         entries = journal.get('overlaps', {}).get(phase, journal.get('overlap'))
-        return spool.replay(entries, inventory_digest(entries), writer)
+        return spool.replay(entries, inventory_digest(entries), writer, file_backed=True)
     stage_overlap, public_overlap = overlap_for('staging', staging), overlap_for('public', public)
-    candidate_hash = hashlib.sha256(payloads['manifests/release.json']).hexdigest()
+    candidate_hash = fp.identity(payloads['manifests/release.json'])[1]
     baseline = baseline_proof = None
     if migration and not journal.get('public_cleanup', {}).get('attempted'):
         # This is a parent we did not write. Verify it before ANY cleanup and
         # keep failures outside the owned-S recovery/restore path.
         try:
-            baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public)
+            baseline = spool.replay(journal['public_restore'], inventory_digest(journal['public_restore']), public, file_backed=True)
             baseline_proof = _verify_s_baseline(public, journal['public']['parent'], baseline, cache)
         except InventoryMismatch as exc:
             if exc.confirmed:
@@ -527,7 +546,7 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     staging._require_head(stage_final)
     journal['final_manifest'] = final
     _save(store, job_id, journal)
-    _atomic_write(root / 'manifests/release.json', payloads['manifests/release.json'])
+    _atomic_write(root / 'manifests/release.json', fp.read(payloads['manifests/release.json']))
     p._verify_local(root, final)
     _atomic_write(settings.manifests_dir / (job_id + '.json'), dumps_manifest(final).encode())
     store.record_snapshot(final, loader=lambda name: (root / relative_path(name)).read_bytes())
