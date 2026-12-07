@@ -228,3 +228,38 @@ def test_pair_deferral_groups_and_bytes():
     assert len(accepted) == 36 and accepted + deferred == items
     accepted, deferred = admit_pairs(items, m, pair_bytes=200 * 1024 * 1024)
     assert len(accepted) == 1 and len(deferred) == 59
+
+
+def test_s_parent_loads_selection_larger_than_json_limit(migration, monkeypatch):
+    from kapa_runtime import accumulation as a
+    import hashlib
+
+    settings, _ = migration
+    manifest, payloads, _ = candidate()
+    ref = manifest['selection_files'][0]
+    payload = payloads[ref['path']]
+    # Padding before the footer does not shift any data-page offsets.
+    footer = len(payload) - 8 - int.from_bytes(payload[-8:-4], 'little')
+    payload = payload[:footer] + bytes(16 * 1024 * 1024) + payload[footer:]
+    ref.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+    path = settings.snapshots_dir / manifest['release_id'] / ref['path']
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    monkeypatch.setattr(a.p, '_read_manifest', lambda path: manifest)
+    monkeypatch.setattr(a, 'check_parent', lambda *args, **kwargs: None)
+    monkeypatch.setattr(a.p, '_verify_local', lambda *args: None)
+    _, resolved, _ = a._parent(settings, None)
+    assert len(resolved['selected_partitions']) == 2
+
+
+def test_s_admission_refuses_first_pair_outside_byte_budget():
+    from kapa_runtime.releases.s_accumulation import admit_pairs
+
+    pair = dict(lawd_code='11110', deal_ymd='202510')
+    parent = {'selection_files': [], 'current_files': [
+        {'path': f'data/current/{kind}/sido=11/year=2025/bucket={bucket}.parquet', 'size': 64 * 1024 * 1024}
+        for kind in ('sale', 'rent') for bucket in ('00', '40', '80', 'c0')
+    ]}
+    assert admit_pairs([], parent) == ([], [])
+    with pytest.raises(ValueError, match='layout_s_pair_budget_exceeded'):
+        admit_pairs([pair], parent)
