@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Unattended accumulation
 
+> **적용 범위:** 운영자가 초기 검증을 마친 뒤 정해진 범위에서 수집을 반복하는 절차다.
+>
+> **주의:** 예약 실행은 기본적으로 꺼져 있다. [운영 절차](RUNBOOK.md)에 따라 ACTIVE v2 초기 구성과 감독하의 시험 실행을 먼저 마친다. S 레이아웃으로 전환할 때는 전환 검증 전까지 예약을 재개하지 않는다.
+
 The workflow is disarmed by default. When armed, production runs on main at
 02:40 Asia/Seoul (17:40 UTC) or by manual dispatch, after the complete offline
 suite passes on the identical GitHub SHA. Existing required CI names are unchanged.
