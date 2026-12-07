@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -224,6 +226,56 @@ def test_workflow_contract():
     assert 'state push' in steps[-1]['run']
     pins = json.loads((root / 'tools/collector-pins.json').read_text())
     assert all(re.fullmatch('[a-f0-9]{40}', pins[n]) for n in ('kapa_knowledge', 'kapa_skills'))
+
+
+@pytest.mark.parametrize('case', [
+    'checked_in', 'metadata', 'missing_knowledge', 'missing_skills', 'unknown',
+    'short', 'uppercase', 'nonhex', 'nonstring', 'not_object', 'malformed',
+])
+def test_workflow_pin_validation(tmp_path, case):
+    root = Path(__file__).parents[1]
+    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text())
+    step = next(s for s in workflow['jobs']['collect']['steps'] if s.get('id') == 'pins')
+    script = step['run'].split("python -I - <<'PY'\n", 1)[1].split('\nPY', 1)[0]
+    original = (root / 'tools/collector-pins.json').read_text(encoding='utf-8')
+    pins = json.loads(original)
+    if case == 'metadata':
+        pins['_extra'] = {'arbitrary': [1, None]}
+    elif case.startswith('missing_'):
+        del pins['kapa_' + case.removeprefix('missing_')]
+    elif case == 'unknown':
+        pins['unexpected'] = 'a' * 40
+    elif case == 'short':
+        pins['kapa_knowledge'] = 'a' * 39
+    elif case == 'uppercase':
+        pins['kapa_skills'] = 'A' * 40
+    elif case == 'nonhex':
+        pins['kapa_knowledge'] = 'g' * 40
+    elif case == 'nonstring':
+        pins['kapa_skills'] = 123
+    elif case == 'not_object':
+        pins = []
+    tools = tmp_path / 'tools'
+    tools.mkdir()
+    (tools / 'collector-pins.json').write_text(
+        original if case == 'checked_in' else '{' if case == 'malformed' else json.dumps(pins),
+        encoding='utf-8',
+    )
+    output = tmp_path / 'output'
+    result = subprocess.run(
+        [sys.executable, '-I', '-c', script], cwd=tmp_path,
+        env={'GITHUB_OUTPUT': str(output)}, capture_output=True, text=True,
+    )
+    if case in {'checked_in', 'metadata'}:
+        assert result.returncode == 0, result.stderr
+        assert output.read_text().splitlines() == [
+            f'{name}={pins[name]}' for name in ('kapa_knowledge', 'kapa_skills')
+        ]
+    else:
+        assert result.returncode != 0
+        assert not output.exists()
+        if case != 'malformed':
+            assert 'invalid_collector_pins' in result.stderr
 
 
 def test_bundle_refuses_symlinks(state, tmp_path):
