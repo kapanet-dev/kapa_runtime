@@ -10,6 +10,7 @@ import re
 import stat
 import tempfile
 
+from .file_payload import FilePayload, read
 from .hf import PublishError, _no_links
 from .manifest import relative_path
 
@@ -27,6 +28,11 @@ class Spool:
         _no_links(self.root)
 
     def put(self, payload):
+        if isinstance(payload, FilePayload) and payload.path == self.root / payload.sha256:
+            entry = {'sha256': payload.sha256, 'size': payload.size}
+            self.read(entry)
+            return entry
+        payload = read(payload)
         digest = hashlib.sha256(payload).hexdigest()
         target = self.root / digest
         if not target.exists():
@@ -82,7 +88,7 @@ class Spool:
                  "schema": (schemas or {}).get(name, "kapa-runtime-data/2")}
                 for name, payload in sorted(payloads.items())]
 
-    def replay(self, entries, digest, writer):
+    def replay(self, entries, digest, writer, *, file_backed=False):
         if inventory_digest(entries) != digest:
             raise PublishError("Spool inventory digest mismatch")
         payloads = {}
@@ -93,5 +99,6 @@ class Spool:
             writer._scan_path(name)
             payload = self.read(entry)
             writer._inspect(payload, name, schema_version=entry["schema"])
-            payloads[name] = payload
+            payloads[name] = (FilePayload(self.root / entry["sha256"], entry["size"], entry["sha256"])
+                              if file_backed else payload)
         return payloads

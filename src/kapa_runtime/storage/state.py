@@ -271,6 +271,13 @@ class StateStore:
             if inventory_digest(entries) != evidence['restore_digest']:
                 raise ValueError('restoration inventory digest mismatch')
             spool = Spool(self.path.parent / 'publication-spool')
+            if evidence.get('layout_s'):
+                from ..releases.file_payload import FilePayload
+                sources = {}
+                for entry in entries:
+                    spool.read(entry)
+                    sources[entry['path']] = FilePayload(spool.root / entry['sha256'], entry['size'], entry['sha256'])
+                return sources, parent
             return {entry['path']: spool.read(entry) for entry in entries}, parent
         return {name: bytes.fromhex(value) for name, value in evidence["restore_payloads"].items()}, parent
 

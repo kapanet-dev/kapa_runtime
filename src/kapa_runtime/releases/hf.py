@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from huggingface_hub.errors import RepositoryNotFoundError
 
+from . import file_payload as fp
 from .manifest import SHA, _parse_manifest_json, manifest_digest, relative_path, validate_manifest
 
 
@@ -273,16 +274,15 @@ class _VerifiedPromotion:
         if seal is not _PROMOTION_SEAL:
             raise PublishError("Verified promotion intent required")
         self._repo_id = repo_id
-        self._hashes = {name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+        self._hashes = fp.hashes(payloads)
 
     def _matches(self, repo_id, payloads):
-        return self._repo_id == repo_id and self._hashes == {
-            name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+        return self._repo_id == repo_id and self._hashes == fp.hashes(payloads)
 
 
 def _verified_promotion(repo_id, staging, report, manifest, payloads):
     from .manifest_v2 import resolve_snapshot_inventory
-    selected = resolve_snapshot_inventory(manifest, payloads.__getitem__)
+    selected = resolve_snapshot_inventory(manifest, lambda name: fp.read(payloads[name]))
     selected += [dict(path=r['path'], sha256=r['sha256'], rows=0)
                  for r in manifest.get('coverage_shards', [])]
     if (not staging.expected_private or not report.passed
@@ -290,10 +290,9 @@ def _verified_promotion(repo_id, staging, report, manifest, payloads):
             or set(report.revisions) != {(r["repo_id"], r["commit_sha"]) for r in manifest["hugging_face_revisions"]}
             or any(repo != staging.repo_id for repo, _ in report.revisions)
             or set(report.checked_files) != {f["path"] for f in selected}
-            or {name: digest for name, digest, _ in report.verified_inventory} != {
-                name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+            or {name: digest for name, digest, _ in report.verified_inventory} != fp.hashes(payloads)
             or not {f["path"] for f in manifest["files"]} <= set(payloads)
-            or any(hashlib.sha256(payloads[f["path"]]).hexdigest() != f["sha256"] for f in manifest["files"])):
+            or any(fp.identity(payloads[f["path"]])[1] != f["sha256"] for f in manifest["files"])):
         raise PublishError("Complete private verification required for promotion")
     return _VerifiedPromotion(_PROMOTION_SEAL, repo_id, payloads)
 
@@ -303,11 +302,11 @@ class _VerifiedSBaseline:
         if seal is not _PROMOTION_SEAL:
             raise PublishError('Verified baseline authority required')
         self.repo, self.revision = repo, revision
-        self.hashes = {n: hashlib.sha256(b).digest() for n, b in payloads.items()}
+        self.hashes = fp.hashes(payloads)
 
     def matches(self, repo, revision, payloads):
         return (self.repo, self.revision, self.hashes) == (repo, revision,
-            {n: hashlib.sha256(b).digest() for n, b in payloads.items()})
+            fp.hashes(payloads))
 
 
 def _verify_s_baseline(writer, parent, baseline, cache):
@@ -322,8 +321,8 @@ def _verified_s_overlay(public, staging, report, manifest, selected, overlay, ba
     if (type(baseline_proof) is not _VerifiedSBaseline or
             not baseline_proof.matches(public.repo_id, parent, baseline)):
         raise PublishError('Prior baseline proof required', reason='layout_s_baseline_verification_failed')
-    if any(name not in selected and (name not in baseline or baseline[name] != body)
-           for name, body in overlay.items()) or any(overlay.get(n) != b for n, b in selected.items()):
+    if any(name not in selected and (name not in baseline or not fp.equal(baseline[name], body))
+           for name, body in overlay.items()) or any(not fp.equal(overlay.get(n), b) for n, b in selected.items()):
         raise PublishError('S overlay differs from verified destination baseline')
     return _VerifiedPromotion(_PROMOTION_SEAL, public.repo_id, overlay)
 
@@ -336,11 +335,11 @@ class _SRepairIntent:
         if seal is not _REPAIR_SEAL:
             raise PublishError('Frozen S repair authority required')
         self.repo, self.parent = repo, parent
-        self.hashes = {n: hashlib.sha256(b).digest() for n, b in payloads.items()}
+        self.hashes = fp.hashes(payloads)
 
     def matches(self, repo, parent, payloads):
         return (self.repo, self.parent, self.hashes) == (repo, parent,
-            {n: hashlib.sha256(b).digest() for n, b in payloads.items()})
+            fp.hashes(payloads))
 
 
 def _s_repair_intent(store, job, phase, writer, record, payloads):
@@ -352,8 +351,9 @@ def _s_repair_intent(store, job, phase, writer, record, payloads):
         raise PublishError('Journal-bound repair required')
     entries = (journal['inventory'] if record['target'] == 'selected' else
                journal['overlaps'][phase])
-    expected = Spool(store.path.parent / 'publication-spool').replay(entries, inventory_digest(entries), writer)
-    if payloads != expected:
+    expected = Spool(store.path.parent / 'publication-spool').replay(
+        entries, inventory_digest(entries), writer, file_backed=True)
+    if fp.hashes(payloads) != fp.hashes(expected):
         raise PublishError('Repair differs from frozen inventory')
     return _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
 
@@ -712,7 +712,7 @@ class _HubWriter:
             entries = journal.get('overlaps', {}).get(phase, journal.get('overlap'))
         else:
             entries = journal['inventory']
-        if {e['path']: e['sha256'] for e in entries} != {n: hashlib.sha256(b).hexdigest() for n,b in payloads.items()}:
+        if {e['path']: e['sha256'] for e in entries} != fp.hashes(payloads):
             raise PublishError('Write differs from frozen S inventory')
 
     def _promote_verified(self, staging, report, manifest, payloads, *, expected_parent,
@@ -751,7 +751,7 @@ class _HubWriter:
                 raise PublishError("Public writes require private-verified promotion intent")
         if self._restoration is not None:
             journaled, parent = self._restoration._inventory(self.repo_id)
-            if payloads != journaled or expected_parent != parent:
+            if fp.hashes(payloads) != fp.hashes(journaled) or expected_parent != parent:
                 raise PublishError("Restoration differs from persisted journal")
             allowed = self._restoration._s_undo_deletes(self.repo_id)
             if allowed is not None and (not delta or folder_deletes != {} or set(tombstones) != allowed):
@@ -760,8 +760,9 @@ class _HubWriter:
             raise PublishError("Restore-only publisher requires exact journaled inventory")
         for name, payload in payloads.items():
             self._scan_path(name)
-            self._inspect(payload, name,
-                          schema_version=(payload_versions or {}).get(name, self._journal_schema(payload, name)))
+            body = fp.read(payload)
+            self._inspect(body, name,
+                          schema_version=(payload_versions or {}).get(name, self._journal_schema(body, name)))
         if expected_parent is not None:
             self._require_head(expected_parent)
         parent, remote = self._head_tree()
@@ -783,13 +784,14 @@ class _HubWriter:
                 digest = hashlib.sha256(payload).hexdigest()
             if evidence_store is not None:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
-        operations = [CommitOperationDelete(path_in_repo=name) for name in remote
-                      if name not in payloads and not (preserve_attributes and name == ".gitattributes")]
-        operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload)
-                          for name, payload in sorted(payloads.items()))
         if delta:
             operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
                                              folder_deletes=folder_deletes, _repair=_repair)
+        else:
+            operations = [CommitOperationDelete(path_in_repo=name) for name in remote
+                          if name not in payloads and not (preserve_attributes and name == ".gitattributes")]
+            operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
+                              for name, payload in sorted(payloads.items()))
         self._private()
         if delta and not operations:
             self._require_head(parent)
@@ -827,17 +829,21 @@ class _HubWriter:
         self._prefetch_metadata(parent, set(payloads).intersection(remote))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
-            self._inspect(payload, name)
+            body = fp.read(payload)
+            self._inspect(body, name, schema_version=self._journal_schema(body, name))
             if name in remote:
                 previous = (preview_tree[name] if preview_tree is not None else
-                            self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
+                            self._download(name, parent, cache_dir, fp.identity(payload)[1],
                                            unchanged=True))
-                if previous == payload:
+                if fp.equal(previous, payload):
                     continue
                 if self._restoration is None and not repair_valid and name.startswith(('data/observations/', 'data/releases/')):
                     raise PublishError("Immutable path conflict")
-            changed_bytes += len(payload)
-            operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
+            changed_bytes += fp.identity(payload)[0]
+            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
+            if isinstance(payload, fp.FilePayload) and (operation.upload_info.size, operation.upload_info.sha256.hex()) != fp.identity(payload):
+                raise PublishError('Publication source changed', reason='local_scan')
+            operations.append(operation)
         covered = set()
         for prefix, descendants in sorted((folder_deletes or {}).items()):
             # Prefix deletion is exceptional layout retirement, not withdrawal.
@@ -905,9 +911,9 @@ class _HubWriter:
             relative_path(name)
             if inspect_content:
                 self._scan_path(name)
-            payload = self._download(name, sha, cache_dir, hashlib.sha256(expected).hexdigest())
-            actual = (len(payload), hashlib.sha256(payload).digest())
-            wanted = (len(expected), hashlib.sha256(expected).digest())
+            payload = self._download(name, sha, cache_dir, fp.identity(expected)[1])
+            actual = fp.identity(payload)
+            wanted = fp.identity(expected)
             if actual != wanted:
                 # No invocation receipt, cached LFS proof, prefetched metadata or
                 # first download location can corroborate a suspect read.
@@ -918,7 +924,7 @@ class _HubWriter:
                 with tempfile.TemporaryDirectory(dir=cache) as fresh:
                     second = download_bytes(self.api, self.repo_id, name, revision=sha,
                         cache_dir=Path(fresh), token=self._read_token, _force_download=True)
-                if (len(second), hashlib.sha256(second).digest()) != actual:
+                if fp.identity(second) != actual:
                     raise PublishError('Independent content reads disagree', reason='layout_s_read_inconsistent')
                 raise InventoryMismatch('Restoration hash mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
             # Byte-identical inspection failures may be allocation/Arrow/scanner
