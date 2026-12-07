@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Explicit, evidence-bound legacy imports; never discover coverage from Hub files."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from .. import pipeline as p, accumulation as a
 from ..storage.metadata import read_json
 from ..storage.state import StateStore, _dump
 from .activate import _atomic_write
-from .manifest import ManifestError, build_manifest, dumps_manifest, manifest_digest, validate_manifest
+from .manifest import GITHUB_ORG, ManifestError, build_manifest, dumps_manifest, manifest_digest, validate_manifest
 from .manifest_v2 import coverage_for_partitions, key
 from .snapshot import check_parent, materialize, published_digest
 from .spool import Spool
@@ -202,7 +202,7 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
             m = build_manifest(release_id=release_id, state='validated', files=[],
                 created_at=invoked_at, parser_version=parent['parser_version'],
                 source_runs=sorted({part['run_id'] for part in parts}),
-                github_revisions={'pacappkor/kapa_runtime': sha, **siblings},
+                github_revisions={f'{GITHUB_ORG}/kapa_runtime': sha, **siblings},
                 quality=dict(passed=True, legal_verified=False, fixture_revision=sha,
                              terms_evidence=a._terms(policy), workspace_warnings=warnings))
             m.update(schema_version='kapa-runtime-release/2', release_kind='bootstrap',
