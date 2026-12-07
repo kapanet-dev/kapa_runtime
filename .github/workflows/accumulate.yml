@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: Daily accumulation
-on:
+'on':
   schedule:
     - cron: '40 17 * * *'
   workflow_dispatch:
@@ -10,13 +10,37 @@ concurrency:
   group: accumulate
   cancel-in-progress: false
 jobs:
+  disarmed:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.KAPA_ACCUMULATE_MODE != 'publish' && vars.KAPA_ACCUMULATE_MODE != 'dry-run'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report skipped accumulation
+        run: >-
+          echo 'accumulation disarmed: set KAPA_ACCUMULATE_MODE' >> "$GITHUB_STEP_SUMMARY"
   test:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.KAPA_ACCUMULATE_MODE == 'publish' || vars.KAPA_ACCUMULATE_MODE == 'dry-run')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Require approval for the event revision before entering collector
+        if: vars.KAPA_ACCUMULATE_MODE == 'publish'
+        env:
+          ACCUMULATE_MODE: ${{ vars.KAPA_ACCUMULATE_MODE }}
+          APPROVED_RUNTIME_SHA: ${{ vars.KAPA_APPROVED_RUNTIME_SHA }}
+        run: |
+          if [[ "$ACCUMULATE_MODE" != publish || "$APPROVED_RUNTIME_SHA" != "$GITHUB_SHA" ]]; then
+            echo '::error::Publish requires mode publish and KAPA_APPROVED_RUNTIME_SHA matching the main event SHA'
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -26,11 +50,11 @@ jobs:
           version: '0.11.14'
           enable-cache: false
       - run: uv sync --locked --extra test
-      - run: uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider -q
+      - run: uv run --offline --no-sync python -I -B -m pytest -p no:cacheprovider -q
         env:
-          UV_OFFLINE: '1'
+          HF_HUB_OFFLINE: '1'
   collect:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.KAPA_ACCUMULATE_MODE == 'publish'
     needs: test
     environment: collector
     runs-on: ubuntu-latest
@@ -47,8 +71,18 @@ jobs:
         run: test "$WORKFLOW_REF" = "$EXPECTED_WORKFLOW_REF"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           path: runtime
           persist-credentials: false
+      - name: Verify checked-out runtime revision
+        env:
+          APPROVED_RUNTIME_SHA: ${{ vars.KAPA_APPROVED_RUNTIME_SHA }}
+        run: |
+          actual_sha=$(git rev-parse --verify HEAD)
+          if [[ ! "$APPROVED_RUNTIME_SHA" =~ ^[a-f0-9]{40}$ || "$actual_sha" != "$APPROVED_RUNTIME_SHA" ]]; then
+            echo '::error::Checked-out runtime does not match KAPA_APPROVED_RUNTIME_SHA'
+            exit 1
+          fi
       - name: Read committed sibling pins
         id: pins
         run: |
@@ -96,13 +130,29 @@ jobs:
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
           KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}
+      - name: Require reviewed fixture evidence without changing policy
+        id: evidence
+        env:
+          APPROVED_RUNTIME_SHA: ${{ vars.KAPA_APPROVED_RUNTIME_SHA }}
+        run: |
+          python -I - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          config = json.loads((Path(os.environ['RUNNER_TEMP']) / 'runtime.json').read_text(encoding='utf-8'))
+          policy = json.loads((Path(config['data_root']) / 'operator-policy.json').read_text(encoding='utf-8'))
+          evidence = policy.get('fixture_evidence')
+          if (not isinstance(evidence, dict) or evidence.get('passed') is not True
+                  or evidence.get('github_revision') != os.environ['APPROVED_RUNTIME_SHA']):
+              raise SystemExit('Restored fixture evidence does not match the approved runtime revision')
+          PY
       - name: Collect publish activate and query
-        run: uv run --locked kapa-runtime daily-run --config "$RUNNER_TEMP/runtime.json" --fixture-revision "$GITHUB_SHA"
+        run: uv run --locked kapa-runtime daily-run --config "$RUNNER_TEMP/runtime.json"
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
           KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}
       - name: Save continuation including STOP after failure
-        if: always() && steps.pull.outcome == 'success'
+        if: always() && steps.pull.outcome == 'success' && steps.evidence.outcome == 'success'
         run: uv run --locked kapa-runtime state push --config "$RUNNER_TEMP/runtime.json"
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}

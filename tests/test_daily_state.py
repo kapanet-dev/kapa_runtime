@@ -210,22 +210,91 @@ def test_posix_owner_ids(tmp_path, monkeypatch):
 
 def test_workflow_contract():
     root = Path(__file__).parents[1]
-    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text())
+    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text(encoding='utf-8'))
+    assert workflow['on'] == {'schedule': [{'cron': '40 17 * * *'}], 'workflow_dispatch': None}
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['concurrency'] == {'group': 'accumulate', 'cancel-in-progress': False}
-    assert workflow['jobs']['collect']['needs'] == 'test'
-    assert workflow['jobs']['collect']['environment'] == 'collector'
-    for job in workflow['jobs'].values():
-        assert job['if'] == "github.ref == 'refs/heads/main'"
+    assert not {'env', 'environment'} & workflow.keys()
+    jobs = workflow['jobs']
+    assert set(jobs) == {'disarmed', 'test', 'collect'}
+    main = "github.ref == 'refs/heads/main'"
+    mode = 'vars.KAPA_ACCUMULATE_MODE'
+    publish = f"{mode} == 'publish'"
+    dry_run = f"{mode} == 'dry-run'"
+    # GitHub supplies an empty string for an unset variable. Only the summary
+    # job then runs on main; none of the jobs run for a non-main dispatch.
+    assert jobs['disarmed']['if'] == f"{main} && {mode} != 'publish' && {mode} != 'dry-run'"
+    assert jobs['test']['if'] == f'{main} && ({publish} || {dry_run})'
+    assert jobs['collect']['if'] == f'{main} && {publish}'
+    assert jobs['disarmed']['permissions'] == {}
+    assert jobs['disarmed']['steps'] == [{
+        'name': 'Report skipped accumulation',
+        'run': 'echo \'accumulation disarmed: set KAPA_ACCUMULATE_MODE\' >> "$GITHUB_STEP_SUMMARY"',
+    }]
+    assert jobs['collect']['needs'] == 'test'
+    assert jobs['collect']['environment'] == 'collector'
+    for name, job in jobs.items():
+        if name != 'collect':
+            assert 'environment' not in job
+            assert 'secrets.' not in json.dumps(job)
+            assert 'kapa-runtime' not in json.dumps(job)
+        if name != 'disarmed':
+            assert 'permissions' not in job  # inherit repository contents read only
         assert job['timeout-minutes'] > 0
         for step in job['steps']:
             if 'uses' in step:
                 assert re.fullmatch(r'[^@]+@[a-f0-9]{40}', step['uses'])
-    steps = workflow['jobs']['collect']['steps']
-    assert steps[-1]['if'] == "always() && steps.pull.outcome == 'success'"
+                if step['uses'].startswith('actions/checkout@'):
+                    assert step['with']['persist-credentials'] is False
+    preflight, checkout, *_, fixtures = jobs['test']['steps']
+    assert preflight['if'] == publish
+    assert preflight['env']['APPROVED_RUNTIME_SHA'] == '${{ vars.KAPA_APPROVED_RUNTIME_SHA }}'
+    assert '"$APPROVED_RUNTIME_SHA" != "$GITHUB_SHA"' in preflight['run']
+    assert 'exit 1' in preflight['run']
+    assert checkout['with']['ref'] == '${{ github.sha }}'
+    assert fixtures['run'].startswith('uv run --offline --no-sync ')
+    assert fixtures['env'] == {'HF_HUB_OFFLINE': '1'}
+
+    steps = jobs['collect']['steps']
+    _, checkout, revision, *_ = steps
+    assert checkout['with']['ref'] == '${{ github.sha }}'
+    assert revision['env'] == {'APPROVED_RUNTIME_SHA': '${{ vars.KAPA_APPROVED_RUNTIME_SHA }}'}
+    assert 'git rev-parse --verify HEAD' in revision['run']
+    assert '"$actual_sha" != "$APPROVED_RUNTIME_SHA"' in revision['run']
+    assert 'exit 1' in revision['run']
+    assert next(i for i, step in enumerate(steps) if 'secrets.' in json.dumps(step)) > 2
+    assert [step.get('id') for step in steps[-4:-2]] == ['pull', 'evidence']
+    assert '--fixture-revision' not in json.dumps(workflow)
+    assert steps[-2]['run'] == 'uv run --locked kapa-runtime daily-run --config "$RUNNER_TEMP/runtime.json"'
+    assert steps[-1]['if'] == "always() && steps.pull.outcome == 'success' && steps.evidence.outcome == 'success'"
     assert 'state push' in steps[-1]['run']
     pins = json.loads((root / 'tools/collector-pins.json').read_text())
     assert all(re.fullmatch('[a-f0-9]{40}', pins[n]) for n in ('kapa_knowledge', 'kapa_skills'))
+
+
+@pytest.mark.parametrize('evidence, allowed', [
+    ({'passed': True, 'github_revision': 'a' * 40}, True),
+    ({'passed': True, 'github_revision': 'b' * 40}, False),
+    ({'passed': False, 'github_revision': 'a' * 40}, False),
+    ({'passed': 1, 'github_revision': 'a' * 40}, False),
+    (None, False),
+])
+def test_workflow_checks_fixture_evidence_without_rewriting(tmp_path, evidence, allowed):
+    root = Path(__file__).parents[1]
+    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text(encoding='utf-8'))
+    step = next(s for s in workflow['jobs']['collect']['steps'] if s.get('id') == 'evidence')
+    assert step['env'] == {'APPROVED_RUNTIME_SHA': '${{ vars.KAPA_APPROVED_RUNTIME_SHA }}'}
+    script = step['run'].split("python -I - <<'PY'\n", 1)[1].split('\nPY', 1)[0]
+    state = tmp_path / 'state'
+    state.mkdir()
+    policy = state / 'operator-policy.json'
+    original = json.dumps({'fixture_evidence': evidence}).encode()
+    policy.write_bytes(original)
+    (tmp_path / 'runtime.json').write_text(json.dumps({'data_root': str(state)}), encoding='utf-8')
+    result = subprocess.run([sys.executable, '-I', '-c', script], cwd=tmp_path, capture_output=True,
+                            env={'RUNNER_TEMP': str(tmp_path), 'APPROVED_RUNTIME_SHA': 'a' * 40})
+    assert (result.returncode == 0) is allowed, result.stderr
+    assert policy.read_bytes() == original
 
 
 @pytest.mark.parametrize('case', [
