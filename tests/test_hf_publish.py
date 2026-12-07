@@ -178,6 +178,35 @@ def test_download_preflight_and_failed_cache_cleanup(tmp_path, monkeypatch, fail
     assert outside.read_bytes() == b'keep'
 
 
+@pytest.mark.parametrize('advertised, valid', [(2, True), (1, False), (3, False)])
+def test_small_download_reads_only_pinned_size_plus_one(tmp_path, monkeypatch, advertised, valid):
+    from kapa_runtime.releases import hf
+    api = FakeHfApi()
+    api.files['tiny.json'] = b'{}'
+    monkeypatch.setattr(api, 'get_paths_info', lambda *args, **kwargs: [
+        SimpleNamespace(path='tiny.json', size=advertised)])
+    fdopen = hf.os.fdopen
+    requests = []
+    class Reader:
+        def __init__(self, *args): self.stream = fdopen(*args)
+        def __enter__(self): return self
+        def __exit__(self, *args): self.stream.close()
+        def fileno(self): return self.stream.fileno()
+        def read(self, n):
+            requests.append(n)
+            return self.stream.read(n)
+    monkeypatch.setattr(hf.os, 'fdopen', Reader)
+    def download():
+        return hf.download_bytes(api, 'owner/data', 'tiny.json', revision='b' * 40,
+                                 cache_dir=tmp_path, token='fake')
+    if valid:
+        assert download() == b'{}'
+    else:
+        with pytest.raises(PublishError, match='changed during read'):
+            download()
+    assert requests == [advertised + 1]
+
+
 @pytest.mark.parametrize('limit', ['rows', 'strings'])
 def test_parquet_decoded_limits_refuse_compressible_payload(monkeypatch, limit):
     from kapa_runtime.releases import hf
