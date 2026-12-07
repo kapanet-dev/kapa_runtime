@@ -213,7 +213,21 @@ def main(argv=None) -> int:
         # Never serialize arbitrary exception text, requests, API bodies or paths.
         output, code = {"status": "error", "error_code": "operation_failed"}, 1
     encoded = json.dumps(output, ensure_ascii=False, default=str)
-    if name not in ("diagnose", "plan", "collect-batch") and "settings" in locals():
+    if name in ("diagnose", "plan", "collect-batch") and "settings" in locals():
+        secrets = []
+        for alias in ENV_NAMES:
+            try:
+                if diagnose(alias, settings)["status"] == "ok":
+                    secrets.append(load_secret(alias, settings))
+            except Exception:
+                # An unavailable optional alias cannot block the command.
+                continue
+        try:
+            encoded = redact(encoded, secrets)
+        except Exception:
+            # Preserve the command exit code without emitting unchecked data.
+            encoded = json.dumps({"status": "redacted"})
+    elif "settings" in locals():
         try:
             secrets = []
             for alias in ENV_NAMES:

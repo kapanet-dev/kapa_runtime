@@ -330,12 +330,38 @@ def test_secret_scan_failure_blocks(setup, monkeypatch):
 def test_opt_in_cli_dry_run(setup, monkeypatch, capsys):
     from kapa_runtime import cli
     monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda path: setup)
-    monkeypatch.setattr(cli, 'diagnose', lambda *_: pytest.fail('credential diagnostic'))
+    monkeypatch.setattr(cli, 'diagnose', lambda *_: {'status': 'missing'})
+    monkeypatch.setattr(cli, 'load_secret', lambda *_: pytest.fail('unavailable credential loaded'))
     monkeypatch.setattr(a, 'plan', lambda settings, **kwargs: {'state': 'planned', 'reservations_per_service': 6})
     assert cli.main(['plan', '--config', 'unused.json']) == 0
     assert json.loads(capsys.readouterr().out)['state'] == 'planned'
     assert cli.main(['collect-batch', '--job-id', 'dry', '--dry-run', '--config', 'unused.json']) == 0
     assert json.loads(capsys.readouterr().out)['reservations_per_service'] == 6
+
+
+@pytest.mark.parametrize('command,args,state', [
+    ('plan', [], 'planned'), ('collect-batch', ['--job-id', 'job'], 'validated'),
+])
+def test_cli_redacts_accumulation_output(setup, monkeypatch, capsys, command, args, state):
+    from kapa_runtime import cli
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda path: setup)
+    value = 'TESTKEY-not-real'
+
+    def diagnostic(alias, settings):
+        if alias == 'rone':
+            raise OSError('synthetic diagnostic error')
+        return {'status': 'ok' if alias == 'data_go_kr' else 'missing'}
+
+    def load(alias, settings):
+        assert alias == 'data_go_kr'
+        return Secret(value)
+
+    monkeypatch.setattr(cli, 'diagnose', diagnostic)
+    monkeypatch.setattr(cli, 'load_secret', load)
+    monkeypatch.setattr(a, command.replace('-', '_'),
+                        lambda *args, **kwargs: {'state': state, 'detail': value})
+    assert cli.main([command, *args, '--config', 'unused.json']) == 0
+    assert json.loads(capsys.readouterr().out) == {'state': state, 'detail': '***'}
 
 
 def test_snapshot_record_retry_and_conflict(tmp_path):
