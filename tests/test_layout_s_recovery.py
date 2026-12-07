@@ -79,7 +79,7 @@ def test_migration_interruption_resume(migration, phase, lost_response):
     assert len(api.tags) == 2
 
 
-def test_s_daily_publish_after_migration(migration):
+def test_s_daily_publish_after_migration(migration, monkeypatch):
     settings, api = migration
     migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
@@ -99,8 +99,22 @@ def test_s_daily_publish_after_migration(migration):
     assert len(api.repos['owner/data']['files']) < 20
     old_packs = {n: body for n, body in api.repos['owner/data']['files'].items()
                  if n.startswith('data/releases/')}
+    # A second daily build must not carry any inherited archive bytes.
+    from pathlib import Path
+    from kapa_runtime.releases import layout_s as layout
+    original_build = layout.build
+
+    def checked_build(template, selected, declared, refs, sources, **kwargs):
+        assert len(old_packs) >= 2
+        assert all(isinstance(sources[name], Path) for name in old_packs)
+        result, outputs = original_build(template, selected, declared, refs, sources, **kwargs)
+        assert all(outputs[name] == sources[name] for name in old_packs)
+        return result, outputs
+
+    monkeypatch.setattr(layout, 'build', checked_build)
     with client() as http:
-        assert a.collect_batch(settings, job_id='s-next', client=http, clock=lambda: NOW)['state'] == 'validated'
+        result = a.collect_batch(settings, job_id='s-next', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
     assert publish_batch(settings, job_id='s-next', api=api)['state'] == 'published'
     for name, body in old_packs.items():
         assert api.repos['owner/data']['files'][name] == body
@@ -130,3 +144,21 @@ def test_tag_conflict_no_commits(migration):
     with pytest.raises(Exception, match='tag conflict'):
         migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
     assert len(api.commits) == 2
+
+
+def test_daily_stops_with_first_pair_budget_diagnostic(migration, monkeypatch):
+    from kapa_runtime import daily
+    from kapa_runtime.releases import layout_s
+    from test_accumulation import REAL_PLAN
+
+    settings, api = migration
+    migrate_layout_s(settings, release_id='to-s', apply=True, api=api)
+    a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
+    monkeypatch.setattr(a, '_plan', REAL_PLAN)
+    monkeypatch.setattr(layout_s, 'MAX_BYTES', 1)
+    result = daily.daily_run(settings, clock=lambda: NOW)
+    assert result['exit_code'] == 1
+    assert result['error_code'] == 'layout_s_pair_budget_exceeded'
+    assert 'layout_s_pair_budget_exceeded' in (settings.data_root / 'daily/STOP').read_text()
+    with StateStore(settings.state_db) as store:
+        assert store._connection.execute('SELECT count(*) FROM attempts').fetchone()[0] == 0
