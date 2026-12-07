@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Unattended accumulation
 
 The workflow runs main at 02:40 Asia/Seoul (17:40 UTC), after the complete offline
