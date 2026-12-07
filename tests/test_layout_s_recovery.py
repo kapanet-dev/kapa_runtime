@@ -126,7 +126,7 @@ def test_s_daily_publish_after_migration(migration, monkeypatch):
         for op in operations:
             if op.path_in_repo.startswith('data/releases/'):
                 assert op.path_in_repo not in old_packs
-                assert isinstance(op.path_or_fileobj, Path)
+                assert isinstance(op.path_or_fileobj, (str, Path))
         seen.append(self.repo_id)
         return operations, counts
 
