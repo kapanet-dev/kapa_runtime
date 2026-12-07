@@ -709,3 +709,318 @@ one-time `state push --initial` migration, supervised main-only dispatch,
 retirement of local scheduling, bundle limits/CAS, and explicit STOP clearing.
 The ACTIVE v2 bootstrap and Smoke gate above remain mandatory; scheduling does
 not grant collection approval or change reviewed scope.
+
+## S layout cutover (ADR-0012)
+
+Implementation is available for independent review and supervised rollout, not a
+claim of a completed production migration or a nationwide memory/Hub-viewer smoke.
+The two dataset repos have one writer: this runtime, one process. The cutover is
+operator-supervised. Concurrent foreign writes are unsupported and detection is
+best-effort: staging repair/cleanup is not atomic with checking the public head,
+and either head can move between the final review-reset/retirement checks.
+A local SQLite lock is not a cross-repository lock. Keep scheduling disabled until all of the following operator gates pass. S is
+selected automatically once ACTIVE is `kapa-runtime-release/3`; frozen legacy v2
+jobs remain resumable on their original layout. Finish them before cutover. New
+v2 collection jobs are refused with `layout_s_migration_required`; perform the
+approved migration rather than creating another legacy release.
+
+1. Stop every local/Actions writer. Finish or recover pending collection/publication
+   jobs; there must be no `daily/pending-job.txt`, unresolved promotion, or other
+   preparing/running/paused/built/blocked job. Back up closed state, manifests,
+   original evidence, snapshots and publication-spool outside the repository, and
+   verify a separate offline restore. Never delete a journal or edit ledger digests.
+2. Deploy the independently reviewed, offline-tested clean runtime revision. Record
+   that exact revision in the existing fixture policy using the established operator
+   procedure. Keep the same explicitly public market and private staging identities,
+   credentials, reviewed terms, bounded scope and workspace pins.
+3. Preview the in-place migration with a fresh, persistent release ID. Both forms
+   below are previews; only `--apply` permits tag/commit writes:
+
+   ```sh
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --dry-run
+   ```
+
+   A blocked preview (and an apply refusal) lists each blocking job’s ID, kind,
+   state and ordered next commands. Run them with the same runtime configuration.
+   An orphan daily marker has no matching collection job or release; `clear-stop`
+   does not clear it. Preserve evidence, confirm no live writer and back up before
+   dealing with a stale marker. There is no approved retire command for an abandoned
+   validated legacy release: stop rather than editing the ledger. Finish or
+   deliberately retire them with the existing reviewed process; apply refuses
+   cutover while any remain. Legacy exact publication/restoration refuses an
+   S-bound destination, independently of the command or release ID used.
+   Review each destination's exact `add.bytes`, `add.ops`, `cleanup.bytes`,
+   `cleanup.ops`, complete resulting file counts, retired descendant count and
+   `v2_final` pins. Adds count full file bytes, not Xet chunks. Each commit must fit
+   80 operations / 400 MiB. A folder delete is one SDK operation only after every
+   pinned descendant is enumerated, ownership-verified and mapped to preserved
+   original-producer observations. The SDK 1.33 `CommitOperationDelete` serializer
+   emits one `deletedFolder` item; no per-file expansion is assumed. A budget,
+   mapping, missing-origin, tag, head or visibility refusal is not an exception.
+   Stop and obtain a separately reviewed owner-approved plan rather than increasing
+   limits or creating another dataset. Preview has **local writes**: StateStore
+   creates/removes its writer lock, may initialize SQLite/schema 4 and job/snapshot
+   tables (`migrate_jobs`), creates `batch_publications` if absent, and may insert
+   the first `repository_evidence` attributes hash/absence binding through
+   `bind_repository_attributes` (never change an existing conflicting binding).
+   SQLite transaction/journal/WAL bookkeeping may occur. It also creates temporary
+   candidate/proof files, cache downloads, the spool directory and, when verifying a
+   retired-tag binding, hash-addressed baseline proof blobs. Temporary candidates
+   and proof databases are removed; caches and durable baseline bindings can remain.
+   It does **not** create a collection job/release/publication intent, alter ACTIVE,
+   edit policy, collect data, create/move a tag or send a remote commit.
+4. Only after reviewing that preview and obtaining the required execution approval:
+
+   ```sh
+   uv run --locked kapa-runtime migrate-layout-s --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   The command verifies and preserves `v2-final` on both actual last v2 heads,
+   refuses conflicting tags, adds complete S files, then removes the enumerated
+   legacy observations/coverage paths in a second bounded commit per destination.
+   Private add/cleanup and pinned verification precede public add/cleanup and pinned
+   verification. Original producer packs, zero envelopes, previous links, coverage,
+   physical hashes and logical multisets are checked. No ACTIVE pointer changes.
+   The frozen spool/journal survives interrupts: rerun the **same ID with --apply**.
+   Never adopt a moved head or switch IDs to bypass recovery. Once cleanup has been
+   attempted, transport/rate-limit/download/metadata failures leave a resumable job:
+   rerun the same ID to finish verification **forward** at the exact S head, adopted
+   only with the parent, marker and inventory proofs below. These failures do not request v2 restoration.
+   A hash/size/inventory difference is definitive only after an independent second
+   pinned read confirms the same difference, bypassing receipts/prefetched metadata
+   and using a separate download cache for content confirmation. Contradictory reads
+   report `layout_s_read_inconsistent` and remain resumable. Inspection errors on
+   hash-matching bytes (including Arrow, allocation and secret-scanner failures) are
+   never evidence of corruption and never authorize a destructive action.
+   The immutable public v2 parent is verified **before any cleanup**. Its failures
+   retain their transient reason; a confirmed baseline mismatch reports
+   `layout_s_baseline_verification_failed`. Neither can enter
+   owned-S repair/restoration. A private-verified overlay consumes that earlier
+   baseline proof; it does not re-download the parent after staging cleanup.
+   For a confirmed difference in our acknowledged S tree, try an exact frozen-tree
+   **forward repair first**, guarded by the current parent, private promotion proof
+   for public writes, original hashes and the same 80-op/400-MiB limits. There are
+   at most two forward repairs per destination. These are exceptional recovery
+   commits, not extra daily collection quota or permission to re-encode a producer
+   pack. Already authorized legacy folder retirement can be coalesced in a repair.
+   A repair may use only the exact failed SHA, which must still be the latest
+   acknowledged head for that phase. Rewound/foreign heads and unowned paths
+   stop for operator review. A failed planning read consumes no attempt. Once
+   **either cleanup has been attempted**, exhaustion (`forward_repair_exhausted`)
+   or over-cap repair (`forward_repair_cap`) stops in review, with no automatic
+   v2 restore at either destination. Ordinary post-migration jobs likewise do
+   not automatically undo their publication on repair exhaustion.
+
+   Before either cleanup, an acknowledged migration overlap can be undone only
+   against its journaled parent, deleting exclusively frozen S paths. Both v2
+   inventories and heads must be proven before declaring rollback complete.
+   The same frozen write can be retried with CAS **only on its journaled parent**.
+   Each application-level submission records a fresh opaque marker and retains
+   earlier ones; HTTP-level retries within one SDK call reuse that call's marker.
+   A successful SDK return is not proof. For a submitted write, verify a distinct
+   head, an issued commit-title marker and the complete tree before recording
+   success. The marker identifies our parent-CAS request; corroborate it with
+   the pinned linear Hub history: first entry = head, next = CAS parent, distinct IDs. Even an SDK no-op return goes through this
+   check. A proven owned but corrupt commit is recovery evidence only, never
+   permission for a normal cleanup or promotion. No unresolved request permits
+   retirement or completion. The operator observed on 2026-11-20 that the Hub
+   rejects Git parent expressions (`^1`, `~1`, `^`); never use them here. Missing
+   or inconclusive history is retried; only confirmed conflicts stop in review. A destination still in
+   its overlap phase may repair its own frozen overlap even if its peer has
+   cleaned: no legacy files may be re-added to a destination after *its own*
+   cleanup. Markerless old submissions cannot be silently adopted.
+
+   **Manual recovery after cleanup (owner approval required):** stop all writers
+   and scheduling; preserve both heads, the closed ledger/spool and backups.
+   Resolve each original `v2-final` tag, verify its SHA and complete frozen v2
+   inventory, and independently inspect both live heads. Account for every
+   in-flight write; if an acknowledgement or ownership remains unknown, stop.
+   Prefer finishing verified S forward. If a v2 return is necessary, prepare a
+   separately reviewed plan identifying exact parents, allowed paths, bytes and
+   per-commit limits. Obtain explicit owner approval; do not move tags, force
+   reset branches, delete foreign files or bypass caps. Start with private
+   staging, verify each replacement at its returned SHA before any retirement,
+   then public; verify both final v2 inventories/heads and original tags before
+   considering local retirement. No command here performs that manual recovery.
+   Preserve the incident for individual review if a pending journal prevents
+   retirement. Never edit the ledger or fabricate an acknowledgement.
+   Three identical verification failures on the same byte-identical phase/commit
+   enter the non-destructive terminal `operator-review` job state and return
+   `layout_s_operator_review_required`. Intermediate successful checks do not reset
+   a persistent final-envelope failure. Investigate/fix the verifier/environment,
+   then explicitly acknowledge that review (preview first):
+
+   ```sh
+   uv run --locked kapa-runtime resume-layout-s-review --config runtime.json --release-id layout-s-cutover --dry-run
+   uv run --locked kapa-runtime resume-layout-s-review --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   Each new daily producer freezes the current UTC year when its pack is first built.
+   Same-ID recovery keeps that year even after New Year; never relabel a frozen pack.
+
+   `resume-layout-s-review` verifies both configured destinations against known frozen trees,
+   rechecks both heads immediately before the local decision, refuses changed
+   inventories or pending restoration, and atomically resets only
+   the review counters/job gate. It sends no remote write, changes no frozen intent,
+   and does not declare publication successful. Then retry the ORIGINAL migration
+   command/ID (or `publish-batch --job-id` for a daily S job). Repeated failure will
+   stop again; operator acknowledgement is not schema/secret-policy approval.
+   A completed integrity rollback leaves the job blocked. To deliberately retire
+   that failed migration after investigating and verifying both v2 baselines:
+
+   ```sh
+   uv run --locked kapa-runtime retire-layout-s-migration --config runtime.json --release-id layout-s-cutover --dry-run
+   uv run --locked kapa-runtime retire-layout-s-migration --config runtime.json --release-id layout-s-cutover --apply
+   ```
+
+   This operator-only command verifies journal repo IDs against configured targets
+   and refuses pending restoration, either destination not fully restored, changed
+   baseline bytes, or conflicting/missing `v2-final` targets. It archives the journal
+   and quarantines the failed release in the SAME SQLite transaction as retirement; no evidence/spool/snapshot is deleted. A new migration ID can
+   then start. The same original tagged heads are verified and reused, never moved.
+   A restored default head has a new OID; an explicit retirement receipt binds it to
+   the byte-identical original tagged v2 tree, which is rechecked before reuse.
+5. Inspect both pinned trees and `v2-final` reads. Confirm there is no
+   `data/observations/` or obsolete hash-shard tree at head, current-only explicit
+   README `data_files`, one immutable pack per original producer, and sparse-year /
+   zero-vs-uncollected semantics. Then activate explicitly and query:
+
+   ```sh
+   uv run --locked kapa-runtime activate --config runtime.json --release-id layout-s-cutover --cumulative
+   uv run --locked kapa-runtime query --config runtime.json --lawd-code 11110 --limit 10
+   ```
+
+   Check MCP search and paginated coverage too, including original observation
+   timestamps, producer/run/evidence, cancellations, row multiplicity and provenance.
+   A former producer's self-origin null now resolves to its already trusted
+   publication digest when inherited; this does not create a new observation.
+   Old v2 snapshots remain readable at pinned revisions, but old ACTIVE/rollback
+   still refuses if its exact partitions are no longer served at today's head.
+   Service rollback requires a newly verified S selection/publication, not a tag
+   bypass or relabeling original producers.
+6. Supervise a fresh ADR-0013 state push and a pull into a different empty data root.
+   Verify S query/coverage there. Run the bounded next collection, publish preview,
+   publish, activation and read-only MCP checks before allowing unattended operation.
+   Post-cutover S releases coalesce service/sido/year files, write exact monthly row
+   groups with CDC explicitly off, keep immutable producer packs, and cap each
+   destination's measured delta at 80 operations / 400 MiB. Conservative ordered
+   pair admission reports `plan.deferred_pairs` and increases deferred refresh
+   shortfall; deferred keys retain coverage priority next day. An unexpected actual
+   oversized pair/build stops with `layout_s_actual_pair_budget_exceeded`, preserving
+   collected evidence instead of relabeling, recollecting or splitting a producer.
+
+### Ambiguous legacy batch restoration receipt
+
+`public_restore_journal_mismatch` with reason `public_restore_receipt_ambiguous`
+means the promotion SHA differs from the batch journal's candidate SHA and there
+is no `restored_from_sha`. An unreleased journal format had this shape after a
+restore CAS; a conflicting journal looks identical. Stop all writers and keep
+ACTIVE and both journals. On a closed backup, use the read-only checks below to
+compare the candidate, the recorded promotion SHA and the actual public HEAD.
+At the promotion SHA, compare the **entire** pinned path/size/hash inventory to
+the frozen restore spool and independently verified previous inventory. Record
+both SHAs and all discrepancies for owner review. Even an exact match does not
+authorize journal migration, another CAS, quarantine or clearance. Do not edit
+the receipt; there is no automated recovery for this format.
+
+### Legacy candidate at HEAD but its root cannot be verified
+
+Use this procedure **before cutover** if public candidate verification failed and
+restoration refused. Local ACTIVE still points to the last activated release;
+readers of the Hub default branch see the failed candidate. Do not activate it.
+Stop all writers, keep scheduling disabled, and preserve the closed ledger,
+ACTIVE, manifests, frozen spool and existing backups. Use only a read credential
+and a private incident directory for the checks below.
+
+1. Identify the release and candidate in the **closed backup**, not from the
+   branch name. For example, run `sqlite3 -readonly "$DB"` on the backed-up
+   `state/runtime.sqlite3` and inspect these fields (do not dump payloads):
+
+   ```sql
+   SELECT release_id, json_extract(data,'$.repo_id') AS repo,
+          json_extract(data,'$.public_commit_sha') AS expected_head,
+          json_extract(data,'$.restored_from_sha') AS already_restored_from,
+          json_extract(data,'$.staging_commit_sha') AS staging_sha,
+          json_extract(data,'$.journal_sha256') AS journal_digest
+   FROM public_promotions;
+   SELECT r.release_id, r.state, json_extract(e.value,'$.evidence.commit_sha') AS uploaded_sha,
+          json_extract(e.value,'$.evidence.staging_revision.commit_sha') AS private_sha
+   FROM releases r, json_each(r.guard_evidence) e
+   WHERE r.release_id IN (SELECT release_id FROM public_promotions)
+     AND json_extract(e.value,'$.state')='uploaded-candidate';
+   ```
+
+   Require exactly the expected pending promotion and full candidate SHA, **no
+   restore acknowledgement yet**, and the configured public/private target pair.
+   Verify the promotion digest against the backup. For v2, require the matching
+   `batch_publications` row, its hashed spool document, `public.sha`, both CAS
+   parents and `restore`/`restore_digest` matching that promotion. For a spool-backed
+   v2 journal, `SELECT job_id,json_extract(data,'$.document_blob.sha256') FROM batch_publications;`
+   identifies the document. On the backup, compare `sha256sum "$SPOOL/$DOCUMENT_SHA"`
+   with that digest; `jq '{public,staging,restore_digest}' "$SPOOL/$DOCUMENT_SHA"`
+   shows the pinned phases without dumping payloads. For v1, check
+   the uploaded-candidate receipt and the private staging SHA against the promotion;
+   its `restore_payloads` are the frozen previous bytes, not the failed candidate.
+   Verify the restore inventory (including retained files and attributes) against
+   the last verified public inventory and ledger-pinned previous revision. ACTIVE
+   alone is not a complete retained inventory. Stop if any evidence is missing.
+2. Set `REPO` and `CANDIDATE` from those records. Check live visibility, current
+   HEAD, and the **full path set at that same SHA**, for example:
+
+   ```sh
+   uv run --locked python -I -c 'import sys; from huggingface_hub import HfApi; r,s=sys.argv[1:]; a=HfApi(); i=a.repo_info(r,repo_type="dataset"); assert i.private is False and i.sha==s; print(*sorted(a.list_repo_files(r,repo_type="dataset",revision=s)),sep="\n")' "$REPO" "$CANDIDATE"
+   hf download "$REPO" manifests/release.json --repo-type dataset --revision "$CANDIDATE" --force-download --local-dir "$FRESH_DIR"
+   ```
+
+   If downloaded, check the root with `uv run --locked python -I -c 'import sys; from pathlib import Path; from kapa_runtime.releases.manifest import load_manifest; print(load_manifest(Path(sys.argv[1]))["schema_version"])' "$FRESH_DIR/manifests/release.json"`.
+   `legacy_root_not_found` means a **listed** root returned 404 at the pin;
+   `legacy_root_invalid` means the downloaded root did not parse/validate. Neither
+   alone proves permanent damage. Repeat the pinned read independently in a fresh
+   directory. A timeout, 429, 5xx, auth failure or inconclusive read is not proof
+   of corruption: resolve the read fault before considering any recovery write.
+3. Confirm ownership independently: the recorded candidate SHA must still equal
+   HEAD. Compare the enumerated candidate paths and hashes of all readable files
+   with the verified private staging inventory at its recorded SHA (use the same
+   pinned `hf download` form and `sha256sum` for files). Account for the root
+   discrepancy explicitly. Check prior published roots are v1/v2, the journal
+   belongs to this job, and neither the ledger nor either tree indicates S. An
+   unexpected path, unexplained difference, changed HEAD, ambiguous ownership or
+   any S binding stops this legacy procedure. Never use a title or listing alone.
+4. **Approval boundary: no write.** If root damage persists, give the owner the
+   two pins, verification results and exact proposed parent/path/hash delta.
+   Request a separately reviewed, parent-CAS repair plan; verify replacement
+   bytes at pinned staging before any retirement and verify the resulting public
+   SHA before local finalization. Recheck both heads before execution. Do not
+   force-reset, delete the root to make the guard pass, edit the ledger, clear the
+   journal, or start a new ID. A manual commit creates a new HEAD: its verified
+   SHA and the outstanding local journal need explicit reconciliation in that
+   approved plan, not a blind retry on the new HEAD. No automatic recovery command
+   is provided. If the original pinned root becomes readable and proves legacy without a write, retry
+   the **original command with the same ID** under supervision. This procedure is
+   not a way back to v2 after S cleanup.
+
+S uses separate fixed data/selection contracts and bounded expansion checks. The
+transaction verifier limits canonical payload **per file** to 256 MiB, not across
+national current data. Large months split deterministically into month-aligned
+row groups below decoded group/column bounds; CDC remains off. Current buckets
+also split before encoded or decoded per-file limits. Proof scans stream bounded
+batches, with exact canonical multiset sorting in disposable disk-backed SQLite;
+reserve temporary disk proportional to the selected logical proof input. Current
+construction spills across service/sido/year bases. Archive audit retains a
+256-MiB aggregate bound for canonical observation metadata, not transaction rows.
+S queries verify only needed service/sido/year files (all buckets in each closure)
+pre/post and all selection metadata; they report `query-current-files-pre-post`.
+Coverage-only calls report `selection-metadata-pre-post`, with no transaction-row
+verification claim. Unread data-file corruption is not checked; broad publication
+and maintenance still verify the entire current/archive inventory. V2 read policy
+is unchanged. Query proof scratch is removed and never changes snapshot/ledger or
+credentials. These bounds and the synthetic RSS regression do not authorize cap
+raises or establish production throughput for national coverage. Selection remains limited to 64 MiB stored and
+canonical decoded payload per sido, 256 MiB aggregate metadata, 250,000 keys and
+16,384 explicit physical refs. Overflow uses persisted SHA-256 business-identity
+first-byte intervals; normal files retain the short unbucketed path. Empty interval
+starts persist and are never silently merged. New permanent withdrawals block
+routine publication with `layout_s_withdrawal_maintenance_required`: the exceptional
+owner-authorized immutable-pack maintenance rewrite is not exposed by the daily or
+migration command. No withdrawal is treated as ordinary layout retirement.

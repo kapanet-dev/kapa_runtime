@@ -21,7 +21,7 @@ from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import dumps_manifest, manifest_digest, relative_path
+from .releases.manifest import manifest_digest, relative_path
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import materialize
 from .storage.parquet import _safe_path
@@ -240,7 +240,7 @@ def _remote_stream(writer, settings, head, name, expected, *, error_code='state_
         hub._clean_download(cache, writer.repo_id, head, name, info, downloaded)
 
 
-def _scan_parquet(path, secrets):
+def _scan_parquet(path, secrets, name=None):
     """Reuse the release scanner's schema/expansion limits, decoding one batch."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -248,7 +248,21 @@ def _scan_parquet(path, secrets):
     try:
         with _local_stream(path) as source:
             reader = pq.ParquetFile(source)
-            if runtime_schema_version(reader.schema_arrow) is None:
+            s_name = None
+            if isinstance(name, str) and name.startswith('accumulation/frozen/'):
+                for prefix in ('data/current/', 'data/releases/', 'manifests/selection/'):
+                    marker = '/' + prefix
+                    if marker in name:
+                        s_name = prefix + name.split(marker, 1)[1]
+                        break
+            if s_name is not None:
+                from .releases.layout_s import physical_schema
+                valid = physical_schema(s_name, reader.schema_arrow)
+                for value in (reader.schema_arrow.metadata or {}).values():
+                    scan_secret_payload(value, 'state-parquet-metadata', secrets)
+            else:
+                valid = runtime_schema_version(reader.schema_arrow) is not None
+            if not valid:
                 raise hub.PublishError('Parquet schema outside runtime allowlist', reason='local_scan')
             hub._check_parquet_expansion(reader.metadata)
             rows = string_bytes = 0
@@ -281,20 +295,25 @@ def _scan_overlap(secrets):
 
 def _stage_source(source, target, name, secrets):
     """Freeze and scan one file; retain only its path, size and hash in memory."""
+    with _local_stream(source) as stream, target.open('xb') as output:
+        result = _stage_stream(stream, output, secrets)
+    if name.casefold().endswith('.parquet'):
+        _scan_parquet(target, secrets, name)
+    return result
+
+
+def _stage_stream(stream, output, secrets):
     overlap = _scan_overlap(secrets)
     block = max(IO_BUFFER, overlap)
     tail, size, hasher = b'', 0, hashlib.sha256()
-    with _local_stream(source) as stream, target.open('xb') as output:
-        while chunk := stream.read(block):
-            size += len(chunk)
-            if size > MAX_FILE:
-                raise StateBundleError('state_file_oversize_or_special')
-            scan_secret_payload(tail + chunk, 'state-bytes', secrets)
-            hasher.update(chunk)
-            output.write(chunk)
-            tail = (tail + chunk)[-overlap:]
-    if name.casefold().endswith('.parquet'):
-        _scan_parquet(target, secrets)
+    while chunk := stream.read(block):
+        size += len(chunk)
+        if size > MAX_FILE:
+            raise StateBundleError('state_file_oversize_or_special')
+        scan_secret_payload(tail + chunk, 'state-bytes', secrets)
+        hasher.update(chunk)
+        output.write(chunk)
+        tail = (tail + chunk)[-overlap:]
     return {'sha256': hasher.hexdigest(), 'size': size}
 
 
@@ -484,6 +503,11 @@ def _reconstruct(settings, api):
             return manifest
 
         def producers(manifest, load):
+            if manifest['schema_version'] == 'kapa-runtime-release/3':
+                # S explicitly carries all retained producer packs. Publication
+                # bindings still come from the restored trusted manifests/ledger;
+                # do not recursively materialize every historical daily root.
+                return set()
             resolved = resolve_snapshot(manifest, load)
             return {part['producer_release_id'] for part in resolved.get('selected_partitions', [])
                     if part['producer_release_id'] != manifest['release_id']}
@@ -496,30 +520,51 @@ def _reconstruct(settings, api):
         for rid in sorted(needed):
             published(rid)
 
-        # Built jobs bind the unpublished manifest; a committed publication can
-        # still have a built job until journal finalization, and was restored above.
-        for row in store._connection.execute("SELECT job_id,data FROM collection_jobs WHERE state='built'"):
+        # Pending jobs bind the unpublished manifest, including terminal review
+        # jobs whose explicit resume must retain the exact frozen snapshot. A
+        # committed publication may remain built until journal finalization.
+        for row in store._connection.execute(
+                "SELECT job_id,data FROM collection_jobs WHERE state IN ('built','operator-review')"):
             rid, data = p._id(row[0]), json.loads(row[1])
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
             final_candidate = None
             if manifest_digest(manifest) != data['snapshot_digest']:
-                # A journaled final envelope may be installed before the built
-                # job transitions. Reconstruct its candidate from the frozen
-                # manifest, only if the journal binds both exact documents.
+                # Final envelope installed but ledger still at validated: the
+                # frozen journal must bind BOTH documents, not just this ID.
                 from .releases.batch import _load
-                has_journal = store._connection.execute(
+                # A built job need not have begun publication. In a fresh ledger
+                # even the journal table is absent, so no exception is authorized.
+                p._require(store._connection.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
-                ).fetchone()
-                journal = _load(store, rid) if has_journal else None
+                ).fetchone(), 'frozen_manifest_changed')
+                journal = _load(store, rid)
+                schema = manifest['schema_version']
                 frozen = journal.get('manifest') if journal else None
-                p._require(isinstance(frozen, dict) and frozen.get('release_id') == manifest['release_id'] == rid
-                           and frozen.get('schema_version') == manifest['schema_version'] == 'kapa-runtime-release/2'
-                           and manifest == journal.get('final_manifest')
-                           and manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
-                final_candidate = dumps_manifest(frozen).encode()
-            hashes = {ref['path']: ref['sha256'] for ref in manifest.get('coverage_shards', [])}
+                final = journal.get('final_manifest') if journal else None
+                p._require(isinstance(frozen, dict) and isinstance(final, dict) and
+                           frozen.get('release_id') == manifest['release_id'] == rid and
+                           frozen.get('schema_version') == schema and (
+                               (schema == 'kapa-runtime-release/2' and 'kind' not in journal) or
+                               (schema == 'kapa-runtime-release/3' and journal.get('kind') == 'layout-s')) and
+                           manifest_digest(final) == manifest_digest(manifest) and
+                           manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
+                if schema == 'kapa-runtime-release/2':
+                    from .releases.batch import _v2_final_pins
+                    from .releases.manifest import dumps_manifest
+                    _v2_final_pins(journal, final)
+                    # Rebuild the *final* local snapshot, including its hash-bound
+                    # candidate file, so publishing need not rewrite either manifest.
+                    final_candidate = dumps_manifest(frozen).encode()
+                else:
+                    manifest = frozen
+            hashes = {ref['path']: ref['sha256'] for ref in
+                      manifest.get('coverage_shards', []) + manifest.get('selection_files', [])}
+            if manifest['schema_version'] == 'kapa-runtime-release/3':
+                hashes.update({entry['path']: entry['sha256']
+                               for entry in resolve_snapshot_inventory(manifest, lambda name: _frozen_bytes(
+                                   settings, rid, name, hashes[name]))})
             def load(name):
                 if final_candidate is not None and name == 'manifests/release.json':
                     return final_candidate
@@ -644,6 +689,28 @@ def _checkpoint(settings, writer, head, mode):
     path = settings.data_root / CHECKPOINT
     _safe_path(path)
     _atomic_write(path, encoded({'repo': writer.repo_id, 'head': head, 'mode': mode}))
+
+
+def _write_head(settings, writer, mode):
+    # Configuration may omit the market roles. Historical repo evidence and
+    # the pinned remote tree are independent fences, including on initial push.
+    market = settings.hf_repos.get('market')
+    if market and writer.repo_id in {f'{settings.hf_namespace}/{n}' for n in
+            (market, settings.hf_staging_names.get('market', market + '-staging'))}:
+        raise StateBundleError('state_market_destination_refused')
+    head, tree = writer._head_tree()  # includes the private visibility check
+    if 'manifests/release.json' in tree or any(n.startswith(('data/', 'manifests/coverage/',
+                                                             'manifests/selection/')) for n in tree):
+        raise StateBundleError('state_market_destination_refused')
+    _start_transfer(settings, writer, head, tree, mode)
+    _safe_path(settings.state_db)
+    if not settings.state_db.is_file():
+        raise StateBundleError('state_local_ledger_required')
+    with StateStore(settings.state_db) as store:
+        if store.s_bound(writer.repo_id) or store._connection.execute(
+                'SELECT 1 FROM repository_evidence WHERE repo_id=?', (writer.repo_id,)).fetchone():
+            raise StateBundleError('state_market_destination_refused')
+    return head, tree
 
 
 def _start_transfer(settings, writer, head, tree, mode):
@@ -876,12 +943,10 @@ def push(settings, *, initial=False, repack=False, api=None):
     with exclusive(settings):
         auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
-        writer._private()
-        head, tree = writer._head_tree()
         if initial and repack:
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
-        _start_transfer(settings, writer, head, tree, mode)
+        head, tree = _write_head(settings, writer, mode)
         previous = (validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
                                                      auth, writer.repo_id, StateBundleError))
                     if INDEX in tree else None)
@@ -956,9 +1021,7 @@ def gc(settings, *, api=None):
     with exclusive(settings):
         auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
-        writer._private()
-        head, tree = writer._head_tree()
-        _start_transfer(settings, writer, head, tree, 'gc')
+        head, tree = _write_head(settings, writer, 'gc')
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
         index = validate_index(state_auth.verify(_read(writer, settings, head, INDEX),

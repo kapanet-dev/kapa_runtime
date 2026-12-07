@@ -55,7 +55,7 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                         store.migrate_jobs()
                         stranded = store._connection.execute(
                             "SELECT 1 FROM collection_jobs WHERE state IN "
-                            "('preparing','running','paused','built') LIMIT 1").fetchone()
+                            "('preparing','running','paused','built','operator-review') LIMIT 1").fetchone()
                         p._require(not stranded, 'resume_existing_job_required')
                     policy['fixture_evidence'] = evidence
                     p._json_write(settings.data_root / 'operator-policy.json', policy)
@@ -63,14 +63,18 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                 job = p._id(pending.read_text(encoding='utf-8').strip())
             else:
                 # Planning is coverage-aware and retains refresh/backfill/audit lanes.
-                accumulation.plan(settings, clock=clock)
+                accumulation.plan(settings, clock=clock, new_job=True)
                 job = 'daily-' + clock().strftime('%Y%m%d-%H%M%S')
                 _atomic_write(pending, job.encode())
             from .storage.state import StateStore
             with StateStore(settings.state_db) as store:
                 release = store.get_release(job)
+                # Only this frozen publication may skip collection. publish_batch
+                # checks the journal, parent and terminal review/restore gates.
+                publishing = store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'").fetchone() and store._connection.execute(
+                    'SELECT 1 FROM batch_publications WHERE job_id=?', (job,)).fetchone()
             already_published = release and release['state'] in ('published', 'active')
-            result = ({'state': 'validated'} if already_published else
+            result = ({'state': 'validated'} if already_published or publishing else
                       accumulation.collect_batch(settings, job_id=job, clock=clock))
             if result.get('state') == 'paused':
                 return {'state': 'paused', 'job_id': job, 'exit_code': 0}
@@ -89,10 +93,13 @@ def _daily_run(settings, *, fixture_revision=None, clock):
         except (KeyboardInterrupt, SystemExit):
             _atomic_write(stop, b'daily_run_interrupted; operator investigation required\n')
             raise
-        except Exception:
+        except Exception as exc:
             # Never persist arbitrary upstream exception text or credentials.
-            _atomic_write(stop, b'daily_run_failed; operator investigation required\n')
-            return {'state': 'failed', 'error_code': 'daily_run_failed', 'exit_code': 1}
+            code = 'daily_run_failed'
+            if isinstance(exc, p.PipelineError) and exc.error_code == 'layout_s_pair_budget_exceeded':
+                code = 'layout_s_pair_budget_exceeded'
+            _atomic_write(stop, f'{code}; operator investigation required\n'.encode())
+            return {'state': 'failed', 'error_code': code, 'exit_code': 1}
     finally:
         os.close(fd)
         lock.unlink()

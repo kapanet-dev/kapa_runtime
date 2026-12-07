@@ -21,10 +21,10 @@ class ActiveSnapshotError(ValueError):
     """Fixed, value-free read failure."""
 
 
-def verify_local(root, manifest, *, inventory=None):
+def verify_local(root, manifest, *, inventory=None, entries=None):
     """Check the complete file inventory, bytes, schema and row counts."""
-    if manifest['schema_version'] == 'kapa-runtime-release/2':
-        (inventory if inventory is not None else SnapshotInventory(root, manifest)).verify()
+    if manifest['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
+        (inventory if inventory is not None else SnapshotInventory(root, manifest)).verify(entries)
         return
     _safe_path(root)
     version = manifest["data_schema_version"]
@@ -63,9 +63,10 @@ def search_active(settings, filters, *, limit=100, cursor=None, coverage_only=Fa
             raise ValueError
         root = settings.snapshots_dir / release_id
         query = TransactionQuery(root, data_schema_version=manifest['data_schema_version'],
-            manifest=manifest if manifest['schema_version'] == 'kapa-runtime-release/2' else None,
+            manifest=manifest if manifest['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3') else None,
             metadata_budget=metadata_budget, root_metadata_bytes=root_metadata_bytes)
-        verify_local(root, manifest, inventory=query.inventory)
+        verify_local(root, manifest, inventory=query.inventory,
+                     entries=[] if query.inventory is not None and query.inventory.is_s else None)
     except Exception:
         raise ActiveSnapshotError("active_snapshot_unverified") from None
     try:
@@ -107,20 +108,29 @@ def search_active(settings, filters, *, limit=100, cursor=None, coverage_only=Fa
         raise ActiveSnapshotError("active_snapshot_unverified") from None
     except Exception:
         # A read may fail before post-verification (including Arrow/DuckDB IO).
-        # Recheck integrity before treating the original error as invalid input.
+        # Recheck the same S file closure before treating a scanner failure as
+        # invalid input; never widen an error-path proof to unrelated files.
         try:
-            verify_local(root, manifest, inventory=query.inventory)
+            verify_local(root, manifest, inventory=query.inventory,
+                     entries=(getattr(query, 'integrity_entries', None) or [])
+                     if query.inventory is not None and query.inventory.is_s else None)
         except Exception:
             raise ActiveSnapshotError("active_snapshot_unverified") from None
         raise
     # Detect changes during the search before releasing rows to the caller.
     try:
-        verify_local(root, manifest, inventory=query.inventory)
+        verify_local(root, manifest, inventory=query.inventory,
+                     entries=[] if query.inventory is not None and query.inventory.is_s else None)
     except Exception:
         raise ActiveSnapshotError("active_snapshot_unverified") from None
-    result.update(release_state="active", verification={"complete": True, "hashes_verified": True,
-                  "rows_verified": True, "scope": "full-current-inventory-pre-post",
-                  "archive_checked": False, "files_checked": len(query.inventory.entries) if query.inventory else len(manifest["files"])})
+    scope = 'full-current-inventory-pre-post'
+    checked = len(query.inventory.entries) if query.inventory else len(manifest['files'])
+    if query.inventory is not None and query.inventory.is_s:
+        scope = 'selection-metadata-pre-post' if coverage_only else 'query-current-files-pre-post'
+        checked = result.get('verification', {}).get('files_checked', 0)
+    result.update(release_state='active', verification={'complete': True, 'hashes_verified': True,
+                  'rows_verified': not coverage_only or scope == 'full-current-inventory-pre-post', 'scope': scope,
+                  'archive_checked': False, 'files_checked': checked})
     result.update(snapshot_id=manifest['release_id'], snapshot_digest=manifest_digest(manifest),
                   public_revisions=manifest['hugging_face_revisions'], legal_verified=False)
     return manifest, result

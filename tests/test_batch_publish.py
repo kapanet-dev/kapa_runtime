@@ -46,7 +46,8 @@ def publication(setup, monkeypatch):
         store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
-        return _HubWriter(api, 'owner', 'data-staging' if staging else 'data', role='market',
+        name = settings.hf_repos['market']
+        return _HubWriter(api, 'owner', settings.hf_staging_names.get('market', name + '-staging') if staging else name, role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -140,6 +141,56 @@ def test_lost_response(publication, crash):
     result = publish_batch(settings, job_id='B', api=api)
     assert result['state'] == 'published'
     assert len(api.commits) == 4
+
+
+def forbid_hub_writes(api, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail('unexpected Hub write during recovery')
+    for name in ('create_repo', 'create_commit', 'create_tag', 'delete_tag', 'delete_repo', 'update_repo_settings'):
+        monkeypatch.setattr(api, name, forbidden, raising=False)
+
+
+@pytest.mark.parametrize('damage,code', [('missing', 'publication_target_unavailable'),
+                                          ('renamed', 'publication_target_changed')])
+def test_v2_journal_never_creates_resume_targets(publication, monkeypatch, damage, code):
+    settings, api = publication
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as fault:
+        fault.setattr(api, 'create_commit', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    if damage == 'missing':
+        del api.repos['owner/data-staging']
+    else:
+        settings = replace(settings, hf_staging_names={'market': 'other-staging'})
+    forbid_hub_writes(api, monkeypatch)
+    with pytest.raises(a.p.PipelineError, match='^' + code + '$'):
+        publish_batch(settings, job_id='B', api=api)
+
+
+@pytest.mark.parametrize('method', ['repo_info', 'list_repo_files'])
+@pytest.mark.parametrize('status,reason', [(429, 'hub_rate_limited'), (503, 'hub_server'), (None, 'hub_network')])
+def test_v2_target_preflight_preserves_transient_reason(tmp_path, monkeypatch, method, status, reason):
+    import httpx
+    from kapa_runtime.releases.batch import _existing_v2_targets
+    api = MultiRepoApi()
+    api.create_repo('owner/staging', private=True)
+    def secrets():
+        return [Secret('TESTKEY-not-real')]
+    staging = _HubWriter(api, 'owner', 'staging', role='market', secret_values=secrets)
+    public = _HubWriter(api, 'owner', 'market', role='market', secret_values=secrets)
+    journal = dict(staging=dict(repo=staging.repo_id), public=dict(repo=public.repo_id))
+    def unavailable(*args, **kwargs):
+        if status is None:
+            raise httpx.ConnectTimeout('private diagnostic')
+        request = httpx.Request('GET', 'https://example.invalid')
+        raise httpx.HTTPStatusError('private diagnostic', request=request, response=httpx.Response(status, request=request))
+    monkeypatch.setattr(api, method, unavailable)
+    forbid_hub_writes(api, monkeypatch)
+    with StateStore(tmp_path / 'ledger.sqlite') as store, pytest.raises(PublishError) as error:
+        _existing_v2_targets(store, journal, staging, public, tmp_path / 'cache')
+    assert error.value.reason == reason and str(error.value) == 'Publication target check failed'
 
 
 def test_rate_limit_stops_and_resumes(publication):
@@ -279,6 +330,124 @@ def test_public_verification_failure_restores_or_blocks(publication, monkeypatch
         assert bool(store._connection.execute('SELECT 1 FROM batch_publications').fetchone()) == restore_fails
     if not restore_fails:
         assert api.repos['owner/data']['files'] == before
+
+
+@pytest.fixture
+def pending_batch_restore(publication, monkeypatch):
+    settings, api = publication
+    verify = _HubWriter.verify
+
+    def failed(self, sha, manifest, *args, **kwargs):
+        report = verify(self, sha, manifest, *args, **kwargs)
+        if self.repo_id == 'owner/data' and manifest['release_id'] == 'B':
+            return replace(report, errors=('fixture',))
+        return report
+
+    def interrupt(self):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as fault:
+        fault.setattr(_HubWriter, 'verify', failed)
+        fault.setattr(_HubWriter, '_restore_journal', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    return settings, api
+
+
+@pytest.mark.parametrize('command', ['publish', 'activate'])
+@pytest.mark.parametrize('damage', ['missing_table', 'missing_row', 'wrong_inventory', 'wrong_sha'])
+def test_batch_restore_checks_journals_before_writing(pending_batch_restore, command, damage):
+    from kapa_runtime.releases.batch import _load, _save
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        promotion = store.promotion('B')
+        release = store.get_release('B')
+        if damage == 'missing_table':
+            store._connection.execute('DROP TABLE batch_publications')
+        elif damage == 'missing_row':
+            store._connection.execute('DELETE FROM batch_publications')
+        else:
+            journal = _load(store, 'B')
+            if damage == 'wrong_sha':
+                journal['public']['sha'] = 'f' * 40
+            else:
+                journal.update(restore=[], restore_digest=inventory_digest([]))
+            _save(store, 'B', journal)
+    active = settings.active_manifest.read_bytes()
+    commits = len(api.commits)
+    code = 'public_restore_batch_journal_required' if damage.startswith('missing') else 'public_restore_journal_mismatch'
+    with pytest.raises(a.p.PipelineError, match='^' + code + '$'):
+        getattr(a.p, command)(settings, release_id='B', api=api)
+    assert len(api.commits) == commits
+    assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('B') == release and store.promotion('B') == promotion
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
+
+
+@pytest.mark.parametrize('blocked', [False, True], ids=['built', 'blocked-before-journal-cleanup'])
+def test_old_restoration_receipt_requires_review(pending_batch_restore, monkeypatch, capsys, blocked):
+    from kapa_runtime import cli
+    settings, api = pending_batch_restore
+    # Reproduce the old checkpoint: actual restore CAS acknowledged, but only
+    # the new HEAD (not the original candidate) was saved in the promotion.
+    with StateStore(settings.state_db) as store:
+        pending = store.promotion('B')
+        authority = store._restoration_authority('B', pending['repo_id'])
+        writer = a.p._publisher(settings, api, restoration=authority)
+        pending['public_commit_sha'] = writer._restore_journal()
+        store.save_promotion('B', pending)
+        if blocked:
+            store.transition_release('B', 'quarantined', {'reason': 'public_verification_failed_restored'})
+            store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id='B'")
+        before = list(store._connection.iterdump())
+    active = settings.active_manifest.read_bytes()
+    forbid_hub_writes(api, monkeypatch)
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda *args: settings)
+    assert cli.main(['activate', '--release-id', 'B']) == 1
+    assert json.loads(capsys.readouterr().out) == dict(status='error',
+        error_code='public_restore_journal_mismatch', reason='public_restore_receipt_ambiguous')
+    with StateStore(settings.state_db) as store:
+        assert list(store._connection.iterdump()) == before
+    assert settings.active_manifest.read_bytes() == active
+
+
+def test_blocked_batch_with_matching_candidate_cannot_restore(pending_batch_restore, monkeypatch):
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id='B'")
+        before = list(store._connection.iterdump())
+    forbid_hub_writes(api, monkeypatch)
+    with pytest.raises(a.p.PipelineError, match='^public_restore_journal_mismatch$') as error:
+        a.p.activate(settings, release_id='B', api=api)
+    assert not isinstance(error.value, a.p.AmbiguousRestoreReceipt)
+    with StateStore(settings.state_db) as store:
+        assert list(store._connection.iterdump()) == before
+
+
+def test_batch_restore_cleanup_is_atomic(pending_batch_restore):
+    import sqlite3
+    settings, api = pending_batch_restore
+    with StateStore(settings.state_db) as store:
+        release = store.get_release('B')
+        store._connection.execute("CREATE TRIGGER cleanup_fault BEFORE DELETE ON batch_publications "
+                                  "BEGIN SELECT RAISE(ABORT, 'cleanup fault'); END")
+    with pytest.raises(sqlite3.IntegrityError, match='cleanup fault'):
+        a.p.activate(settings, release_id='B', api=api)
+    count = len(api.commits)
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('B')['public_commit_sha'] == api.repos['owner/data']['sha']
+        assert store.get_release('B') == release
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'built'
+        assert store._connection.execute("SELECT 1 FROM batch_publications WHERE job_id='B'").fetchone()
+        store._connection.execute('DROP TRIGGER cleanup_fault')
+    with pytest.raises(a.p.PipelineError, match='^public_promotion_restored_quarantined$'):
+        a.p.activate(settings, release_id='B', api=api)
+    assert len(api.commits) == count
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('B') is None and store.get_release('B')['state'] == 'quarantined'
+        assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'blocked'
+        assert not store._connection.execute("SELECT 1 FROM batch_publications WHERE job_id='B'").fetchone()
 
 
 def test_private_visibility_refusal(publication):

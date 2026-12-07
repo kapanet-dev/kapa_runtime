@@ -15,7 +15,7 @@ from huggingface_hub.errors import RepositoryNotFoundError
 
 from kapa_runtime import pipeline as p
 from kapa_runtime.config import RuntimeSettings
-from kapa_runtime.releases.hf import _HubWriter
+from kapa_runtime.releases.hf import _HubWriter, PublishError
 from kapa_runtime.releases.manifest import dump_manifest, load_manifest
 from kapa_runtime.storage.state import StateStore
 from test_hf_publish import FakeSecret, manifest_for
@@ -100,13 +100,23 @@ def test_private_verification_precedes_public_promotion(settings, failure):
         assert manifest['hugging_face_revisions'][0]['repo_id'] == 'owner/data'
         assert api.commits[0][2] == api.commits[1][2]
         p.activate(settings, release_id='r1', api=api)
+    elif failure == 'public_verify':
+        # A persistent read fault also prevents proving this is still a legacy
+        # destination. Preserve the pending restore rather than blindly deleting.
+        with pytest.raises(PublishError) as error:
+            p.publish(settings, release_id='r1', api=api)
+        assert error.value.reason == 'layout_s_legacy_writer_refused'
+        assert len([c for c in api.commits if c[0] == 'owner/data']) == 1
+        with StateStore(settings.state_db) as store:
+            assert store.promotion('r1') is not None
+        api.failure = None
+        with pytest.raises(p.PipelineError, match='public_promotion_restored_quarantined'):
+            p.publish(settings, release_id='r1', api=api)
+        assert api.repos['owner/data']['files'] == {}
     else:
         with pytest.raises(p.PipelineError):
             p.publish(settings, release_id='r1', api=api)
-        public = [c for c in api.commits if c[0] == 'owner/data']
-        assert len(public) == (0 if failure == 'staging_verify' else 2)
-        if public:
-            assert public[-1][2] == {}
+        assert not [c for c in api.commits if c[0] == 'owner/data']
         with StateStore(settings.state_db) as store:
             assert store.get_release('r1')['state'] == 'quarantined'
     assert api.repos['owner/data-staging']['private'] is True
@@ -197,17 +207,84 @@ def test_failed_public_candidate_restores_previous_active_inventory(settings):
     active = settings.active_manifest.read_bytes()
     collected(settings, 'r2')
     p.build(settings, release_id='r2')
-    # Fail only the new public commit, not the old revision verification.
+    # While the failed candidate's pinned root is unreadable, even a journaled
+    # restoration must wait: it cannot prove the target is still legacy.
+    candidate = format(4, '040x')
     original = api.hf_hub_download
     def download(repo, name, *, revision, **kwargs):
-        if repo == 'owner/data' and revision == format(4, '040x'):
+        if repo == 'owner/data' and revision == candidate:
             raise OSError('synthetic candidate failure')
         return original(repo, name, revision=revision, **kwargs)
     api.hf_hub_download = download
-    with pytest.raises(p.PipelineError, match='public_promotion_restored_quarantined'):
+    with pytest.raises(PublishError) as error:
+        p.publish(settings, release_id='r2', api=api)
+    assert error.value.reason == 'layout_s_legacy_writer_refused'
+    assert api.repos['owner/data']['sha'] == candidate
+    assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('r2')['public_commit_sha'] == candidate
+
+    api.hf_hub_download = original
+    with pytest.raises(p.PipelineError, match='^public_promotion_restored_quarantined$'):
         p.publish(settings, release_id='r2', api=api)
     assert api.repos['owner/data']['files'] == inventory
     assert settings.active_manifest.read_bytes() == active
+    with StateStore(settings.state_db) as store:
+        assert store.get_release('r2')['state'] == 'quarantined'
+        assert store.promotion('r2') is None
+
+
+@pytest.mark.parametrize('damage,reason', [('listed_404', 'legacy_root_not_found'),
+                                          ('bad_json', 'legacy_root_invalid')])
+def test_permanent_legacy_root_damage_refuses_same_id_without_writes(settings, monkeypatch, damage, reason):
+    settings = public_build(settings)
+    api = MultiRepoApi()
+    p.publish(settings, release_id='r1', api=api)
+    p.activate(settings, release_id='r1', api=api)
+    active = settings.active_manifest.read_bytes()
+    collected(settings, 'r2')
+    p.build(settings, release_id='r2')
+    commit, download = api.create_commit, api.hf_hub_download
+    candidate = None
+    root = 'manifests/release.json'
+
+    def promote(repo, **kwargs):
+        nonlocal candidate
+        result = commit(repo, **kwargs)
+        if repo == 'owner/data':
+            candidate = result.oid
+            if damage == 'bad_json':
+                api.repos[repo]['files'][root] = api.history[repo, candidate][root] = b'not JSON'
+        return result
+
+    def read(repo, name, *, revision, **kwargs):
+        if damage == 'listed_404' and (repo, revision, name) == ('owner/data', candidate, root):
+            request = httpx.Request('GET', 'https://example.invalid')
+            raise httpx.HTTPStatusError('missing', request=request, response=httpx.Response(404, request=request))
+        return download(repo, name, revision=revision, **kwargs)
+
+    monkeypatch.setattr(api, 'create_commit', promote)
+    monkeypatch.setattr(api, 'hf_hub_download', read)
+    # Interrupt after the actual candidate verification failure, before its restore.
+    with monkeypatch.context() as fault:
+        def interrupt(self):
+            raise SimulatedProcessExit
+        fault.setattr(_HubWriter, '_restore_journal', interrupt)
+        with pytest.raises(SimulatedProcessExit):
+            p.publish(settings, release_id='r2', api=api)
+    assert root in api.list_repo_files('owner/data', revision=candidate)
+    with StateStore(settings.state_db) as store:
+        assert store.promotion('r2')['public_commit_sha'] == candidate
+        before = list(store._connection.iterdump())
+    writes = len(api.commits)
+    for _ in range(2):
+        with pytest.raises(PublishError, match='legacy write refused') as error:
+            p.publish(settings, release_id='r2', api=api)
+        assert error.value.reason == reason
+        assert len(api.commits) == writes and api.repos['owner/data']['sha'] == candidate
+        assert settings.active_manifest.read_bytes() == active
+        with StateStore(settings.state_db) as store:
+            assert list(store._connection.iterdump()) == before
 
 
 @pytest.mark.parametrize('fail', [False, True])

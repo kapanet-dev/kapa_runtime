@@ -49,6 +49,12 @@ class PipelineError(ValueError):
         self.error_code = code
 
 
+class AmbiguousRestoreReceipt(PipelineError):
+    """A pre-deployment receipt and a conflicting journal have the same shape."""
+    def __init__(self):
+        super().__init__('public_restore_journal_mismatch')
+
+
 def _require(condition, code):
     if not condition:
         raise PipelineError(code)
@@ -385,6 +391,24 @@ def _verify_workspace(settings, manifest):
 
 
 def _verify_local(root, manifest):
+    if manifest.get('schema_version') == 'kapa-runtime-release/3':
+        from .releases.layout_s import verify, inventory
+        _safe_path(root)
+        expected = {f['path'] for f in inventory(manifest) if f['path'].endswith('.parquet')}
+        def load_s(name):
+            return root / relative_path(name)
+        actual = set()
+        for path in root.rglob('*'):
+            _safe_path(path)
+            if path.is_file() and path.suffix == '.parquet':
+                actual.add(path.relative_to(root).as_posix())
+        _require(expected == actual, 'snapshot_file_set_mismatch')
+        from .storage.s_stream import checked_source
+        for f in inventory(manifest):
+            with checked_source(load_s(f['path'])) as (stream, size):
+                _require(hashlib.file_digest(stream, 'sha256').hexdigest() == f['sha256'], 'local_hash_mismatch')
+        verify(manifest, load_s, archive=True)
+        return
     version = manifest.get("data_schema_version", "kapa-runtime-data/2")
     expected_schema = schema_for(version)
     from .releases.snapshot import inventory
@@ -537,6 +561,20 @@ class _HubApi:
     def __getattr__(self, name):
         return getattr(self.api, name)
 
+    def commit_prefix(self, repo_id, *, revision, repo_type, token):
+        # list_repo_commits eagerly exhausts pagination and exposes no limit.
+        # Use its pinned dataset endpoint and lazy SDK paginator, never request
+        # a later page after obtaining the pair. Do not rely on an undocumented
+        # server-side page-size parameter.
+        from itertools import islice
+        from types import SimpleNamespace
+        from huggingface_hub.hf_api import paginate
+        from .releases.manifest import SHA
+        _require(repo_type == 'dataset' and SHA.fullmatch(revision), 'pinned_dataset_required')
+        items = paginate(f'{self.api.endpoint}/api/datasets/{repo_id}/commits/{revision}',
+                         headers=self.api._build_hf_headers(token=token), params={})
+        return [SimpleNamespace(commit_id=item.get('id'), title=item.get('title')) for item in islice(items, 2)]
+
     def hf_hub_download(self, *args, **kwargs):
         return hf_hub_download(*args, **kwargs)
 
@@ -617,6 +655,25 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
             published.append((preferred, order[0], row["release_id"], manifest))
     owners = {}
     immutable_evidence = {}
+    producer_paths = {}
+    trusted_origins = {rid: m for _, _, rid, m in published}
+    resolved_origins = {}
+    partition_paths = {}
+    origin_bindings = {}
+    def resolved_origin(rid, m):
+        if rid not in resolved_origins:
+            from .releases.manifest_v2 import resolve_snapshot
+            resolved = resolve_snapshot(m, lambda name: read_metadata(
+                settings.snapshots_dir / rid / relative_path(name), as_bytes=True))
+            resolved_origins[rid] = resolved
+            partition_paths[rid] = {f['path']: part for part in resolved.get('selected_partitions', [])
+                                    for f in part['files']}
+        return resolved_origins[rid]
+    def origin_binding(rid):
+        if rid not in origin_bindings:
+            from .releases.snapshot import published_digest
+            origin_bindings[rid] = published_digest(store, rid)
+        return origin_bindings[rid]
     for _, _, release_id, manifest in sorted(published):
         row = store.get_release(release_id)
         removed = set()
@@ -645,28 +702,46 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                 removed.add(evidence['removed_path'])
         from .releases.snapshot import inventory, published_digest
         entries = inventory(manifest, settings.snapshots_dir / release_id)
+        if manifest['schema_version'] == 'kapa-runtime-release/3':
+            # Derived current/selection/control paths are governed by the latest root,
+            # not retained as historical observations. Packs retain one producer.
+            entries = [{n: ref[n] for n in ('path', 'sha256', 'rows')}
+                       for ref in manifest['release_packs']]
         entries = entries + [dict(path=r['path'], sha256=r['sha256'], rows=0)
                              for r in manifest.get('coverage_shards', [])]
         for entry in entries:
+            if entry['path'].startswith('data/releases/'):
+                ref = next(r for r in manifest['release_packs'] if r['path'] == entry['path'])
+                producer = ref['producer_release_id']
+                _require(producer not in producer_paths or producer_paths[producer] == entry['path'],
+                         'immutable_producer_path_conflict')
+                producer_paths[producer] = entry['path']
+                evidence = {**entry, 'producer_release_id': producer,
+                            'envelopes_digest': ref['envelopes_digest']}
+                previous = immutable_evidence.get(entry['path'])
+                _require(previous is None or previous == evidence, 'immutable_path_conflict')
+                immutable_evidence[entry['path']] = evidence
+                if row['state'] in ('published', 'active'):
+                    owners[entry['path']] = (ref['producer_release_id'], manifest, entry)
+                continue
             if entry['path'].startswith('data/observations/'):
-                from .releases.manifest_v2 import resolve_snapshot
-                resolved = resolve_snapshot(manifest, lambda name: read_metadata(
-                    settings.snapshots_dir / release_id / relative_path(name), as_bytes=True))
-                partition = next(p for p in resolved['selected_partitions'] if entry in p['files'])
+                resolved_origin(release_id, manifest)
+                partition = partition_paths[release_id][entry['path']]
                 producer = partition['producer_release_id']
                 if producer != release_id:
-                    origin = _trusted_published_manifest(settings, store, producer)
-                    bound = published_digest(store, producer)
-                    resolved_origin = resolve_snapshot(origin, lambda name: read_metadata(
-                        settings.snapshots_dir / producer / relative_path(name), as_bytes=True))
+                    if producer not in trusted_origins:
+                        trusted_origins[producer] = _trusted_published_manifest(settings, store, producer)
+                    origin = trusted_origins[producer]
+                    bound = origin_binding(producer)
+                    original = resolved_origin(producer, origin)
                     _require(partition['origin_digest'] == bound
                              and any({**p, 'origin_digest': bound} == partition
-                                     for p in resolved_origin.get('selected_partitions', [])),
+                                     for p in original.get('selected_partitions', [])),
                              'retained_origin_untrusted')
                 else:
                     origin = manifest
                 # Keep evidence even after withdrawal: removal must not erase a conflict.
-                evidence = {**partition, 'origin_digest': published_digest(store, producer)}
+                evidence = {**partition, 'origin_digest': origin_binding(producer)}
                 previous = immutable_evidence.get(entry['path'])
                 _require(previous is None or previous == evidence, 'immutable_path_conflict')
                 immutable_evidence[entry['path']] = evidence
@@ -706,6 +781,20 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
         tombstones.update(withdrawn)
     if historical_evidence is not None:
         historical_evidence.update(immutable_evidence)
+    # Layout retirement is distinct from observation withdrawal. Its durable,
+    # publication-bound mapping prevents historical v2 owners reviving old paths.
+    if (getattr(store, '_connection', None) is not None and
+            store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone()):
+        for retired in store._connection.execute('SELECT path,release_id FROM layout_s_retirements WHERE repo_id=?', (repo_id,)):
+            migration = _trusted_published_manifest(settings, store, retired[1])
+            _require(migration.get('release_kind') == 'migration', 'layout_s_retirement_untrusted')
+            # An as-of v2 audit still sees its historical tree.
+            if cutoff is not None and as_of != retired[1] and not any(
+                    row['release_id'] == retired[1] for _, _, _, row in published):
+                continue
+            owners.pop(retired[0], None)
+            if tombstones is not None:
+                tombstones.add(retired[0])
     return owners, active_id
 
 
@@ -786,7 +875,35 @@ def _retained_repair(settings, store, repo_id, warnings):
     return repair
 
 
-def _restore_public(settings, store, release_id, api):
+def _check_batch_restore(store, rid, pending, target):
+    from .releases.batch import _load
+    con = store._connection
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                         "AND name IN ('batch_publications','collection_jobs')")}
+    journal = _load(store, rid) if 'batch_publications' in tables else None
+    if 'restore_inventory' not in pending:
+        _require(journal is None and 'restore_payloads' in pending, 'public_restore_journal_mismatch')
+        return  # Inline v1 promotions do not require a batch journal.
+    _require(journal and 'collection_jobs' in tables, 'public_restore_batch_journal_required')
+    job = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (rid,)).fetchone()
+    frozen = journal.get('manifest', {})
+    public = journal.get('public', {})
+    _require(job and job[0] in ('built', 'blocked') and 'kind' not in journal and 'restore_payloads' not in pending and
+             frozen.get('schema_version') == 'kapa-runtime-release/2' and frozen.get('release_id') == rid and
+             manifest_digest(frozen) == json.loads(job[1]).get('snapshot_digest') and public.get('repo') == target and
+             journal.get('restore') == pending['restore_inventory'] and
+             journal.get('restore_digest') == pending.get('restore_digest'), 'public_restore_journal_mismatch')
+    # Pre-deployment journals could overwrite the candidate receipt with a restore
+    # SHA. This cannot be distinguished from a conflicting SHA by ledger inspection.
+    if ('restored_from_sha' not in pending and isinstance(public.get('sha'), str) and
+            re.fullmatch(r'[0-9a-fA-F]{40}', public['sha']) and public['sha'] != pending['public_commit_sha']):
+        raise AmbiguousRestoreReceipt()
+    # A blocked job can reach the diagnostic above, never restoration authority.
+    _require(job[0] == 'built' and public.get('sha') == pending.get('restored_from_sha', pending['public_commit_sha']),
+             'public_restore_journal_mismatch')
+
+
+def _restore_public(settings, store, release_id, api, *, failure_code='public_promotion_restored_quarantined'):
     pending = store.promotion(release_id)
     if pending is None:
         outstanding = store.pending_promotions()
@@ -797,28 +914,41 @@ def _restore_public(settings, store, release_id, api):
             return
         release_id = outstanding[0]
         pending = store.promotion(release_id)
+    _require(pending.get('layout_s') is not True, 'layout_s_resume_original_command_required')
     target = settings.hf_namespace + "/" + settings.hf_repos["market"]
     _require(target == pending["repo_id"], "promotion_target_changed")
     expected = pending.get("public_commit_sha")
     _require(isinstance(expected, str) and re.fullmatch(r"[0-9a-fA-F]{40}", expected),
              "public_recovery_expected_head_required")
+    _check_batch_restore(store, release_id, pending, target)
     authority = store._restoration_authority(release_id, target)
     publisher = _publisher(settings, api, restoration=authority)
-    payloads, _ = authority._inventory(target)
-    sha = publisher._restore_journal()
-    pending["public_commit_sha"] = sha
-    store.save_promotion(release_id, pending)
+    if 'restore_inventory' in pending:
+        from .releases.spool import Spool
+        spool = Spool(store.path.parent / 'publication-spool')
+        payloads = spool.replay(pending['restore_inventory'], pending['restore_digest'], publisher)
+    else:
+        payloads, _ = authority._inventory(target)
+    if 'restored_from_sha' in pending:
+        sha = expected  # Previous CAS acknowledged; retry verification, not the write.
+    else:
+        sha = publisher._restore_journal()
+        pending.update(restored_from_sha=expected, public_commit_sha=sha)
+        store.save_promotion(release_id, pending)
     publisher._verify_inventory(sha, payloads, settings.cache_dir / "restore-result")
     publisher._require_head(sha)
-    row = store.get_release(release_id)
-    if row["state"] not in ("quarantined", "failed"):
-        store.transition_release(release_id, "failed" if row['state'] == 'draft' else "quarantined", {"reason": "public_promotion_restored",
-                                 "restore_commit_sha": sha, "repo_id": publisher.repo_id})
-    store.finish_promotion(release_id)
-    if 'restore_inventory' in pending:
-        store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (release_id,))
-        store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
-    raise PipelineError("public_promotion_restored_quarantined")
+    with store._connection as con:
+        con.execute('BEGIN IMMEDIATE')
+        row = store.get_release(release_id)
+        if row['state'] not in ('quarantined', 'failed'):
+            store.transition_release(release_id, 'failed' if row['state'] == 'draft' else 'quarantined',
+                {'reason': 'public_verification_failed_restored' if failure_code == 'public_verification_failed_restored'
+                 else 'public_promotion_restored', 'restore_commit_sha': sha, 'repo_id': target}, _transaction=True)
+        store.finish_promotion(release_id)
+        if 'restore_inventory' in pending:
+            con.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (release_id,))
+            con.execute('DELETE FROM batch_publications WHERE job_id=?', (release_id,))
+    raise PipelineError(failure_code)
 
 
 def _public_restore_inventory(settings, store, publisher):
@@ -910,14 +1040,18 @@ def publish(settings, *, release_id, dry_run=False, api=None):
         if dry_run:
             return {"release_id": release_id, "dry_run": True, "visibility": visibility, "repo_id": settings.hf_namespace + "/" + settings.hf_repos["market"], "allowlist": allowlist}
         publisher = _publisher(settings, api)
+        _require(not store.s_bound(publisher.repo_id), "layout_s_legacy_writer_refused")
         publisher.ensure_private_repo()
+        publisher._require_legacy_target(store, settings.cache_dir / "legacy-target")
         visibility_checked = publisher.api.repo_info(publisher.repo_id, repo_type="dataset", token=publisher._read_token).private is publisher.expected_private
         _require(visibility_checked, "repository_visibility_mismatch")
         staging_ref = None
         warnings = []
         if visibility == "public":
             staging = _publisher(settings, api, staging=True)
+            _require(not store.s_bound(staging.repo_id), "layout_s_legacy_writer_refused")
             staging.ensure_private_repo()
+            staging._require_legacy_target(store, settings.cache_dir / "legacy-target")
             restore, restore_parent = _public_restore_inventory(settings, store, publisher)
             # Public may retain partitions already lost (or tombstoned) in staging.
             # Bring those verified bytes through private verification again rather
@@ -1104,7 +1238,8 @@ def _require_target_served_at_head(settings, store, publisher, manifest):
                                            if e['path'].startswith('data/') and e['path'].endswith('.parquet')])
         for entry in entries:
             name = entry['path']
-            if not (name.startswith('data/') and name.endswith('.parquet')):
+            if not ((name.startswith('data/') or (manifest['schema_version'] == 'kapa-runtime-release/3'
+                    and name.startswith('manifests/selection/'))) and name.endswith('.parquet')):
                 continue
             _require(name in remote, 'active_target_not_served_at_head')
             payload = publisher._download(name, head, settings.cache_dir / 'active-target-head',
@@ -1118,7 +1253,7 @@ def _require_target_served_at_head(settings, store, publisher, manifest):
 
 
 def _prepare_cumulative(settings, store, manifest, api, enabled):
-    if manifest['schema_version'] != 'kapa-runtime-release/2':
+    if manifest['schema_version'] not in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
         return
     _require(enabled is True, 'cumulative_snapshots_disabled')
     from .releases.snapshot import inventory, materialize
@@ -1212,7 +1347,7 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
                  "query_release_state_not_ready")
         release_state = row["state"]
         try:
-            meta = ({"services": trusted["coverage"]["services"]} if trusted is not None
+            meta = ({"services": trusted["coverage"].get("services", list(SERVICES))} if trusted is not None
                     else read_json(_metadata(settings, release_id)))
             if trusted is None:
                 _require(meta["release_id"] == release_id, "release_scope_mismatch")
@@ -1234,7 +1369,11 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
             else:
                 files = _verify_complete(root, meta, data_schema_version=data_schema_version)
             if manifest is not None:
-                _verify_local(root, manifest)
+                if manifest['schema_version'] == 'kapa-runtime-release/3':
+                    from .storage.snapshot_query import SnapshotInventory
+                    SnapshotInventory(root, manifest).verify(entries=[])
+                else:
+                    _verify_local(root, manifest)
         except Exception:
             raise PipelineError("query_release_output_unverified") from None
         verification = {"complete": True, "hashes_verified": True, "rows_verified": True,
@@ -1246,6 +1385,11 @@ def query(settings, *, filters, limit=100, release_id=None, cursor=None):
         except ActiveSnapshotError as exc:
             raise PipelineError(str(exc)) from None
         return result
-    result = TransactionQuery(root, data_schema_version=data_schema_version).search(filters, limit=limit, cursor=cursor)
+    result = TransactionQuery(root, data_schema_version=data_schema_version,
+        manifest=manifest if manifest and manifest['schema_version'] in
+        ('kapa-runtime-release/2', 'kapa-runtime-release/3') else None).search(filters, limit=limit, cursor=cursor)
+    if manifest and manifest['schema_version'] == 'kapa-runtime-release/3':
+        verification.update(scope='query-current-files-pre-post', archive_checked=False,
+                            files_checked=result['verification']['files_checked'])
     result.update(release_state=release_state, verification=verification)
     return result

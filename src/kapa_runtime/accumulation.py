@@ -75,8 +75,12 @@ def _parent(settings, store):
     root = settings.snapshots_dir / parent["release_id"]
     p._verify_local(root, parent)
     # Legacy bootstrap requires explicitly attested partition evidence (step 6).
-    p._require(parent["schema_version"] == "kapa-runtime-release/2", "bootstrap_required")
-    resolved = resolve_snapshot(parent, lambda name: read_metadata(root / relative_path(name), as_bytes=True))
+    p._require(parent['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3'), 'bootstrap_required')
+    if parent['schema_version'] == 'kapa-runtime-release/3':
+        # S resolves checked file sources with its own 64 MiB selection cap.
+        resolved = resolve_snapshot(parent, lambda name: root / relative_path(name))
+    else:
+        resolved = resolve_snapshot(parent, lambda name: read_metadata(root / relative_path(name), as_bytes=True))
     return parent, resolved, root
 
 
@@ -142,14 +146,25 @@ def _plan(settings, store, resolved, policy, clock):
         # Persist real work, not an empty terminal job, so tomorrow can resume it.
         plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage,
                         budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
+    if resolved.get('schema_version') == 'kapa-runtime-release/3':
+        from .releases.s_accumulation import admit_pairs
+        accepted, deferred = admit_pairs(list(plan.items), resolved)
+        if deferred:
+            # Retain planner order; coverage never advances for deferred pairs.
+            # The ordinary planner will reconsider the same due keys next day.
+            plan = replace(plan, items=tuple(accepted), deferred_pairs=tuple(deferred),
+                reserved_requests_per_service=len(accepted) * budget.requests_per_pair,
+                refresh_sla_shortfall=plan.refresh_sla_shortfall + sum(v.lane == 'refresh' for v in deferred))
     return plan, budget, reference
 
 
-def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
+def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul")), new_job=False):
     """No network/credentials; takes the same lock for a coherent ledger view."""
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
-        _, resolved, _ = _parent(settings, store)
+        parent, resolved, _ = _parent(settings, store)
+        if new_job:
+            _require_s_layout_for_new_job(parent)
         policy = p._policy(settings)
         daily, budget, _ = _plan(settings, store, resolved, policy, clock)
         return {"state": "planned", "plan": asdict(daily),
@@ -320,6 +335,11 @@ def _preflight(parent, resolved, items, policy):
     includes both partitions, coverage and predecessor evidence. Existing blocks
     are split if necessary, so root growth is bounded by explicit references.
     """
+    if parent['schema_version'] == 'kapa-runtime-release/3':
+        from .releases.s_accumulation import admit_pairs
+        accepted, deferred = admit_pairs(items, parent)
+        p._require(not deferred, 'layout_s_pair_budget_exceeded')
+        return
     from .releases import manifest_v2 as v2
     from .releases.manifest import _json
     pairs = {(p['lawd_code'], p['deal_ymd']) for p in items}
@@ -374,6 +394,12 @@ def _new_job_id(settings, store, parent, job):
     p._require(not collision, 'job_id_collision')
 
 
+def _require_s_layout_for_new_job(parent):
+    # Frozen legacy jobs may finish, but upgraded CLI writers never start another
+    # v2 release. The explicit, reviewed in-place cutover must happen first.
+    p._require(parent['schema_version'] == 'kapa-runtime-release/3', 'layout_s_migration_required')
+
+
 def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                   clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
     if dry_run:
@@ -415,6 +441,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                 p._verify_local(settings.snapshots_dir / job, manifest)
                 return {"state": "validated", "pairs": len(manifest["batch_scope"]["declared_pairs"])}
         else:
+            _require_s_layout_for_new_job(parent)
             _new_job_id(settings, store, parent, job)
             _preflight(parent, resolved, [asdict(item) for item in daily.items], policy)
             # Do not strand a completed unpublished batch by starting another job.
@@ -432,7 +459,8 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                 con.execute("ROLLBACK")
                 raise
         _preflight(parent, resolved, data['plan']['items'], policy)
-        preflight_selection(parent, resolved, data['plan']['items'], lambda name: _load(parent_root, name))
+        if parent['schema_version'] == 'kapa-runtime-release/2':
+            preflight_selection(parent, resolved, data['plan']['items'], lambda name: _load(parent_root, name))
         for path in (settings.manifests_dir / (job + '.json'), settings.snapshots_dir / job,
                      settings.staging_dir / job, settings.data_root / 'accumulation'):
             _safe_path(path)
@@ -500,6 +528,9 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
 
 
 def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy):
+    if parent['schema_version'] == 'kapa-runtime-release/3':
+        from .releases.s_accumulation import freeze
+        return freeze(settings, store, job, data, parent, resolved, parent_root, secrets, policy)
     parts = []
     for item in data["plan"]["items"]:
         completed = _completed(store, job, item["lawd_code"], item["deal_ymd"])

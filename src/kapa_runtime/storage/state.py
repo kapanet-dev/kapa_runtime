@@ -76,6 +76,19 @@ class _RestorationAuthority:
     def _inventory(self, repo_id):
         return self._store._restoration_inventory(self._release_id, repo_id, self._digest)
 
+    def _s_undo_deletes(self, repo_id):
+        pending = self._store.promotion(self._release_id)
+        if pending is not None and pending.get('layout_s'):
+            from ..releases.batch import _load
+            j = _load(self._store, self._release_id)
+            phase = next((p for p in ('staging', 'public') if j and j[p]['repo'] == repo_id), None)
+            if (not phase or not j.get('migration') or not j.get('rollback_requested') or j.get('operator_review')
+                    or any(j.get(p + '_cleanup', {}).get('attempted') for p in ('staging', 'public'))
+                    or pending.get('restore_inventory') != j[phase + '_restore']):
+                raise ValueError('Pre-cleanup migration undo authority required')
+            return {e['path'] for e in j['inventory']} - {e['path'] for e in j[phase + '_restore']}
+        return None
+
 
 class StateStore:
     """Hold the writer lock until close (context-manager use is recommended).
@@ -180,8 +193,8 @@ class StateStore:
         from ..releases.manifest import validate_manifest
         from ..releases.manifest_v2 import resolve_snapshot
         m = validate_manifest(manifest)
-        if m['schema_version'] != 'kapa-runtime-release/2':
-            raise ValueError('v2 snapshot required')
+        if m['schema_version'] not in ('kapa-runtime-release/2', 'kapa-runtime-release/3'):
+            raise ValueError('cumulative snapshot required')
         m = resolve_snapshot(m, loader)
         self._migrate_snapshots()
         con = self._connection
@@ -258,6 +271,13 @@ class StateStore:
             if inventory_digest(entries) != evidence['restore_digest']:
                 raise ValueError('restoration inventory digest mismatch')
             spool = Spool(self.path.parent / 'publication-spool')
+            if evidence.get('layout_s'):
+                from ..releases.file_payload import FilePayload
+                sources = {}
+                for entry in entries:
+                    spool.read(entry)
+                    sources[entry['path']] = FilePayload(spool.root / entry['sha256'], entry['size'], entry['sha256'])
+                return sources, parent
             return {entry['path']: spool.read(entry) for entry in entries}, parent
         return {name: bytes.fromhex(value) for name, value in evidence["restore_payloads"].items()}, parent
 
@@ -266,6 +286,13 @@ class StateStore:
         digest = evidence.get("journal_sha256") if evidence else None
         self._restoration_inventory(release_id, repo_id, digest)
         return _RestorationAuthority(_RESTORE_SEAL, self, release_id, digest)
+
+    def s_bound(self, repo):
+        for table in ('layout_s_destinations', 'layout_s_retirements'):
+            if (self._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+                    and self._connection.execute(f'SELECT 1 FROM {table} WHERE repo_id=? LIMIT 1', (repo,)).fetchone()):
+                return True
+        return False
 
     def pending_promotions(self):
         return [row[0] for row in self._connection.execute("SELECT release_id FROM public_promotions ORDER BY release_id")]
@@ -313,13 +340,17 @@ class StateStore:
         self._connection.execute("INSERT INTO observations(observation_id,run_id,data) VALUES (?,?,?)",
                                  (observation.observation_id, observation.run_id, _dump(observation)))
 
-    def transition_release(self, release_id, to_state, guard_evidence: dict):
+    def transition_release(self, release_id, to_state, guard_evidence: dict, *, _transaction=False):
         _dump(release_id)
         to_state = ReleaseState(to_state)
         if not isinstance(guard_evidence, dict):
             raise ValueError("guard evidence must be a dict")
         encoded = _dump(guard_evidence)
-        self._connection.execute("BEGIN IMMEDIATE")
+        if _transaction:
+            if not self._connection.in_transaction:
+                raise ValueError('caller transaction required')
+        else:
+            self._connection.execute('BEGIN IMMEDIATE')
         try:
             existing = self.get_release(release_id)
             if existing is None:
@@ -344,9 +375,11 @@ class StateStore:
                 ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,
                 guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at""",
                 (release_id, to_state.value, _dump(history), now))
-            self._connection.execute("COMMIT")
+            if not _transaction:
+                self._connection.execute('COMMIT')
         except BaseException:
-            self._connection.execute("ROLLBACK")
+            if not _transaction:
+                self._connection.execute('ROLLBACK')
             raise
         return self.get_release(release_id)
 

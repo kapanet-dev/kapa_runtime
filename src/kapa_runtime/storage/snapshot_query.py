@@ -98,6 +98,7 @@ class SnapshotInventory:
         manifest = copy.deepcopy(manifest)
         self.manifest = manifest
         self.digest = manifest_digest(manifest)
+        self.is_s = manifest['schema_version'] == 'kapa-runtime-release/3'
         if type(metadata_budget) is not int or metadata_budget <= 0:
             raise ValueError('metadata_budget must be a positive integer')
         canonical_bytes = len(dumps_manifest(manifest).encode('utf-8'))
@@ -118,6 +119,28 @@ class SnapshotInventory:
             check_budget()
             return payload
         # Resolve once: no raw-byte cache and no second decoded snapshot.
+        if self.is_s:
+            from ..releases import layout_s as s
+            # S selection has its own explicit 64 MiB per-file limit, not v2's JSON limit.
+            def s_load(name):
+                from .s_stream import checked_source
+                maximum = min(s.MAX_SELECTION, metadata_budget - self.metadata_bytes)
+                with checked_source(self.root / relative_path(name), maximum=maximum) as (stream, size):
+                    payload = stream.read(size + 1)
+                self.metadata_bytes += len(payload)
+                check_budget()
+                return payload
+            self.resolved = s.resolve(manifest, s_load)
+            self.partitions = self.resolved['selected_partitions']
+            for p in self.partitions:
+                prefix = (f"data/current/{p['service_id'].removeprefix('molit-apartment-')}/"
+                          f"sido={p['lawd_code'][:2]}/year={p['deal_ymd'][:4]}")
+                p['files'] = [{n: f[n] for n in ('path', 'sha256', 'rows')}
+                              for f in manifest['current_files'] if
+                              f['path'] == prefix + '.parquet' or f['path'].startswith(prefix + '/')]
+            self.entries = s.inventory(manifest, archive=False)
+            self.shards = []
+            return
         self.resolved = resolve_snapshot(manifest, load)
         self.partitions = self.resolved['selected_partitions']
         self.entries = sorted(manifest['files'] + [f for p in self.partitions for f in p['files']],
@@ -126,6 +149,33 @@ class SnapshotInventory:
                        for r in manifest['coverage_shards']]
 
     def verify(self, entries=None):
+        if self.is_s:
+            from ..releases import layout_s as s
+            try:
+                chosen = None if entries is None else {f['path'] for f in entries}
+                if chosen is not None:
+                    if not chosen <= {f['path'] for f in self.entries}:
+                        raise ValueError('unbound verification entry')
+                    chosen = {name for name in chosen if name.startswith('data/current/')}
+                refs = self.manifest['current_files'] if chosen is None else s.current_closure(
+                    self.manifest, chosen)[0]
+                controls = [f for f in self.entries if not f['path'].startswith('data/current/')]
+                from .s_stream import checked_source
+                sizes = {r['path']: r['size'] for r in self.manifest['selection_files']}
+                for entry in controls:
+                    name = entry['path']
+                    with checked_source(self.root / relative_path(name), maximum=sizes.get(name, s.MAX_ROOT)) as (stream, size):
+                        if name in sizes and size != sizes[name]:
+                            raise ValueError('local_size_mismatch')
+                        if hashlib.file_digest(stream, 'sha256').hexdigest() != entry['sha256']:
+                            raise ValueError('local_hash_mismatch')
+                # Parquet paths are opened as checked bounded streams, not read
+                # through the 16-MiB JSON metadata reader or accumulated in RAM.
+                s.verify(self.manifest, lambda name: self.root / relative_path(name),
+                         current_paths=None if chosen is None else [r['path'] for r in refs])
+            except Exception as exc:
+                raise SnapshotIntegrityError('S current inventory unverified') from exc
+            return
         verify_files(self.root, self.entries + self.shards if entries is None else entries,
                      self.manifest['data_schema_version'], self.partitions)
 
@@ -133,7 +183,7 @@ class SnapshotInventory:
         return [p for p in self.partitions if overlaps(p, filters)]
 
     def dataset(self, partitions):
-        paths = [str(self.root / f['path']) for p in partitions for f in p['files']]
+        paths = sorted({str(self.root / f['path']) for p in partitions for f in p['files']})
         return ds.dataset(paths, schema=schema_for(self.manifest['data_schema_version']), format='parquet')
 
     def coverage(self, filters):

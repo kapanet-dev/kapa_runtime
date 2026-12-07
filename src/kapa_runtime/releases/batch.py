@@ -6,11 +6,13 @@ import copy
 import hashlib
 import json
 import time
+from contextlib import contextmanager
+from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from .hf import PublishError, _verified_promotion
-from .manifest import dumps_manifest, manifest_digest, relative_path
+from .hf import PublishError, InventoryMismatch, _error_reason, _verified_promotion
+from .manifest import SHA, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -55,49 +57,94 @@ def _retry_after(exc):
 
 
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
-            sleep=time.sleep):
+            sleep=time.sleep, repair=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
     record = journal[phase]
+    is_s = journal.get('kind') == 'layout-s'
+    def stop(reason):
+        if is_s:
+            from .s_recovery import operator_stop
+            operator_stop(store, job, journal, reason)
+        raise PublishError('Default-branch head changed')
+    if record.get('parent') != parent:
+        stop('commit_parent_changed')
+    def adopt(head):
+        prior = record.get('sha') or record.get('damaged_sha')
+        if is_s and not prior and not writer._proves_attempt(head, parent, record.get('markers', [record.get('marker')])):
+            stop('unacknowledged_foreign_head')
+        try:
+            if journal.get('kind') == 'layout-s':
+                writer._verify_inventory_bytes(head, payloads, cache)
+            else:
+                writer._verify_inventory(head, payloads, cache)
+        except InventoryMismatch as exc:
+            if is_s and not prior and exc.confirmed:
+                # Owned request (marker + parent), NOT a verified phase. Only
+                # recovery can use this receipt. Never advance to cleanup.
+                writer._require_head(head)
+                record['damaged_sha'] = head
+                _save(store, job, journal)
+            raise
+        try:
+            writer._require_head(head)
+        except PublishError as exc:
+            if is_s and exc.reason == 'layout_s_foreign_head':
+                stop('destination_head_changed')
+            raise
+        record.pop('damaged_sha', None)
+        record['sha'] = head
+        _save(store, job, journal)
+        return head
     for attempt in range(3):
         head, _ = writer._head_tree()
+        known = record.get('sha') or record.get('damaged_sha')
         if head != parent:
-            if not record.get('attempted'):
-                raise PublishError('Default-branch head changed before commit')
-            if record.get('sha') is not None and record['sha'] != head:
-                raise PublishError('Journaled commit head changed')
-            # A lost response is accepted only for the exact frozen full tree.
-            writer._verify_inventory(head, payloads, cache)
-            writer._require_head(head)
-            record['sha'] = head
-            _save(store, job, journal)
-            return head
-        if record.get('sha') is not None:
-            raise PublishError('Journaled commit head changed')
+            if not record.get('attempted') or known not in (None, head):
+                stop('destination_head_changed')
+            return adopt(head)
+        if record.get('sha') == head:
+            return adopt(head)  # verified no-op
+        if known is not None:
+            stop('destination_head_changed')
+        marker = uuid4().hex if is_s else None
         def before_commit():
             guard()
             writer._require_head(parent)
+            if is_s:
+                previous = record.get('markers', [record['marker']] if record.get('marker') else [])
+                record.update(markers=[*previous, marker], marker=marker)
             record['attempted'] = True
             _save(store, job, journal)
         try:
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
-                tombstones=record['tombstones'], before_commit=before_commit)
+                tombstones=record['tombstones'], before_commit=before_commit,
+                folder_deletes=record.get('folders'), **({'marker': marker, '_s_phase': (job, phase)} if is_s else {}),
+                preserve_attributes=writer._restoration is None and repair is None,
+                **({'_repair': repair} if repair is not None else {}))
         except Exception as exc:
             head, _ = writer._head_tree()
             if head != parent:
                 if not record.get('attempted'):
-                    raise PublishError('Default-branch head changed before commit') from None
-                writer._verify_inventory(head, payloads, cache)
-                writer._require_head(head)
-                record['sha'] = head
-                _save(store, job, journal)
-                return head
+                    stop('destination_head_changed')
+                return adopt(head)
             if getattr(getattr(exc, 'response', None), 'status_code', None) != 429:
                 raise
             if attempt == 2:
                 raise PublishError('Rate limit exhausted', reason='hub_rate_limited') from None
             sleep(_retry_after(exc))
             continue
+        if is_s:
+            current, _ = writer._head_tree()
+            if current == parent and not record.get('attempted') and sha == parent:
+                # Local delta planner made no HTTP commit call.
+                writer._verify_inventory_bytes(parent, payloads, cache)
+            elif current != parent and record.get('attempted'):
+                # Even a successful SDK return can be an elided CAS or stale
+                # response. Reconcile the actual head exactly as on ambiguity.
+                return adopt(current)
+            else:
+                raise PublishError('Commit not acknowledged', reason='layout_s_ack_pending')
         record['sha'] = sha
         _save(store, job, journal)
         writer._require_head(sha)
@@ -121,8 +168,80 @@ def _envelope(manifest, repo, sha, candidate_hash, staging=None):
     return result
 
 
+def _v2_final_pins(journal, final):
+    """A final envelope freezes both receipts; an attempted CAS is not a receipt."""
+    from .. import pipeline as p
+    pins = {}
+    for phase in ('staging', 'public'):
+        record = journal.get(phase)
+        p._require(isinstance(record, dict) and isinstance(record.get('sha'), str) and
+                   SHA.fullmatch(record['sha']) and isinstance(record.get('repo'), str) and record['repo'],
+                   'v2_final_receipt_mismatch')
+        pins[phase] = dict(repo_id=record['repo'], commit_sha=record['sha'])
+    p._require(final.get('staging_revision') == pins['staging'] and
+               final.get('hugging_face_revisions') == [pins['public']], 'v2_final_receipt_mismatch')
+    return pins
+
+
+def _verify_v2_final(settings, store, journal, final, staging, public):
+    """Read-only at both destinations. Never adopt HEAD or reissue a CAS."""
+    from .. import pipeline as p
+    pins = _v2_final_pins(journal, final)
+    cache = settings.cache_dir / 'v2-final-check'
+    _existing_v2_targets(store, journal, staging, public, cache)
+    targets = ((staging, pins['staging']['commit_sha']), (public, pins['public']['commit_sha']))
+    with _v2_target_read():
+        for writer, sha in targets:
+            writer._require_head(sha)
+    spool = Spool(store.path.parent / 'publication-spool')
+    payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
+    frozen = journal['manifest']
+    candidate = dumps_manifest(frozen).encode()
+    root_hash = hashlib.sha256(candidate).hexdigest()
+    p._require(payloads.get('manifests/release.json') == candidate and
+               manifest_digest(final) == manifest_digest(_envelope(frozen, public.repo_id,
+                   pins['public']['commit_sha'], root_hash, pins['staging'])), 'v2_final_envelope_mismatch')
+    staged = _envelope(frozen, staging.repo_id, pins['staging']['commit_sha'], root_hash)
+    for (writer, sha), envelope in zip(targets, (staged, final), strict=True):
+        p._require(store.repository_evidence(writer.repo_id) is not None, 'v2_final_inventory_unverified')
+        report = writer.verify(sha, envelope, cache, previous_files=journal['retained'], evidence_store=store)
+        p._require(report.passed and {name: digest for name, digest, _ in report.verified_inventory} ==
+                   {e['path']: e['sha256'] for e in journal['inventory']}, 'v2_final_inventory_unverified')
+    with _v2_target_read():
+        for writer, sha in targets:
+            writer._require_head(sha)
+    return pins['public']['commit_sha']
+
+
+def _existing_v2_targets(store, journal, staging, public, cache):
+    from .. import pipeline as p
+    targets = (('staging', staging), ('public', public))
+    for phase, writer in targets:
+        record = journal.get(phase)
+        p._require(isinstance(record, dict) and record.get('repo') == writer.repo_id,
+                   'publication_target_changed')
+    with _v2_target_read():
+        for _, writer in targets:
+            writer._require_legacy_target(store, cache)
+
+
+@contextmanager
+def _v2_target_read():
+    from .. import pipeline as p
+    try:
+        yield
+    except PublishError:
+        raise
+    except Exception as exc:
+        # A 404 during recovery is missing evidence, never creation authority.
+        if getattr(getattr(exc, 'response', None), 'status_code', None) == 404:
+            raise p.PipelineError('publication_target_unavailable') from None
+        raise PublishError('Publication target check failed', reason=_error_reason(exc)) from None
+
+
 def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None):
     from .. import pipeline as p, accumulation as a
+    from .s_recovery import unresolved
     from .activate import _atomic_write
     p._id(job_id)
     p._require(settings.hf_namespace and settings.hf_repos.get('market'), 'hf_target_required')
@@ -131,7 +250,12 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         store.migrate_jobs()
         store._connection.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
+        s_journal = _load(store, job_id)
+        p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
+        p._require(not s_journal or not s_journal.get('rollback_requested'), 'layout_s_resume_original_command_required')
         if store.pending_promotions():
+            p._require(not (s_journal and 'final_manifest' in s_journal and 'kind' not in s_journal),
+                       'v2_final_ledger_mismatch')
             p._require(not dry_run, 'recovery_required')
             p._restore_public(settings, store, job_id, api)
         pending = [r[0] for r in store._connection.execute('SELECT job_id FROM batch_publications')]
@@ -150,12 +274,25 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             p._require(final == journal.get('final_manifest'), 'publication_ledger_conflict')
             writer = p._publisher(settings, api)
             p._require(not dry_run, 'recovery_required')
-            p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
-            spool = Spool(settings.state_db.parent / 'publication-spool')
-            payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer)
-            sha = journal['public']['sha']
-            writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
-            writer._require_head(sha)
+            if final['schema_version'] == 'kapa-runtime-release/2':
+                p._require('kind' not in journal and manifest_digest(journal['manifest']) == data.get('snapshot_digest'),
+                           'frozen_manifest_changed')
+                stage = p._publisher(settings, api, staging=True)
+                sha = _verify_v2_final(settings, store, journal, final, stage, writer)
+            else:
+                p._require(journal.get('kind') == 'layout-s', 'publication_ledger_conflict')
+                p._require(writer.repo_id == journal['public']['repo'], 'publication_target_changed')
+                spool = Spool(settings.state_db.parent / 'publication-spool')
+                payloads = spool.replay(journal['inventory'], journal['inventory_digest'], writer, file_backed=True)
+                p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
+                sha = final['hugging_face_revisions'][0]['commit_sha']
+                stage = p._publisher(settings, api, staging=True, read_only=True)
+                pin = final['staging_revision']
+                p._require(pin['repo_id'] == stage.repo_id == journal['staging']['repo'], 'publication_target_changed')
+                stage._verify_inventory(pin['commit_sha'], payloads, settings.cache_dir / (job_id + '-recovery'))
+                writer._verify_inventory(sha, payloads, settings.cache_dir / (job_id + '-recovery'))
+                writer._require_head(sha)
+                stage._require_head(pin['commit_sha'])
             store._connection.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
             store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
             return dict(state='published', release_id=job_id, commit_sha=sha)
@@ -165,10 +302,45 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
             return dict(state='published', release_id=job_id, commit_sha=m['hugging_face_revisions'][0]['commit_sha'])
         m = _preview[0] if _preview else p._read_manifest(settings.manifests_dir / (job_id + '.json'))
         root = _preview[1] if _preview else settings.snapshots_dir / job_id
+        if m['schema_version'] == 'kapa-runtime-release/3':
+            from .publish_s import publish_s
+            candidate = journal['manifest'] if journal else m
+            p._require(manifest_digest(candidate) == data.get('snapshot_digest'), 'frozen_manifest_changed')
+            p._require(candidate['release_kind'] == 'batch' and
+                       candidate['batch_scope']['declared_pairs'] == sorted([
+                           {n: item[n] for n in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']],
+                           key=lambda v: (v['lawd_code'], v['deal_ymd'])), 'frozen_batch_changed')
+            selected_s = resolve_snapshot(candidate, lambda name: a._load(root, name))['selected_partitions']
+            for item in data['plan']['items']:
+                completed = a._completed(store, job_id, item['lawd_code'], item['deal_ymd'])
+                p._require(set(completed) == set(a.SERVICES), 'incomplete_pair')
+                for evidence in completed.values():
+                    a._verify_result(settings, evidence, item['lawd_code'], item['deal_ymd'], p._loaded_secrets(settings))
+                    actual = next((v for v in selected_s if
+                                   v['observation_id'] == evidence['partition']['observation_id']), None)
+                    p._require(actual is not None, 'layout_s_batch_observation_missing')
+                    original = {n: v for n, v in actual.items() if n not in
+                                ('source_schema', 'source_files', 'logical_digest', 'pack_path')}
+                    original.update(schema=actual['source_schema'], files=actual['source_files'], previous_observation=None)
+                    p._require(original == evidence['partition'], 'frozen_batch_changed')
+            return publish_s(settings, store, job_id=job_id, manifest=candidate, root=root,
+                             dry_run=dry_run, api=api)
         p._require(m['schema_version'] == 'kapa-runtime-release/2', 'v2_snapshot_required')
         # A completed remote transaction may need only its ledger finalization.
         frozen = journal['manifest'] if journal else m
         p._require(m == frozen or (journal and m == journal.get('final_manifest')), 'frozen_manifest_changed')
+        finishing = journal is not None and 'final_manifest' in journal
+        if finishing:
+            p._require(not dry_run, 'recovery_required')
+            final = journal['final_manifest']
+            p._require('kind' not in journal and m['release_id'] == job_id and isinstance(final, dict),
+                       'v2_final_envelope_mismatch')
+            install_final = manifest_digest(m) == data.get('snapshot_digest')
+            p._require(install_final or manifest_digest(m) == manifest_digest(final), 'v2_final_envelope_mismatch')
+            _v2_final_pins(journal, final)
+            p._require(release and release['state'] in ('validated', 'uploaded-candidate') and
+                       store._connection.execute('SELECT 1 FROM snapshot_parents WHERE release_id=?',
+                                                 (job_id,)).fetchone(), 'v2_final_ledger_mismatch')
         m = frozen
         p._require(manifest_digest(m) == data.get('snapshot_digest'), 'frozen_manifest_changed')
         pairs = sorted(({k: item[k] for k in ('lawd_code', 'deal_ymd')} for item in data['plan']['items']),
@@ -203,11 +375,41 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         staging = p._publisher(settings, api, staging=True)
         public = p._publisher(settings, api)
         staging.verification_session = public.verification_session
+        if finishing:
+            sha = _verify_v2_final(settings, store, journal, final, staging, public)
+            # _save precedes both local installs. Complete only what is missing;
+            # an existing snapshot root must already match, never repair it here.
+            if install_final:
+                candidate_path = root / 'manifests/release.json'
+                p._safe_path(candidate_path)
+                if not candidate_path.exists():
+                    candidate_path.parent.mkdir(exist_ok=True)
+                    _atomic_write(candidate_path, dumps_manifest(frozen).encode())
+            p._verify_local(root, final)
+            if install_final:
+                _atomic_write(settings.manifests_dir / (job_id + '.json'), dumps_manifest(final).encode())
+            # The installed envelope remains restartable until the ledger commits.
+            with store._connection as con:
+                con.execute('BEGIN IMMEDIATE')
+                if release['state'] == 'validated':
+                    evidence = dict.fromkeys(REQUIRED_GUARDS[ReleaseState.UPLOADED_CANDIDATE], True)
+                    store.transition_release(job_id, 'uploaded-candidate', dict(evidence, job_id=job_id), _transaction=True)
+                evidence = dict.fromkeys(REQUIRED_GUARDS[ReleaseState.PUBLISHED], True)
+                store.transition_release(job_id, 'published', dict(evidence, job_id=job_id,
+                    published_manifest_sha256=manifest_digest(final)), _transaction=True)
+                con.execute("UPDATE collection_jobs SET state='published' WHERE job_id=?", (job_id,))
+                con.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
+            return dict(state='published', release_id=job_id, commit_sha=sha)
         # Dry-run never creates a repository or sends a commit. Existing targets
         # are required so counts are exact, not estimates against an empty tree.
-        if not dry_run:
+        if journal is not None:
+            p._require(not dry_run, 'recovery_required')
+            _existing_v2_targets(store, journal, staging, public, settings.cache_dir / 'legacy-target')
+        elif not dry_run:
             staging.ensure_private_repo()
             public.ensure_private_repo()
+            for writer in (staging, public):
+                writer._require_legacy_target(store, settings.cache_dir / 'legacy-target')
         spool = Spool(settings.state_db.parent / 'publication-spool')
         cache = settings.cache_dir / (job_id + '-batch')
         if journal is None:
@@ -242,9 +444,6 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 public=dict(repo=public.repo_id, parent=public_parent, tombstones=sorted(tombstones)))
             _save(store, job_id, journal)
         else:
-            p._require(not dry_run, 'recovery_required')
-            p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
-                       'publication_target_changed')
             payloads = spool.replay(journal['inventory'], journal['inventory_digest'], staging)
         # Persist the verified collection/build guards before exposing any bytes.
         if store.get_release(job_id) is None:
@@ -285,20 +484,7 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
                 store.transition_release(job_id, 'draft', {'job_id': job_id})
             store.save_promotion(job_id, dict(repo_id=public.repo_id, public_commit_sha=public_sha,
                 restore_inventory=journal['restore'], restore_digest=journal['restore_digest']))
-            authority = store._restoration_authority(job_id, public.repo_id)
-            restoring = p._publisher(settings, api, restoration=authority)
-            restore = spool.replay(journal['restore'], journal['restore_digest'], restoring)
-            restored_sha = restoring._restore_journal()
-            evidence = store.promotion(job_id)
-            evidence['public_commit_sha'] = restored_sha
-            store.save_promotion(job_id, evidence)
-            restoring._verify_inventory(restored_sha, restore, cache)
-            restoring._require_head(restored_sha)
-            store.transition_release(job_id, 'quarantined', {'reason': 'public_verification_failed_restored'})
-            store._connection.execute("UPDATE collection_jobs SET state='blocked' WHERE job_id=?", (job_id,))
-            store.finish_promotion(job_id)
-            store._connection.execute('DELETE FROM batch_publications WHERE job_id=?', (job_id,))
-            raise p.PipelineError('public_verification_failed_restored')
+            p._restore_public(settings, store, job_id, api, failure_code='public_verification_failed_restored')
         public._require_head(public_sha)
         journal['final_manifest'] = final
         _save(store, job_id, journal)

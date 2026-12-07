@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Disk-backed fake Hub and bounded-memory state transfer regressions."""
 import base64
+from io import BytesIO
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
@@ -131,9 +132,8 @@ def _boundary_forms(secret):
     return {**forms, **{'percent_' + key: percent(value) for key, value in forms.items()}}
 
 
-def _boundary_equivalence(tmp_path, secret, forms):
+def _boundary_equivalence(secret, forms):
     secrets = (Secret(secret),)
-    source, target = tmp_path / 'source', tmp_path / 'staged'
     max_span = max(map(len, forms.values()))
     mismatches = []
     for label, wire in forms.items():
@@ -144,31 +144,28 @@ def _boundary_equivalence(tmp_path, secret, forms):
                 whole_refused = False
             except PublishError:
                 whole_refused = True
-            source.write_bytes(payload)
             try:
-                b._stage_source(source, target, 'daily/input', secrets)
+                b._stage_stream(BytesIO(payload), BytesIO(), secrets)
                 streamed_refused = False
             except PublishError:
                 streamed_refused = True
-            finally:
-                target.unlink(missing_ok=True)
             if streamed_refused != whole_refused:
                 mismatches.append((label, offset))
     return mismatches
 
 
-def test_all_secret_boundary_offsets_match_whole_scanner(tmp_path, monkeypatch):
+def test_all_secret_boundary_offsets_match_whole_scanner(monkeypatch):
     monkeypatch.setattr(b, 'IO_BUFFER', 1024)
     secret = '테스트🔑+/not-real'
-    assert not _boundary_equivalence(tmp_path, secret, _boundary_forms(secret))
+    assert not _boundary_equivalence(secret, _boundary_forms(secret))
 
 
-def test_boundary_regression_detects_three_byte_overlap_mutant(tmp_path, monkeypatch):
+def test_boundary_regression_detects_three_byte_overlap_mutant(monkeypatch):
     monkeypatch.setattr(b, 'IO_BUFFER', 1024)
     monkeypatch.setattr(b, '_scan_overlap', lambda secrets: 3)
     secret = '테스트🔑+/not-real'
     # Mutation check: precisely the same exhaustive oracle must find misses.
-    assert _boundary_equivalence(tmp_path, secret, _boundary_forms(secret))
+    assert _boundary_equivalence(secret, _boundary_forms(secret))
 
 
 def test_streamed_parquet_keeps_schema_and_decoded_secret_checks(state):

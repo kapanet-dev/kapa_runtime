@@ -11,6 +11,7 @@ import pyarrow as pa
 import httpx
 import re
 import stat
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
@@ -19,18 +20,33 @@ import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from huggingface_hub.errors import RepositoryNotFoundError
 
-from .manifest import SHA, manifest_digest, relative_path, validate_manifest
+from . import file_payload as fp
+from .manifest import SHA, _parse_manifest_json, manifest_digest, relative_path, validate_manifest
 
 
 class PublishError(ValueError):
     """Safe publication failure with a fixed, non-sensitive reason category."""
 
     REASONS = frozenset({"hub_metadata_invalid", "hub_auth", "hub_not_found",
-                         "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown"})
+                         "hub_rate_limited", "hub_server", "hub_network", "local_scan", "unknown",
+                         "layout_s_commit_cap", "layout_s_tree_cap", "layout_s_tag_conflict",
+                         "layout_s_tag_unverified", "layout_s_verification_incomplete",
+                         "layout_s_read_inconsistent", "layout_s_baseline_verification_failed",
+                         "layout_s_foreign_head", "layout_s_unowned_path", "layout_s_ack_pending", "layout_s_history_inconclusive",
+                         "layout_s_legacy_writer_refused", "legacy_root_not_found", "legacy_root_invalid"})
 
     def __init__(self, message, *, reason="unknown"):
         super().__init__(message)
         self.reason = reason if reason in self.REASONS else "unknown"
+
+
+class InventoryMismatch(PublishError):
+    """A difference confirmed by independent pinned reads, never an inspect error."""
+
+    def __init__(self, message, *, repo_id=None, commit_sha=None, confirmed=False):
+        super().__init__(message)
+        self.repo_id, self.commit_sha = repo_id, commit_sha
+        self.confirmed = confirmed
 
 
 def _error_reason(exc):
@@ -99,31 +115,13 @@ PARQUET_BATCH_ROWS = 128
 
 def _check_parquet_expansion(metadata):
     """Reject advertised expansion before Arrow decodes any data pages."""
-    def bounded(value, cap):
-        if type(value) is not int or value < 0 or value > cap:
-            raise PublishError('Parquet decoded limits exceeded', reason='local_scan')
-    bounded(metadata.num_rows, MAX_DECODED_ROWS)
-    total = 0
-    for index in range(metadata.num_row_groups):
-        group = metadata.row_group(index)
-        bounded(group.total_byte_size, MAX_ROW_GROUP_UNCOMPRESSED_BYTES)
-        columns = 0
-        for column_index in range(group.num_columns):
-            column = group.column(column_index)
-            size = column.total_uncompressed_size
-            bounded(size, MAX_COLUMN_UNCOMPRESSED_BYTES)
-            columns += size
-            # Arrow exposes the dictionary offset, not its decoded page size.
-            # Bounding its entire uncompressed chunk conservatively bounds it.
-            if column.has_dictionary_page:
-                bounded(size, MAX_DICTIONARY_PAGE_BYTES)
-                dictionary = column.dictionary_page_offset
-                data = column.data_page_offset
-                bounded(dictionary, 2**63 - 1)
-                bounded(data - dictionary, MAX_DICTIONARY_PAGE_BYTES)
-        bounded(columns, MAX_ROW_GROUP_UNCOMPRESSED_BYTES)
-        total += max(group.total_byte_size, columns)
-        bounded(total, MAX_PARQUET_UNCOMPRESSED_BYTES)
+    from ..storage.parquet_limits import check_expansion
+    try:
+        check_expansion(metadata, rows=MAX_DECODED_ROWS, total_bytes=MAX_PARQUET_UNCOMPRESSED_BYTES,
+            group_bytes=MAX_ROW_GROUP_UNCOMPRESSED_BYTES, column_bytes=MAX_COLUMN_UNCOMPRESSED_BYTES,
+            dictionary_bytes=MAX_DICTIONARY_PAGE_BYTES)
+    except ValueError:
+        raise PublishError('Parquet decoded limits exceeded', reason='local_scan') from None
 
 
 def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_version="kapa-runtime-data/2") -> None:
@@ -154,9 +152,15 @@ def scan_secret_payload(payload: bytes, name: str, secrets: Iterable, *, schema_
         try:
             from ..storage.parquet import runtime_schema_version, schema_for
             reader = pq.ParquetFile(pa.BufferReader(payload))
-            valid = (runtime_schema_version(reader.schema_arrow) is not None if schema_version is None
-                     else reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True))
-            if not valid:
+            if name.startswith(('data/current/', 'data/releases/', 'manifests/selection/')):
+                from .layout_s import physical_schema
+                valid_schema = physical_schema(name, reader.schema_arrow)
+                for value in (reader.schema_arrow.metadata or {}).values():
+                    check(value)
+            else:
+                valid_schema = (runtime_schema_version(reader.schema_arrow) is not None if schema_version is None
+                                else reader.schema_arrow.equals(schema_for(schema_version), check_metadata=True))
+            if not valid_schema:
                 raise PublishError("Parquet schema outside runtime allowlist", reason="local_scan")
             _check_parquet_expansion(reader.metadata)
             rows = string_bytes = 0
@@ -246,7 +250,9 @@ def download_bytes(api, repo_id, name, *, revision, cache_dir, token,
             identity = (checked.st_dev, checked.st_ino)
             if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != identity:
                 raise PublishError("Download changed during open")
-            payload = stream.read(MAX_DOWNLOAD_BYTES + 1)
+            # BufferedReader allocates the requested size even for a tiny file.
+            # The extra byte detects growth beyond the pinned metadata size.
+            payload = stream.read(size + 1)
             current = path.lstat()
             if (len(payload) > MAX_DOWNLOAD_BYTES or path.resolve(strict=True) != path
                     or (current.st_dev, current.st_ino) != identity or len(payload) != size):
@@ -268,16 +274,15 @@ class _VerifiedPromotion:
         if seal is not _PROMOTION_SEAL:
             raise PublishError("Verified promotion intent required")
         self._repo_id = repo_id
-        self._hashes = {name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+        self._hashes = fp.hashes(payloads)
 
     def _matches(self, repo_id, payloads):
-        return self._repo_id == repo_id and self._hashes == {
-            name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+        return self._repo_id == repo_id and self._hashes == fp.hashes(payloads)
 
 
 def _verified_promotion(repo_id, staging, report, manifest, payloads):
     from .manifest_v2 import resolve_snapshot_inventory
-    selected = resolve_snapshot_inventory(manifest, payloads.__getitem__)
+    selected = resolve_snapshot_inventory(manifest, lambda name: fp.read(payloads[name]))
     selected += [dict(path=r['path'], sha256=r['sha256'], rows=0)
                  for r in manifest.get('coverage_shards', [])]
     if (not staging.expected_private or not report.passed
@@ -285,12 +290,81 @@ def _verified_promotion(repo_id, staging, report, manifest, payloads):
             or set(report.revisions) != {(r["repo_id"], r["commit_sha"]) for r in manifest["hugging_face_revisions"]}
             or any(repo != staging.repo_id for repo, _ in report.revisions)
             or set(report.checked_files) != {f["path"] for f in selected}
-            or {name: digest for name, digest, _ in report.verified_inventory} != {
-                name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()}
+            or {name: digest for name, digest, _ in report.verified_inventory} != fp.hashes(payloads)
             or not {f["path"] for f in manifest["files"]} <= set(payloads)
-            or any(hashlib.sha256(payloads[f["path"]]).hexdigest() != f["sha256"] for f in manifest["files"])):
+            or any(fp.identity(payloads[f["path"]])[1] != f["sha256"] for f in manifest["files"])):
         raise PublishError("Complete private verification required for promotion")
     return _VerifiedPromotion(_PROMOTION_SEAL, repo_id, payloads)
+
+
+class _VerifiedSBaseline:
+    def __init__(self, seal, repo, revision, payloads):
+        if seal is not _PROMOTION_SEAL:
+            raise PublishError('Verified baseline authority required')
+        self.repo, self.revision = repo, revision
+        self.hashes = fp.hashes(payloads)
+
+    def matches(self, repo, revision, payloads):
+        return (self.repo, self.revision, self.hashes) == (repo, revision,
+            fp.hashes(payloads))
+
+
+def _verify_s_baseline(writer, parent, baseline, cache):
+    writer._verify_inventory(parent, baseline, cache)
+    return _VerifiedSBaseline(_PROMOTION_SEAL, writer.repo_id, parent, baseline)
+
+
+def _verified_s_overlay(public, staging, report, manifest, selected, overlay, baseline, parent, cache,
+                        *, baseline_proof=None):
+    """Private-verified S plus a baseline proven BEFORE any cleanup this invocation."""
+    _verified_promotion(public.repo_id, staging, report, manifest, selected)
+    if (type(baseline_proof) is not _VerifiedSBaseline or
+            not baseline_proof.matches(public.repo_id, parent, baseline)):
+        raise PublishError('Prior baseline proof required', reason='layout_s_baseline_verification_failed')
+    if any(name not in selected and (name not in baseline or not fp.equal(baseline[name], body))
+           for name, body in overlay.items()) or any(not fp.equal(overlay.get(n), b) for n, b in selected.items()):
+        raise PublishError('S overlay differs from verified destination baseline')
+    return _VerifiedPromotion(_PROMOTION_SEAL, public.repo_id, overlay)
+
+
+_REPAIR_SEAL = object()
+
+
+class _SRepairIntent:
+    def __init__(self, seal, repo, parent, payloads):
+        if seal is not _REPAIR_SEAL:
+            raise PublishError('Frozen S repair authority required')
+        self.repo, self.parent = repo, parent
+        self.hashes = fp.hashes(payloads)
+
+    def matches(self, repo, parent, payloads):
+        return (self.repo, self.parent, self.hashes) == (repo, parent,
+            fp.hashes(payloads))
+
+
+def _s_repair_intent(store, job, phase, writer, record, payloads):
+    from .batch import _load
+    from .spool import Spool, inventory_digest
+    journal = _load(store, job)
+    if (journal is None or journal.get('kind') != 'layout-s' or
+            journal.get(phase + '_repair') != record or record['repo'] != writer.repo_id):
+        raise PublishError('Journal-bound repair required')
+    entries = (journal['inventory'] if record['target'] == 'selected' else
+               journal['overlaps'][phase])
+    expected = Spool(store.path.parent / 'publication-spool').replay(
+        entries, inventory_digest(entries), writer, file_backed=True)
+    if fp.hashes(payloads) != fp.hashes(expected):
+        raise PublishError('Repair differs from frozen inventory')
+    return _SRepairIntent(_REPAIR_SEAL, writer.repo_id, record['parent'], payloads)
+
+
+def _commit_title(marker=None):
+    title = 'Replace verified release inventory'
+    if marker is not None:
+        if not isinstance(marker, str) or not re.fullmatch('[0-9a-f]{32}', marker):
+            raise PublishError('Invalid publication marker')
+        title += ' [' + marker + ']'
+    return title
 
 
 class _HubWriter:
@@ -402,7 +476,10 @@ class _HubWriter:
         session = self.verification_session
         key = None
         if session is not None:
-            key = (hashlib.sha256(payload).digest(), name.lower().endswith('.parquet'),
+            role = ('S-selection' if name.startswith('manifests/selection/') else
+                    'S-pack' if name.startswith('data/releases/') else
+                    'S-current' if name.startswith('data/current/') else name.lower().endswith('.parquet'))
+            key = (hashlib.sha256(payload).digest(), role,
                    schema_version, frozenset(s.reveal() for s in self.secret_values()),
                    MAX_DECODED_ROWS, MAX_DECODED_STRING_BYTES, MAX_PARQUET_UNCOMPRESSED_BYTES,
                    MAX_ROW_GROUP_UNCOMPRESSED_BYTES, MAX_COLUMN_UNCOMPRESSED_BYTES,
@@ -463,8 +540,11 @@ class _HubWriter:
                 # Commit the scanned bytes, never reopen a mutable path at upload time.
                 operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
             if exact_inventory:
+                if evidence_store is None:
+                    raise PublishError('Ledger required for exact legacy writer', reason='layout_s_legacy_writer_refused')
                 payloads = {op.path_in_repo: op.path_or_fileobj for op in operations}
                 parent, remote = self._head_tree()
+                self._require_legacy_target(evidence_store, cache_dir, pinned=(parent, remote))
                 retained = {}
                 payload_versions = {}
                 for entry in previous_files:
@@ -526,6 +606,28 @@ class _HubWriter:
         except Exception as exc:
             raise PublishError("Candidate upload failed", reason=_error_reason(exc)) from None
 
+    def _proves_attempt(self, head, parent, markers):
+        # The opaque marker identifies OUR submitted CAS request. The linear
+        # history corroborates that receipt; history ordering alone is not proof.
+        titles = {_commit_title(marker) for marker in markers if marker is not None}
+        try:
+            read = getattr(self.api, 'commit_prefix', None) or self.api.list_repo_commits
+            first, *rest = read(self.repo_id, revision=head, repo_type='dataset', token=self._read_token)[:2]
+            if getattr(first, 'commit_id', None) == head:
+                title = getattr(first, 'title', None)
+                if isinstance(title, str) and title and title not in titles and titles:
+                    return False
+                if rest and isinstance(rest[0].commit_id, str) and SHA.fullmatch(rest[0].commit_id):
+                    if rest[0].commit_id != parent:
+                        return False
+                    if head != parent and isinstance(title, str) and title:
+                        return title in titles
+        except Exception as exc:
+            reason = _error_reason(exc)
+            if reason in ('hub_network', 'hub_rate_limited', 'hub_auth', 'hub_server', 'hub_not_found'):
+                raise PublishError('Commit evidence unavailable', reason=reason) from None
+        raise PublishError('Commit evidence incomplete', reason='layout_s_history_inconclusive')
+
     def _scan_path(self, name):
         relative_path(name)
         for value in (name, quote(name, safe=""), quote_plus(name, safe="")):
@@ -538,7 +640,7 @@ class _HubWriter:
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         if getattr(info, "sha", None) != expected:
-            raise PublishError("Default-branch head changed")
+            raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
 
     def _head_tree(self):
         info = self.api.repo_info(self.repo_id, repo_type="dataset", token=self._read_token)
@@ -554,6 +656,65 @@ class _HubWriter:
             relative_path(name)
         return sha, remote
 
+    def _require_legacy_target(self, store, cache, *, pinned=None):
+        """Old exact writers must not retire S, even with a stale local ledger."""
+        if store is not None and store.s_bound(self.repo_id):
+            raise PublishError('Destination is S-bound', reason='layout_s_legacy_writer_refused')
+        head, paths = pinned or self._head_tree()
+        if any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in paths):
+            raise PublishError('Destination is S-bound', reason='layout_s_legacy_writer_refused')
+        if 'manifests/release.json' in paths:
+            if cache is None and store is not None:
+                cache = store.path.parent / 'legacy-target-check'
+            try:
+                body = download_bytes(self.api, self.repo_id, 'manifests/release.json',
+                    revision=head, cache_dir=cache, token=self._read_token)
+            except Exception as exc:
+                reason = _error_reason(exc)
+                if reason == 'hub_not_found':
+                    raise PublishError('Listed root not found at pinned head; legacy write refused',
+                                       reason='legacy_root_not_found') from None
+                raise PublishError('Legacy destination not proven: pinned root read failed',
+                    reason=reason if reason != 'unknown' else 'layout_s_legacy_writer_refused') from None
+            try:
+                root = _parse_manifest_json(body.decode('utf-8'))
+                # A declaration suffices to refuse S, never to authorize legacy.
+                if isinstance(root, dict) and root.get('schema_version') == 'kapa-runtime-release/3':
+                    raise PublishError('Destination declares S', reason='layout_s_legacy_writer_refused')
+                root = validate_manifest(root)
+            except PublishError:
+                raise
+            except (ValueError, TypeError, KeyError, RecursionError):
+                raise PublishError('Invalid manifest at pinned head; legacy write refused',
+                                   reason='legacy_root_invalid') from None
+            if root['schema_version'] not in ('kapa-runtime-release/1', 'kapa-runtime-release/2'):
+                raise PublishError('Legacy destination not proven', reason='layout_s_legacy_writer_refused')
+        self._require_head(head)
+
+    def _require_s_write(self, store, phase_key, parent, payloads):
+        # A public nonce identifies an attempt; it is NOT a legacy-gate bypass.
+        from .batch import _load
+        if store is None or not phase_key:
+            raise PublishError('Frozen S write authority required')
+        job, name = phase_key
+        journal = _load(store, job)
+        phase, _, action = name.partition('_')
+        record = journal.get(name, {}) if journal else {}
+        if (not journal or journal.get('kind') != 'layout-s' or journal.get('operator_review')
+                or phase not in ('staging', 'public') or action not in ('', 'cleanup', 'repair', 'undo')
+                or record.get('repo') != self.repo_id or record.get('parent') != parent):
+            raise PublishError('Frozen S write authority required')
+        if action == 'undo':
+            if self._restoration is None:
+                raise PublishError('Pre-cleanup undo requires restoration authority')
+            entries = journal[phase + '_restore']
+        elif journal.get('migration') and (not action or action == 'repair' and record['target'] == 'overlap'):
+            entries = journal.get('overlaps', {}).get(phase, journal.get('overlap'))
+        else:
+            entries = journal['inventory']
+        if {e['path']: e['sha256'] for e in entries} != fp.hashes(payloads):
+            raise PublishError('Write differs from frozen S inventory')
+
     def _promote_verified(self, staging, report, manifest, payloads, *, expected_parent,
                           evidence_store, cache_dir):
         intent = _verified_promotion(self.repo_id, staging, report, manifest, payloads)
@@ -562,6 +723,8 @@ class _HubWriter:
             payload_versions={name: version for name, _, version in report.verified_inventory})
 
     def _journal_schema(self, payload, name):
+        if name.startswith(('data/current/', 'data/releases/', 'manifests/selection/')):
+            return 'kapa-runtime-data/3'
         if self._restoration is not None and name.lower().endswith(".parquet"):
             from ..storage.parquet import schema_for
             version = (pq.read_schema(pa.BufferReader(payload)).metadata or {}).get(b"schema_version", b"").decode()
@@ -577,27 +740,39 @@ class _HubWriter:
 
     def _replace_files(self, payloads: dict[str, bytes], *, preserve_attributes=True,
                       evidence_store=None, cache_dir=None, expected_parent=None, _promotion=None, payload_versions=None,
-                      delta=False, tombstones=(), before_commit=None) -> str:
+                      delta=False, tombstones=(), before_commit=None, folder_deletes=None, _repair=None, marker=None, _s_phase=None) -> str:
         """Replace the enumerated tree, refusing concurrent default-branch changes."""
         payloads = dict(payloads)
+        if _repair is not None and (type(_repair) is not _SRepairIntent or
+                not _repair.matches(self.repo_id, expected_parent, payloads)):
+            raise PublishError('Repair authority differs from frozen intent')
         if not self.expected_private and self._restoration is None:
             if type(_promotion) is not _VerifiedPromotion or not _promotion._matches(self.repo_id, payloads):
                 raise PublishError("Public writes require private-verified promotion intent")
         if self._restoration is not None:
             journaled, parent = self._restoration._inventory(self.repo_id)
-            if payloads != journaled or expected_parent != parent:
+            if fp.hashes(payloads) != fp.hashes(journaled) or expected_parent != parent:
                 raise PublishError("Restoration differs from persisted journal")
+            allowed = self._restoration._s_undo_deletes(self.repo_id)
+            if allowed is not None and (not delta or folder_deletes != {} or set(tombstones) != allowed):
+                raise PublishError('Restoration exceeds frozen S delete authority')
         if self._restore_payloads is not None and (payloads != self._restore_payloads or preserve_attributes):
             raise PublishError("Restore-only publisher requires exact journaled inventory")
         for name, payload in payloads.items():
             self._scan_path(name)
-            self._inspect(payload, name,
-                          schema_version=(payload_versions or {}).get(name, self._journal_schema(payload, name)))
+            body = fp.read(payload)
+            self._inspect(body, name,
+                          schema_version=(payload_versions or {}).get(name, self._journal_schema(body, name)))
         if expected_parent is not None:
             self._require_head(expected_parent)
         parent, remote = self._head_tree()
         if expected_parent is not None and parent != expected_parent:
             raise PublishError("Public baseline changed before promotion")
+        if _s_phase is not None:
+            self._require_s_write(evidence_store, _s_phase, parent, payloads)
+        else:
+            store = self._restoration._store if self._restoration is not None else evidence_store
+            self._require_legacy_target(store, cache_dir, pinned=(parent, remote))
         if preserve_attributes:
             digest = None
             if ".gitattributes" in remote:
@@ -609,31 +784,44 @@ class _HubWriter:
                 digest = hashlib.sha256(payload).hexdigest()
             if evidence_store is not None:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
-        operations = [CommitOperationDelete(path_in_repo=name) for name in remote
-                      if name not in payloads and not (preserve_attributes and name == ".gitattributes")]
-        operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload)
-                          for name, payload in sorted(payloads.items()))
         if delta:
-            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones)
+            operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
+                                             folder_deletes=folder_deletes, _repair=_repair)
+        else:
+            operations = [CommitOperationDelete(path_in_repo=name) for name in remote
+                          if name not in payloads and not (preserve_attributes and name == ".gitattributes")]
+            operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
+                              for name, payload in sorted(payloads.items()))
         self._private()
+        if delta and not operations:
+            self._require_head(parent)
+            return parent  # no request to acknowledge
         if before_commit is not None:
             before_commit()
         if delta:
             self._require_head(parent)
         result = self.api.create_commit(self.repo_id, operations=operations, repo_type="dataset",
-            token=self._token, parent_commit=parent, commit_message="Replace verified release inventory")
+            token=self._token, parent_commit=parent, commit_message=_commit_title(marker))
         if not isinstance(result.oid, str) or not SHA.fullmatch(result.oid):
             raise PublishError("Hub did not return a full commit SHA")
         return result.oid
 
-    def _delta_plan(self, payloads, parent, cache_dir, tombstones=()):
+    def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None,
+                    preview_tree=None, _repair=None):
+        repair_valid = (type(_repair) is _SRepairIntent and _repair.matches(self.repo_id, parent, payloads))
+        if _repair is not None and not repair_valid:
+            raise PublishError('Frozen repair authority required')
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
-            raise PublishError("Default-branch head changed")
+            raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
+        if preview_tree is not None:
+            # Read-only hypothetical second boundary. The actual commit path never
+            # supplies this argument and always enumerates its real pinned tree.
+            remote = sorted(preview_tree)
         removed = set(remote) - set(payloads)
         if not removed <= set(tombstones):
-            raise PublishError("Unowned remote path; explicit tombstone required")
+            raise PublishError("Unowned remote path; explicit tombstone required", reason="layout_s_unowned_path")
         if set(tombstones) & set(payloads):
             raise PublishError("Tombstone resurrection refused")
         operations = []
@@ -641,37 +829,108 @@ class _HubWriter:
         self._prefetch_metadata(parent, set(payloads).intersection(remote))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
-            self._inspect(payload, name)
+            body = fp.read(payload)
+            self._inspect(body, name, schema_version=self._journal_schema(body, name))
             if name in remote:
-                previous = self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
-                                          unchanged=True)
-                if previous == payload:
+                previous = (preview_tree[name] if preview_tree is not None else
+                            self._download(name, parent, cache_dir, fp.identity(payload)[1],
+                                           unchanged=True))
+                if fp.equal(previous, payload):
                     continue
-                if name.startswith('data/observations/'):
+                if self._restoration is None and not repair_valid and name.startswith(('data/observations/', 'data/releases/')):
                     raise PublishError("Immutable path conflict")
-            changed_bytes += len(payload)
-            operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=payload))
-        for name in sorted(removed):
+            changed_bytes += fp.identity(payload)[0]
+            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
+            if isinstance(payload, fp.FilePayload) and (operation.upload_info.size, operation.upload_info.sha256.hex()) != fp.identity(payload):
+                raise PublishError('Publication source changed', reason='local_scan')
+            operations.append(operation)
+        covered = set()
+        for prefix, descendants in sorted((folder_deletes or {}).items()):
+            # Prefix deletion is exceptional layout retirement, not withdrawal.
+            # Authorize the complete pinned descendant set; never a listing guess.
+            if prefix not in ('data/observations/', 'manifests/coverage/', 'data/asset_type=apartment/'):
+                raise PublishError('Folder retirement prefix refused')
+            actual = {name for name in remote if name.startswith(prefix)}
+            if not actual or actual != set(descendants) or not actual <= removed or covered & actual:
+                raise PublishError('Folder retirement inventory mismatch')
+            for name in actual:
+                self._scan_path(name)
+            covered.update(actual)
+            operations.append(CommitOperationDelete(path_in_repo=prefix, is_folder=True))
+        for name in sorted(removed - covered):
             self._scan_path(name)
             operations.append(CommitOperationDelete(path_in_repo=name))
-        if changed_bytes > 512 * 1024 * 1024 or len(operations) > 500:
-            raise PublishError("Batch commit cap exceeded")
-        return operations, dict(bytes=changed_bytes, ops=len(operations), files=len(payloads))
+        is_s = folder_deletes is not None or any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in payloads)
+        if is_s:
+            from .layout_s import MAX_BYTES, MAX_OPS
+            max_bytes, max_ops = MAX_BYTES, MAX_OPS
+        else:
+            max_bytes, max_ops = 512 * 1024 * 1024, 500
+        if changed_bytes > max_bytes or len(operations) > max_ops:
+            raise PublishError("Batch commit cap exceeded", reason='layout_s_commit_cap' if is_s else 'unknown')
+        if is_s:
+            # Include directory entries, not just files, in the head safety margin.
+            children = {}
+            for name in payloads:
+                bits = name.split('/')
+                for i, child in enumerate(bits):
+                    children.setdefault('/'.join(bits[:i]), set()).add(child)
+            if len(payloads) >= 80_000 or any(len(v) >= 8_000 for v in children.values()):
+                raise PublishError('S repository capacity exceeded', reason='layout_s_tree_cap')
+        counts = dict(bytes=changed_bytes, ops=len(operations), files=len(payloads))
+        if is_s and len(payloads) >= 60_000:
+            counts['warnings'] = ['layout_s_tree_near_limit']
+        return operations, counts
 
     def _verify_inventory(self, sha, payloads, cache_dir):
+        return self._check_inventory(sha, payloads, cache_dir, inspect_content=True)
+
+    def _verify_inventory_bytes(self, sha, payloads, cache_dir):
+        """Physical comparison only; matching bytes confer no scan/policy approval."""
+        return self._check_inventory(sha, payloads, cache_dir, inspect_content=False)
+
+    def _check_inventory(self, sha, payloads, cache_dir, *, inspect_content):
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full restoration revision required")
-        remote = self.api.list_repo_files(self.repo_id, repo_type="dataset", revision=sha, token=self._read_token)
-        if not isinstance(remote, list) or len(remote) != len(payloads) or set(remote) != set(payloads):
-            raise PublishError("Restoration inventory mismatch")
+        def tree():
+            values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+            if (not isinstance(values, list) or not all(isinstance(n, str) for n in values)
+                    or len(set(values)) != len(values)):
+                raise PublishError('Inventory read incomplete', reason='hub_metadata_invalid')
+            return tuple(sorted(relative_path(n) for n in values))
+        expected_tree = tuple(sorted(payloads))
+        remote = tree()
+        if remote != expected_tree:
+            confirmed = tree()
+            if confirmed != remote:
+                raise PublishError('Independent inventory reads disagree', reason='layout_s_read_inconsistent')
+            raise InventoryMismatch('Restoration inventory mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
         self._prefetch_metadata(sha, payloads)
         for name, expected in payloads.items():
-            self._scan_path(name)
-            payload = self._download(name, sha, cache_dir, hashlib.sha256(expected).hexdigest())
-            if len(payload) != len(expected) or hashlib.sha256(payload).digest() != hashlib.sha256(expected).digest():
-                raise PublishError("Restoration hash mismatch")
-            self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
+            relative_path(name)
+            if inspect_content:
+                self._scan_path(name)
+            payload = self._download(name, sha, cache_dir, fp.identity(expected)[1])
+            actual = fp.identity(payload)
+            wanted = fp.identity(expected)
+            if actual != wanted:
+                # No invocation receipt, cached LFS proof, prefetched metadata or
+                # first download location can corroborate a suspect read.
+                cache = Path(cache_dir).resolve()
+                # A Windows snapshot can be a regular copy, not a symlink:
+                # force_download refreshes the blob but can return the old copy.
+                _clean_download(cache, self.repo_id, sha, name, self._path_infos.get((sha, name)), None)
+                with tempfile.TemporaryDirectory(dir=cache) as fresh:
+                    second = download_bytes(self.api, self.repo_id, name, revision=sha,
+                        cache_dir=Path(fresh), token=self._read_token, _force_download=True)
+                if fp.identity(second) != actual:
+                    raise PublishError('Independent content reads disagree', reason='layout_s_read_inconsistent')
+                raise InventoryMismatch('Restoration hash mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
+            # Byte-identical inspection failures may be allocation/Arrow/scanner
+            # faults or a changed local policy. They are NOT integrity evidence.
+            if inspect_content:
+                self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None) -> VerificationReport:
@@ -685,6 +944,7 @@ class _HubWriter:
             raise PublishError("Revision is not bound to this manifest")
         checked, errors = [], []
         inventory = {}
+        is_s = m['schema_version'] == 'kapa-runtime-release/3'
         try:
             self._private()
         except Exception:
@@ -785,22 +1045,33 @@ class _HubWriter:
                     inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
             except Exception:
                 errors.append("retained_file_verification_failed")
-        for entry in selected:
-            try:
-                same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
-                payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
-                                         unchanged=same, full_download=entry['path'] in sampled)
-                if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
-                    errors.append("hash_mismatch")
-                    continue
-                rows = self._inspect(payload, entry['path'], schema_version=m['data_schema_version'])
-                if entry["path"].lower().endswith(".parquet") and rows != entry["rows"]:
-                    errors.append("row_count_mismatch")
-                    continue
-                checked.append(entry["path"])
-                inventory[entry["path"]] = (entry["sha256"], m["data_schema_version"])
-            except Exception:
-                errors.append("file_verification_failed")
+        from ..storage.s_stream import proof_sources
+        with proof_sources(cache_dir, is_s) as sources:
+            for entry in selected:
+                try:
+                    same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
+                    payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
+                                             unchanged=same, full_download=entry['path'] in sampled)
+                    if hashlib.sha256(payload).hexdigest() != entry['sha256']:
+                        errors.append('hash_mismatch')
+                        continue
+                    rows = self._inspect(payload, entry['path'], schema_version=m['data_schema_version'])
+                    if entry['path'].lower().endswith('.parquet') and rows != entry['rows']:
+                        errors.append('row_count_mismatch')
+                        continue
+                    checked.append(entry['path'])
+                    inventory[entry['path']] = (entry['sha256'], m['data_schema_version'])
+                    if sources is not None:
+                        sources.put(entry['path'], payload)
+                    del payload
+                except Exception:
+                    errors.append('file_verification_failed')
+            if not errors and sources is not None:
+                try:
+                    from .layout_s import verify
+                    verify(m, sources.__getitem__, archive=True)
+                except Exception:
+                    errors.append('layout_s_logical_verification_failed')
         if not errors and set(inventory) != set(remote):
             errors.append("incomplete_verified_inventory")
         return VerificationReport(manifest_digest(m), ((self.repo_id, commit_sha),),

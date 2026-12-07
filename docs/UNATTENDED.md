@@ -7,6 +7,41 @@ suite passes on the identical GitHub SHA. Existing required CI names are unchang
 Complete the RUNBOOK ACTIVE v2 bootstrap and supervised smoke gate first. No
 workflow grants terms approval, expands scope or sets the smoke flag for you.
 
+For the owner-selected S layout, complete the supervised **S layout cutover** in
+RUNBOOK before re-enabling scheduling. `migrate-layout-s` defaults to preview and
+requires `--apply` for writes. State packs retain S frozen current/selection/producer
+files and the cutover spool/journal; cold reconstruction supports both v2 and S.
+Verify a fresh empty-root pull and read-only query/coverage after cutover. Keep the
+same public/staging/state identities. Ordinary S publication is one bounded commit
+per destination; its 80-operation / 400-MiB cap is separate from this document's
+90-operation private-state cap. New withdrawals or unexpected actual pair overflow
+stop for reviewed recovery; unattended runs never grant maintenance rewrite or cap
+exceptions. Legacy v2 pending jobs must be finished before migration, not silently
+converted while a writer is running.
+
+S cleanup recovery is forward-only for transport/rate-limit/download/metadata
+failures: keep the same job ID and retry pinned S verification. A daily STOP may
+still require the normal supervised clear-stop procedure; do not retire a sound
+S tree to bypass it. Only independently confirmed physical differences authorize
+recovery; inspection/allocation/scanner faults on hash-matching bytes do not.
+The public parent is checked before cleanup: transient reasons pass through,
+confirmed mismatches report `layout_s_baseline_verification_failed`. Neither
+restores staging. Confirmed owned-S corruption first gets capped exact forward
+repair on the latest acknowledged, failed SHA (at most two attempts). After a
+cleanup attempt, exhaustion or over-cap repair requires operator review, never
+automatic restoration. Only an acknowledged pre-cleanup overlap can be undone,
+with frozen S deletions only. Retry ambiguous writes only on their frozen CAS parent; preserve earlier markers
+and prove immediate parent, marker and tree before acknowledgement. Never retire or report rollback on
+one side alone. Manual recovery from `v2-final` needs the RUNBOOK's separate
+owner-approved plan. Three identical failures on byte-identical contents instead enter non-destructive `operator-review`;
+use the RUNBOOK's explicit `resume-layout-s-review` preview/apply after investigation,
+then retry the original job ID. Cold state pull reconstructs the exact frozen
+snapshot for review jobs while retaining the terminal gate; the fixture-revision
+fence also treats them as pending. No automatic retry bypasses that gate. Only after a fully
+verified v2 restoration may the operator use `retire-layout-s-migration` preview /
+explicit apply to archive the failed job and permit a new ID; original `v2-final`
+heads are verified and reused, never moved. See RUNBOOK for tag receipt semantics.
+
 ## One-time operator setup
 
 1. Stop and disable local scheduling. Finish pending local work on its original
@@ -249,7 +284,11 @@ A failed pull or fixture-evidence check never triggers push; once both pass,
 push is attempted after daily failure so STOP and pending survive. A failed push
 or forcibly terminated runner may prevent that persistence: inspect the run before
 retrying. Two HF repos and ephemeral runners cannot provide a cross-repository
-transaction.
+transaction. **Keep Actions disarmed until a durable pre-write publication intent
+(including markers) is secured outside the ephemeral runner before any market
+commit and resumable time-slicing is verified.** An older state index cannot
+reconstruct an intent that was never pushed; supervised cutover is not approval
+to enable the schedule. See [Arming GitHub Actions](#arming-github-actions).
 
 ### Migration, compaction and explicit GC
 

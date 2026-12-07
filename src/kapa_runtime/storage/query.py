@@ -149,7 +149,8 @@ class TransactionQuery:
         else:
             snapshot = self.inventory.digest
             partitions = self.inventory.select(canonical)
-            selected_files = [f for p in partitions for f in p['files']]
+            selected_files = list({f['path']: f for p in partitions for f in p['files']}.values())
+            self.integrity_entries = selected_files
             self.inventory.verify(selected_files)
             table = self.inventory.dataset(partitions)
         offset = self._decode(cursor, snapshot, query_digest) if cursor is not None else 0
@@ -227,8 +228,12 @@ class TransactionQuery:
                 'details': 'Use get_data_coverage and follow next_cursor.',
             }
             page_files = {Path(r.pop('_source_file')) for r in rows}
-            contributors = [p for p in partitions
-                            if any(self.root / f['path'] in page_files for f in p['files'])]
+            if self.inventory.is_s:
+                page_observations = {r['observation_id'] for r in rows}
+                contributors = [p for p in partitions if p['observation_id'] in page_observations]
+            else:
+                contributors = [p for p in partitions
+                                if any(self.root / f['path'] in page_files for f in p['files'])]
         else:
             dates = table.column("contract_date").to_pylist()
             coverage = {

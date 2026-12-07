@@ -37,7 +37,7 @@ def envelope(status, data=None, *, manifest=None, result=None):
         "limitations": result.get("limitations", ["Coverage is not a legal verification."]),
         "coverage": {"release": ({"scope": "digest-bound-exact-sets",
                                    "details": "Use get_data_coverage and follow next_cursor."}
-                                  if manifest.get("schema_version") == "kapa-runtime-release/2"
+                                  if manifest.get("schema_version") in ("kapa-runtime-release/2", "kapa-runtime-release/3")
                                   else manifest["coverage"]),
                      "query": result.get("coverage", {})} if manifest else {},
         "warnings": result.get("warnings", []),
@@ -109,7 +109,7 @@ def create_server(settings: RuntimeSettings) -> MCPServer:
         """
         try:
             manifest, result = coverage_active(settings, filters, limit=limit, cursor=cursor)
-            status = ('no_data' if manifest['schema_version'] == 'kapa-runtime-release/2'
+            status = ('no_data' if manifest['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3')
                       and not result['total'] else 'ok')
             return envelope(status, result, manifest=manifest, result=result)
         except ActiveSnapshotError as exc:
