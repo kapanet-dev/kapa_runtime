@@ -250,9 +250,19 @@ def make_pack(producer, year, observations):
     return entry, payload, parts
 
 
-def read_pack(entry, payload):
+def checked_pack_bytes(entry, source):
+    if isinstance(source, bytes):
+        payload = source
+    else:
+        from ..storage.s_stream import checked_source
+        with checked_source(source, maximum=entry['size']) as (stream, size):
+            payload = stream.read(entry['size'] + 1)
     require(hashlib.sha256(payload).hexdigest() == entry['sha256'] and len(payload) == entry['size'], 'Pack bytes mismatch')
-    reader, rows = _rows(payload, entry['path'])
+    return payload
+
+
+def read_pack(entry, source):
+    reader, rows = _rows(checked_pack_bytes(entry, source), entry['path'])
     raw = reader.schema_arrow.metadata[b'kapa_observations']
     parts = strict_json(raw)
     require(isinstance(parts, list) and len(parts) <= MAX_KEYS, 'Pack observation limit')
