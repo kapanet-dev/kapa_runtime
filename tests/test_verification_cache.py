@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Offline proofs use the existing revision-aware fake Hub, never a real client."""
 import copy
 import hashlib

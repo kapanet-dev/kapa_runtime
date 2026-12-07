@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0011: Pinned verification proofs and disposable content cache
 
 **Status:** Proposed implementation; independent review and operator rollout pending
