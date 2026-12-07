@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0013: Sharded continuation-state packs
 
 **Status:** Implemented; independent review and supervised rollout pending
