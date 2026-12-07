@@ -16,7 +16,7 @@ from kapa_runtime import accumulation as a
 from kapa_runtime.credentials import Secret
 from kapa_runtime.releases import layout_s as s
 from kapa_runtime.releases.hf import _HubWriter, PublishError
-from kapa_runtime.releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, manifest_digest
+from kapa_runtime.releases.manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, build_manifest, dump_manifest, manifest_digest
 from kapa_runtime.releases.manifest_v2 import KEY
 from kapa_runtime.releases.migrate_s import migrate_layout_s
 from kapa_runtime.storage.parquet import schema_for
@@ -135,8 +135,10 @@ def candidate():
     return m, payloads, observations
 
 
-def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loading():
+@pytest.mark.parametrize('github_org', (GITHUB_ORG, *LEGACY_GITHUB_ORGS))
+def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loading(github_org):
     m, _, observations = candidate()
+    m["github_revisions"] = {f"{github_org}/kapa_runtime": "c" * 40}
     # Asymmetric totals catch service-label swaps: manifest SERVICES is rent-first.
     part, rows = next((p, rows) for p, rows in observations if p['service_id'].endswith('-sale'))
     part['rows'] = part['files'][0]['rows'] = 2
@@ -161,6 +163,7 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
         {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},
     ]}]
     assert card.text.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
+    assert f"`{'c' * 40}`" in card.text
     assert '| 2025-10 | 1 | 1 / 1 |' in card.text
     assert '| 2025-11 | 1 | 1 / 1 |' in card.text  # Confirmed zero pair, no current rows.
     assert '| 2025-12 |' not in card.text  # Declared but uncollected.
