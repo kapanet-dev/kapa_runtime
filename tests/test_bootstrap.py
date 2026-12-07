@@ -9,12 +9,13 @@ from kapa_runtime.releases.batch import publish_batch
 from kapa_runtime.storage.state import StateStore
 from test_pipeline import settings
 from test_public_promotion import public_build, MultiRepoApi
-from test_accumulation import NOW, client
+from test_accumulation import NOW, client, freeze_adapter_clock
 from kapa_runtime.planning import plan_day, Budget, ServiceRange
 
 
 @pytest.fixture
-def legacy(settings):
+def legacy(settings, monkeypatch):
+    freeze_adapter_clock(monkeypatch)
     settings = public_build(settings)
     api = MultiRepoApi()
     p.publish(settings, release_id='r1', api=api)
