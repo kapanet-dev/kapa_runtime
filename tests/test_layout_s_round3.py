@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 import pytest
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete, file_download as fd
 from kapa_runtime import accumulation as a
