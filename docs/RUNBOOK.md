@@ -906,9 +906,18 @@ approved migration rather than creating another legacy release.
    groups with CDC explicitly off, keep immutable producer packs, and cap each
    destination's measured delta at 80 operations / 400 MiB. Conservative ordered
    pair admission reports `plan.deferred_pairs` and increases deferred refresh
-   shortfall; deferred keys retain coverage priority next day. An unexpected actual
-   oversized pair/build stops with `layout_s_actual_pair_budget_exceeded`, preserving
-   collected evidence instead of relabeling, recollecting or splitting a producer.
+   shortfall; deferred keys retain coverage priority next day. Actual overflow
+   before publication intent freezes admits a fitting newest-month-first prefix
+   and checkpoints the validated suffix. The next publication drains that suffix
+   first (no fresh collection or provider reservations on a carryover run).
+   Original observation/run evidence is unchanged; a producer release is assigned
+   only when that pair is admitted. `quality.layout_s_admission` separates collected
+   and uncollected deferrals and reports publication refresh shortfall. If the
+   leading pair alone cannot fit, `layout_s_single_pair_budget_exceeded` stops and
+   preserves evidence. If the leading pair was already in the FIFO, the run
+   pauses without creating a job and retries after the limit is corrected. Scope
+   or ACTIVE ancestry mismatch likewise refuses before creating the carryover job.
+   Older jobs already tied to their producer cannot use the queue. A moved or unverified destination head is not an admission signal.
 
 ### Ambiguous legacy batch restoration receipt
 
@@ -1020,7 +1029,61 @@ raises or establish production throughput for national coverage. Selection remai
 canonical decoded payload per sido, 256 MiB aggregate metadata, 250,000 keys and
 16,384 explicit physical refs. Overflow uses persisted SHA-256 business-identity
 first-byte intervals; normal files retain the short unbucketed path. Empty interval
-starts persist and are never silently merged. New permanent withdrawals block
-routine publication with `layout_s_withdrawal_maintenance_required`: the exceptional
-owner-authorized immutable-pack maintenance rewrite is not exposed by the daily or
-migration command. No withdrawal is treated as ordinary layout retirement.
+starts persist and are never silently merged.
+
+### S withdrawal maintenance
+
+A newly recorded permanent observation withdrawal blocks ordinary publishing with
+`layout_s_withdrawal_maintenance_required`. Stop the scheduler and all other writers;
+back up private state, upgrade S
+readers for withdrawal-created gaps, and retain the same configured private
+staging and public destinations. Review the exact ledger
+withdrawal records and use a new maintenance release ID:
+
+```sh
+uv run --locked kapa-runtime withdraw-layout-s --config runtime.json --release-id layout-s-withdrawal
+uv run --locked kapa-runtime withdraw-layout-s --config runtime.json --release-id layout-s-withdrawal --apply
+```
+
+Preview checks the pinned ACTIVE trees and reports the per-destination delta and
+withdrawal counts; it uploads nothing. `--apply` and `--dry-run` are mutually
+exclusive. Apply freezes the exact tree, rewrites only affected producer packs
+(including to an empty pack if necessary), and verifies staging before public.
+It activates the verified release after both destinations pass. A withdrawn
+selection in the declared domain becomes a gap; a surviving service can remain
+selected. Archived survivor rows, provenance and predecessor links are preserved.
+Both commits have the normal 80-operation / 400-MiB caps; a refusal is not a cap
+exception. This command does not record withdrawals or erase old commits, tags,
+caches or downloads.
+
+On interruption retry the **same release ID** with `--apply`; never edit the
+journal or restore the old pack. The same S receipt rules apply: a landed write
+is adopted only with its issued title marker, the first two entries of pinned
+history, and the exact frozen tree. A never-landed write retries only on its
+original CAS parent with a fresh marker, retaining the earlier markers. Exact
+forward repair is bounded. If it cannot complete, keep scheduling disabled and
+investigate the operator-review gate. Only
+a byte-matching tree is eligible for `resume-layout-s-review`; that acknowledgement
+does not rewrite data. Verify ACTIVE coverage and cold private-state restore
+before resuming the daily writer.
+
+An unsubmitted built S admission job can be retired by this command during
+explicit apply. Preview does not retire it. Collected complete pairs are kept
+in order and re-admitted from their original evidence after maintenance. If a
+recorded withdrawal names either observation of an unpublished pair, the entire
+pair is removed from the FIFO atomically at verified maintenance finalization.
+Raw observations, attempts, original plans, snapshots and journals are not deleted.
+A matching daily pending marker is cleared only after maintenance activation;
+clear a prior STOP separately under the usual supervised procedure. Pending
+ordinary writes, unfinished collections, and legacy producer-bound jobs are not
+retired automatically.
+
+If the withdrawal set grows, the old ID stops with
+`layout_s_withdrawal_reconciliation_required` rather than writing or reporting
+success. Preview and apply with a new ID covering all outstanding withdrawals.
+An unlanded stale intent can be superseded only when both original parents are
+still at head and the full old trees verify. Stop if an outstanding write still
+might land. If a stale intent already landed or its receipts are uncertain, keep
+all writers stopped. Reconciliation from its verified marked heads requires a
+separately reviewed forward plan; this command does not roll back the old packs
+or automatically supersede a landed stale journal.

@@ -23,7 +23,7 @@ from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
 from .releases.manifest import manifest_digest, relative_path
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
-from .releases.snapshot import materialize
+from .releases.snapshot import _install_directory, materialize
 from .storage.parquet import _safe_path
 from .storage.state import StateStore
 
@@ -646,7 +646,7 @@ def pull(settings, *, api=None):
                                                   'index_digest': index['digest']}))
             if root.exists():
                 root.rmdir()
-            os.replace(temp, root)
+            _install_directory(temp, root)
         finally:
             if temp.exists():
                 shutil.rmtree(temp)

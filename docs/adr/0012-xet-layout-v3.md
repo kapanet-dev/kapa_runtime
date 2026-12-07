@@ -2,8 +2,8 @@
 # ADR-0012: Simple S layout with immutable release packs
 
 **Status:** S selected by the owner on 2026-11-15; bounded implementation submitted
-for independent review. Production cutover, actual-overflow carryover and nationwide
-resource/Hub-viewer rollout gates remain pending. See implementation notes below.
+for independent review. Production cutover and nationwide resource/Hub-viewer
+rollout gates remain pending. See implementation notes below.
 
 **Date:** 2026-11-15
 
@@ -585,16 +585,42 @@ candidates have digest-bound checkpoints and atomic snapshot installation; resum
 remote phases use exact frozen trees rather than adopting an arbitrary new head.
 Retirement evidence remains distinct from observation withdrawal evidence.
 
-Known implementation restrictions relative to the full decision:
+Implemented admission and withdrawal gates:
 
-- Conservative pre-collection admission defers an ordered suffix of complete pairs
-  and records deferred refresh shortfall. An **unexpected actual encoded overflow
-  after collection stops and preserves evidence** instead of automatically carrying
-  a collected suffix into a later selection. Such carryover needs a durable queued
-  observation-admission protocol that does not relabel producers, mutate their
-  published packs or alter a frozen intent. That protocol is not implemented here;
-  do not claim all overflow/deferral gates passed or enable unattended operation
-  based solely on prediction. A single oversized pair likewise stops explicitly.
+- `kapa-s-admission/2` separates collection identity from publication admission.
+  Complete sale+rent pairs are ordered newest requested month first, retaining
+  planner order within a month. Raw/normalized evidence, observation IDs, source
+  job, run and fetch time are fixed at collection. Evidence collected by this
+  protocol is not yet assigned to a producer release. A producer is assigned
+  exactly once when the fitting prefix is frozen; this neither relabels a
+  previously assigned producer nor reopens its pack. Existing producer-bound
+  jobs retain their original intent and cannot enter the queue. Selection and
+  shortfall count only the admitted prefix.
+- The publication ledger atomically advances the durable FIFO with publication
+  finalization. The next publication works only on the already-collected suffix,
+  consumes no new provider quota, and keeps any subsequent suffix in order. The
+  queue, preparation checkpoint and evidence are included in ADR-0013 state.
+  A leading pair that does not fit on its own stops with
+  `layout_s_single_pair_budget_exceeded`. Exact destination preflight must still
+  succeed on both pinned ACTIVE parents before any writes.
+- `withdraw-layout-s` previews by default and requires explicit apply. A
+  `kapa-s-withdrawal/2` journal and published ledger receipt bind the exact
+  old/new producer-pack references and withdrawn IDs. No producer changes;
+  a wholly withdrawn pack becomes an empty pack at its original path. Current
+  and archive logical proofs preserve every survivor (including duplicate rows).
+  `kapa-s-tombstones/1` metadata preserves the identity of removed predecessors
+  without making them row sources, and permits a withdrawal-created coverage gap
+  for one service of a pair. Upgrade S readers before applying maintenance: the
+  new reader still reads prior S/v1/v2 releases, but older S readers do not know
+  the withdrawal gap or predecessor rule. Ordinary collection still admits only
+  complete pairs. Maintenance honors the same caps, verifies private before public, and only
+  recovers forward once writes begin. Neither migration nor daily publication
+  acquires overwrite authority. Historical pinned bytes are not erased. Unaffected current
+  files and selection shards retain their exact bytes. `kapa-s-carried-selection/1`
+  binds reused selection shards whose original self-origin remains physically null.
+  The reader resolves those origins through the root's trusted producer binding.
+
+Known implementation restrictions relative to the full decision:
 - Canonical transaction payload is capped at 256 MiB **per physical file**, not
   across the current view. Row-group/footer and per-column expansion limits remain.
   Current and archive proof scans use checked file streams and bounded Arrow batches;
@@ -603,10 +629,13 @@ Known implementation restrictions relative to the full decision:
   Current construction spills across service/sido/year bases too. Historical audits
   still cap aggregate canonical observation **metadata** at 256 MiB. Publication's
   frozen physical inventory remains a separate storage/resource cost.
-- Newly recorded withdrawals block ordinary publishing until an explicitly reviewed
-  maintenance rewrite exists. The exceptional pack-rewrite authority/command is not
-  exposed by ordinary daily publication or migration. Ambiguous legacy mappings,
-  missing retained origins/bytes and unavailable previous links remain refusals.
+- Maintenance requires quiescent writers and verified S parents. It handles
+  recorded withdrawals that bind to retained S observations; ambiguous or
+  unbound records, missing retained origins/bytes and unavailable predecessor
+  evidence refuse. An older already-producer-bound collection job cannot use
+  automatic carryover. Queue replay refuses an incompatible scope or a withdrawn
+  queued identity; it does not silently discard evidence. Prefix fitting currently
+  re-encodes shorter prefixes if needed; it does not guarantee a wall-clock bound.
 - Automatic migration undo is limited to an acknowledged pre-cleanup overlap;
   it cannot delete paths outside the frozen S inventory. After either cleanup
   attempt, restoration from `v2-final` requires a separately reviewed owner plan.

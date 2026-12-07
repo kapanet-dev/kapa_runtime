@@ -10,6 +10,7 @@ import json
 from . import manifest_v2 as v2
 from .manifest import _json
 from pathlib import Path
+from time import sleep
 
 from .manifest import manifest_digest, validate_manifest, relative_path
 from .manifest_v2 import (KEY, assemble_partitions, coverage_for_partitions, key,
@@ -37,7 +38,7 @@ def published_digest(store, release_id):
     return value
 
 
-def check_parent(store, parent, *, active_path, publication_job=None):
+def check_parent(store, parent, *, active_path, publication_job=None, preview_superseded=()):
     """Read the current pointer under the writer lock, never a caller's cached manifest."""
     from .activate import load_manifest
     require(store._lock_fd is not None, 'StateStore writer lock required')
@@ -53,7 +54,7 @@ def check_parent(store, parent, *, active_path, publication_job=None):
     if getattr(store, '_connection', None) is not None and store._connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'").fetchone():
         pending = {r[0] for r in store._connection.execute('SELECT job_id FROM batch_publications')}
-        require(not pending - {publication_job}, 'Unresolved publication journal')
+        require(not pending - {publication_job, *preview_superseded}, 'Unresolved publication journal')
 
 
 def _owned_pairs(block):
@@ -241,6 +242,23 @@ def write_once(root, name, payload, digest):
     except FileExistsError:
         require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, 'Immutable path conflict')
     return path
+
+
+def _install_directory(source, target):
+    """Atomically install a verified tree; retry Windows rename contention only."""
+    for delay in (0.05, 0.1, 0.2, 0.4, None):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError as exc:
+            # Windows can deny a directory rename while a reader holds a
+            # handle without delete sharing. Never copy or touch the target.
+            if (delay is None or getattr(exc, 'winerror', None) not in (5, 32)
+                    or os.path.lexists(target)):
+                raise
+            sleep(delay)
+            if os.path.lexists(target):
+                raise
 
 
 def materialize(manifest, root, loader, *, enabled=False):
