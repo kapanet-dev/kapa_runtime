@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """S pair admission and accumulation adapter; legacy pending v2 jobs stay resumable."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import tempfile
 
 from . import layout_s as s
-from .manifest import manifest_digest, dumps_manifest, relative_path
+from .manifest import GITHUB_ORG, manifest_digest, dumps_manifest, relative_path
 from .manifest_v2 import key, KEY
 from .migrate_s import legacy_rows
 from .snapshot import materialize, published_digest, check_parent
@@ -100,7 +100,7 @@ def freeze(settings, store, job, data, parent, resolved, parent_root, secrets, p
     from .manifest import build_manifest
     template = build_manifest(release_id=job, state='validated', files=[],
         created_at=str(data['plan']['day']) + 'T00:00:00+09:00', parser_version=a.adapter.PARSER_VERSION,
-        source_runs=sorted(v['run_id'] for v in parts), github_revisions={'pacappkor/kapa_runtime': revision, **siblings},
+        source_runs=sorted(v['run_id'] for v in parts), github_revisions={f'{GITHUB_ORG}/kapa_runtime': revision, **siblings},
         quality={'passed': True, 'legal_verified': False, 'fixture_revision': revision,
             'plan_digest': data['plan_digest'], 'reference_digest': data['reference_digest'],
             'policy_digest': data['policy_digest'], 'terms_evidence': a._terms(policy),
