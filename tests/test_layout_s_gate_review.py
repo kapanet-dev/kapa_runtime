@@ -24,7 +24,7 @@ def publish(settings, api, job):
 def seed(settings, api, patch):
     _real_scope(settings, patch)
     with patch.context() as fault:
-        _actual_cap(fault, 3)
+        _actual_cap(fault, 4)
         assert collect(settings, 'first')['pairs'] == 1
     publish(settings, api, 'first')
 
@@ -98,7 +98,7 @@ def test_withdrawal_supersedes_published_s_batch_without_activating_it(migration
     settings, api = _cutover(migration)
     _real_scope(settings, monkeypatch, codes=('11110', '26110'), start='202611', cap=2)
     with monkeypatch.context() as limits:
-        _actual_cap(limits, 3)
+        _actual_cap(limits, 4)  # One pair plus the updated dataset card.
         assert collect(settings, 'day')['pairs'] == 1
     assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
     marker = settings.data_root / 'daily' / 'pending-job.txt'
@@ -132,7 +132,7 @@ def test_withdrawal_supersedes_published_s_batch_without_activating_it(migration
         assert store.get_release('remove') is None
     assert withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api)['dry_run']
     assert len(api.commits) == commits and settings.active_manifest.read_bytes() == active
-    assert marker.read_text() == 'day'
+    assert marker.read_text(encoding='utf-8') == 'day'
 
     # Interrupt after exchanging ACTIVE but before committing either ledger state.
     transition = StateStore.transition_release
@@ -211,7 +211,7 @@ def test_stale_withdrawal_intent_on_published_parent(migration, monkeypatch, lan
     active = settings.active_manifest.read_bytes()
     _real_scope(settings, monkeypatch, codes=('11110', '26110'), start='202611', cap=2)
     with monkeypatch.context() as limits:
-        _actual_cap(limits, 3)
+        _actual_cap(limits, 4)  # One pair plus the updated dataset card.
         assert collect(settings, 'day')['pairs'] == 1
     assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
     old = a.p._read_manifest(settings.manifests_dir / 'day.json')
@@ -293,7 +293,7 @@ def test_admission_finalization_refuses_wrong_frozen_binding(migration, monkeypa
     settings, api = _cutover(migration)
     _real_scope(settings, monkeypatch)
     with monkeypatch.context() as fault:
-        _actual_cap(fault, 3)
+        _actual_cap(fault, 4)
         assert collect(settings, 'first')['pairs'] == 1
     finalize = admission.finalize_job
     def corrupt(store, job):
@@ -377,8 +377,8 @@ def test_daily_stops_on_oversized_leading_carryover(migration, monkeypatch):
         'state': 'failed', 'error_code': 'layout_s_single_pair_budget_exceeded', 'exit_code': 1,
     }
     daily_root = settings.data_root / 'daily'
-    assert 'layout_s_single_pair_budget_exceeded' in (daily_root / 'STOP').read_text()
-    assert (daily_root / 'pending-job.txt').read_text() == 'daily-' + NOW.strftime('%Y%m%d-%H%M%S')
+    assert 'layout_s_single_pair_budget_exceeded' in (daily_root / 'STOP').read_text(encoding='utf-8')
+    assert (daily_root / 'pending-job.txt').read_text(encoding='utf-8') == 'daily-' + NOW.strftime('%Y%m%d-%H%M%S')
     with StateStore(settings.state_db) as store:
         assert len(admission.queued_inputs(store)) == 2
     assert daily.daily_run(settings, clock=lambda: NOW) == {'state': 'stopped', 'exit_code': 4}
@@ -449,8 +449,12 @@ def test_withdrawal_keeps_other_sido_selection_and_current_profile(migration, mo
     _withdraw(settings, 'A-11110-rent')
     assert withdraw_s.withdraw_layout_s(settings, release_id='remove', apply=True, api=api)['state'] == 'active'
     for _, ops in api.operations[start:]:
-        assert {op.path_in_repo for op in ops} <= {'manifests/release.json', 'data/releases/2020/A.parquet', 'manifests/selection/sido=11.parquet'}
+        assert {op.path_in_repo for op in ops} <= {
+            'README.md', 'manifests/release.json', 'data/releases/2020/A.parquet',
+            'manifests/selection/sido=11.parquet',
+        }
     after = api.repos['owner/data']['files']
+    assert after['README.md'] != before['README.md']
     assert any(n.startswith('data/current/') and 'sido=26' in n for n in before)
     for n in before:
         if n.startswith('data/current/') or n == 'manifests/selection/sido=26.parquet':
@@ -460,7 +464,7 @@ def test_withdrawal_keeps_other_sido_selection_and_current_profile(migration, mo
 def test_actual_delta_does_not_rehash_parent_readme(migration, monkeypatch):
     settings, _ = _cutover(migration)
     _real_scope(settings, monkeypatch)
-    _actual_cap(monkeypatch, 3)
+    _actual_cap(monkeypatch, 4)
     original = a.p._hash
     def faulty(path):
         if path == settings.snapshots_dir / 'to-s' / 'README.md':

@@ -213,7 +213,7 @@ assert not any(n == "kapa_runtime.credentials" or n.startswith("kapa_runtime.cre
 @pytest.mark.parametrize("tamper", ["manifest", "bytes", "extra", "ledger"])
 def test_fail_closed(active, tamper):
     if tamper == "manifest":
-        value = json.loads(active.active_manifest.read_text())
+        value = json.loads(active.active_manifest.read_text(encoding='utf-8'))
         value["coverage"]["months"] = ["2000-01"]
         active.active_manifest.write_text(json.dumps(value), encoding="utf-8")
     elif tamper == "bytes":

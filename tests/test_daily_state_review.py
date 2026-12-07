@@ -33,7 +33,7 @@ def test_interruption_stops_before_reraise(state, monkeypatch, interruption):
     monkeypatch.setattr(daily.accumulation, 'plan', interrupt)
     with pytest.raises((KeyboardInterrupt, SystemExit)):
         daily.daily_run(settings)
-    assert (settings.data_root / 'daily/STOP').read_text() == (
+    assert (settings.data_root / 'daily/STOP').read_text(encoding='utf-8') == (
         'daily_run_interrupted; operator investigation required\n')
     assert not (settings.data_root / 'daily/lock').exists()
     assert not settings.data_root.with_name(settings.data_root.name + '.transfer.lock').exists()
@@ -53,7 +53,7 @@ def test_stranded_job_preserves_policy(state, monkeypatch, job_state):
     monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: pytest.fail('planned'))
     assert daily.daily_run(settings, fixture_revision='a' * 40)['state'] == 'failed'
     assert policy.read_bytes() == before
-    assert (settings.data_root / 'daily/STOP').read_text() == (
+    assert (settings.data_root / 'daily/STOP').read_text(encoding='utf-8') == (
         'daily_run_failed; operator investigation required\n')
     assert not (settings.data_root / 'daily/pending-job.txt').exists()
 
@@ -209,8 +209,15 @@ def test_cli_preserves_value_free_state_codes(state, monkeypatch, capsys, code):
     assert json.loads(capsys.readouterr().out) == {'status': 'error', 'error_code': code}
 
 
-def workflow():
-    return yaml.safe_load((Path(__file__).parents[1] / '.github/workflows/accumulate.yml').read_text())
+def workflow(path=None):
+    path = path or Path(__file__).parents[1] / '.github/workflows/accumulate.yml'
+    return yaml.safe_load(path.read_text(encoding='utf-8'))
+
+
+def test_workflow_reads_non_ascii_as_utf8(tmp_path):
+    path = tmp_path / 'workflow.yml'
+    path.write_text('name: "각"\n', encoding='utf-8')
+    assert workflow(path)['name'] == '각'
 
 
 def test_workflow_identity_guard_precedes_secret_steps():
@@ -223,7 +230,7 @@ def test_workflow_identity_guard_precedes_secret_steps():
     assert guard['run'] == 'test "$WORKFLOW_REF" = "$EXPECTED_WORKFLOW_REF"'
     assert 'secrets.' not in json.dumps(guard)
     assert next(i for i, step in enumerate(steps) if 'secrets.' in json.dumps(step)) > 0
-    docs = (Path(__file__).parents[1] / 'docs/UNATTENDED.md').read_text()
+    docs = (Path(__file__).parents[1] / 'docs/UNATTENDED.md').read_text(encoding='utf-8')
     assert '[ ] `collector` permits deployments from main only' in docs
     assert 'main protection is enabled' in docs
 
@@ -243,10 +250,10 @@ def test_workflow_validates_pins_before_any_output(tmp_path, pin):
                             env={**os.environ, 'GITHUB_OUTPUT': str(output)}, capture_output=True)
     if pin == 'a' * 40:
         assert result.returncode == 0
-        assert output.read_text() == 'existing=output\nkapa_knowledge=' + 'b' * 40 + '\nkapa_skills=' + pin + '\n'
+        assert output.read_text(encoding='utf-8') == 'existing=output\nkapa_knowledge=' + 'b' * 40 + '\nkapa_skills=' + pin + '\n'
     else:
         assert result.returncode != 0
-        assert output.read_text() == 'existing=output\n'
+        assert output.read_text(encoding='utf-8') == 'existing=output\n'
 
 
 def register_history(settings, api, rid, *, producer=None, sharded=False):

@@ -138,7 +138,7 @@ def test_revoked_terms_recovery(settings):
         pending['public_commit_sha'] = api.repos['owner/data']['sha']
         store.save_promotion('r1', pending)
     path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     for entry in policy['services'].values():
         entry['terms_reviewed'] = False
     path.write_text(json.dumps(policy))

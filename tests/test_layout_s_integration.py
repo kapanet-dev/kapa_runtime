@@ -182,7 +182,7 @@ def test_integrity_stop_after_either_destination_attempts_cleanup(migration, mon
         assert api.repos[repo]['files'] != baseline[repo]
     with StateStore(settings.state_db) as store:
         assert not store.pending_promotions()
-    assert json.loads(settings.active_manifest.read_text())['release_id'] == 'A'
+    assert json.loads(settings.active_manifest.read_text(encoding='utf-8'))['release_id'] == 'A'
 
 
 def test_new_withdrawal_blocks_routine_s_publication(migration):

@@ -268,7 +268,7 @@ def test_workflow_contract():
     assert steps[-2]['run'] == 'uv run --locked kapa-runtime daily-run --config "$RUNNER_TEMP/runtime.json"'
     assert steps[-1]['if'] == "always() && steps.pull.outcome == 'success' && steps.evidence.outcome == 'success'"
     assert 'state push' in steps[-1]['run']
-    pins = json.loads((root / 'tools/collector-pins.json').read_text())
+    pins = json.loads((root / 'tools/collector-pins.json').read_text(encoding='utf-8'))
     assert all(re.fullmatch('[a-f0-9]{40}', pins[n]) for n in ('kapa_knowledge', 'kapa_skills'))
 
 
@@ -303,7 +303,7 @@ def test_workflow_checks_fixture_evidence_without_rewriting(tmp_path, evidence, 
 ])
 def test_workflow_pin_validation(tmp_path, case):
     root = Path(__file__).parents[1]
-    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text())
+    workflow = yaml.safe_load((root / '.github/workflows/accumulate.yml').read_text(encoding='utf-8'))
     step = next(s for s in workflow['jobs']['collect']['steps'] if s.get('id') == 'pins')
     script = step['run'].split("python -I - <<'PY'\n", 1)[1].split('\nPY', 1)[0]
     original = (root / 'tools/collector-pins.json').read_text(encoding='utf-8')
@@ -337,7 +337,7 @@ def test_workflow_pin_validation(tmp_path, case):
     )
     if case in {'checked_in', 'metadata'}:
         assert result.returncode == 0, result.stderr
-        assert output.read_text().splitlines() == [
+        assert output.read_text(encoding='utf-8').splitlines() == [
             f'{name}={pins[name]}' for name in ('kapa_knowledge', 'kapa_skills')
         ]
     else:

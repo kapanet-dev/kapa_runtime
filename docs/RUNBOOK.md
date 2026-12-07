@@ -315,35 +315,133 @@ the CLI process. Residual library output goes to stderr; stdout is one JSON resu
 
 ## 로컬 조회 MCP (stdio)
 
-조회 프로세스는 운영 수집 CLI와 분리한다. `uv sync --locked --extra mcp`로 설치한다.
-자격증명 없이 아래와 같은 전용 설정을 만들고 `KAPA_RUNTIME_CONFIG`로 명시한다.
-상대 경로는 설정 파일 디렉터리 기준이며 data_root는 운영자가 이미 활성화한 로컬 자료를 가리킨다.
+[빠른 시작](../README.md#빠른-시작)을 먼저 완료하세요. 수집·게시 권한은 필요 없습니다. 아래는 **빈 조회 환경**으로 연결만 확인하는 절차입니다. 실제 거래를 보려면 운영자가 제공한 읽기 전용 snapshot 및 장부가 있는 전용 조회 설정이 필요합니다. 설치만으로 데이터를 받지는 않습니다.
 
-```json
-{"workspace": ".", "data_root": "../_kapa_data"}
+### 전용 조회 설정
+
+Windows PowerShell:
+
+```powershell
+$repo = Join-Path $env:USERPROFILE 'KAPA-local/kapa_runtime'
+$server = (Resolve-Path "$repo/.venv/Scripts/kapa-runtime-mcp.exe").Path
+$config = Join-Path (Split-Path $repo) 'kapa-query-demo.json'
+if (-not (Test-Path -LiteralPath $config)) { Set-Content -LiteralPath $config -Encoding utf8 -Value '{"workspace":".","data_root":"./query-demo-data"}' }
 ```
 
-```sh
-KAPA_RUNTIME_CONFIG=/absolute/path/query.config.json kapa-runtime-mcp
+macOS·Linux (bash/zsh):
+
+```bash
+repo="$HOME/KAPA-local/kapa_runtime"
+server="$repo/.venv/bin/kapa-runtime-mcp"
+config="$HOME/KAPA-local/kapa-query-demo.json"
+if [ ! -e "$config" ]; then (set -C; printf '%s\n' '{"workspace":".","data_root":"./query-demo-data"}' > "$config"); fi
 ```
 
-Windows에서는 실행할 프로세스의 환경변수에 같은 이름을 설정한다. 클라이언트 등록용
-예시 (사용자가 경로를 교체하여 수동 등록; 이 구현은 실제 클라이언트 설정을 변경하지 않는다)
+### 클라이언트 선택
 
-```json
-{
-  "mcpServers": {
-    "kapa-runtime-data": {
-      "command": "/absolute/path/venv/bin/kapa-runtime-mcp",
-      "args": [],
-      "env": {"KAPA_RUNTIME_CONFIG": "/absolute/path/query.config.json"}
-    }
-  }
-}
+[Claude Code](https://code.claude.com/docs/en/quickstart) 또는 [Codex](https://developers.openai.com/codex/cli/)를 설치한 경우에만 해당 블록을 실행하세요. 이름 `kapa-data-demo`는 이 예제 전용입니다. 다른 등록이 이 이름을 사용하면 중단하세요.
+
+Claude Code (현재 프로젝트에만 등록):
+
+Windows PowerShell:
+
+```powershell
+Set-Location -LiteralPath $repo
+claude --version
+claude mcp get kapa-data-demo | Out-Null
+if ($LASTEXITCODE -ne 0) { claude mcp add --scope local kapa-data-demo -e "KAPA_RUNTIME_CONFIG=$config" -- $server }
+claude mcp get kapa-data-demo
 ```
 
-Windows command는 가상환경의 `Scripts/kapa-runtime-mcp.exe`를 사용한다. Codex 등 다른
-클라이언트도 동일 command/args/env의 stdio 서버로 등록한다. HTTP transport나 외부 endpoint는 없다.
+macOS·Linux (bash/zsh):
+
+```bash
+cd "$repo" && claude --version && { claude mcp get kapa-data-demo >/dev/null 2>&1 || claude mcp add --scope local kapa-data-demo -e "KAPA_RUNTIME_CONFIG=$config" -- "$server"; } && claude mcp get kapa-data-demo
+```
+
+Codex (사용자 설정):
+
+Windows PowerShell:
+
+```powershell
+codex --version
+codex mcp get kapa-data-demo | Out-Null
+if ($LASTEXITCODE -ne 0) { codex mcp add kapa-data-demo --env "KAPA_RUNTIME_CONFIG=$config" -- $server }
+codex mcp get kapa-data-demo
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+codex --version && { codex mcp get kapa-data-demo >/dev/null 2>&1 || codex mcp add kapa-data-demo --env "KAPA_RUNTIME_CONFIG=$config" -- "$server"; } && codex mcp get kapa-data-demo
+```
+
+Claude Desktop (Windows·macOS): 앱을 완전히 종료한 뒤 실행하세요. 기존 서버 목록을 유지한 채 전용 항목만 추가합니다. Linux용 공식 Desktop 앱 대신 위 CLI를 사용하세요.
+
+Windows PowerShell:
+
+```powershell
+$desktop = Join-Path $env:APPDATA 'Claude/claude_desktop_config.json'
+& "$repo/.venv/Scripts/python.exe" "$repo/tools/desktop_query_config.py" add $desktop $server $config
+```
+
+macOS (bash/zsh):
+
+```bash
+desktop="$HOME/Library/Application Support/Claude/claude_desktop_config.json"
+"$repo/.venv/bin/python" "$repo/tools/desktop_query_config.py" add "$desktop" "$server" "$config"
+```
+
+각 CLI의 `get` 출력에는 서버 실행 경로가, Desktop 재시작 후에는 개발자 설정에 `kapa-data-demo`가 나타나야 합니다. 선택한 클라이언트에서 `list_data_capabilities`를 요청하세요. 데이터 없이 `search_transactions`를 호출하면 `no_active_release`이며 설치 오류가 아닙니다.
+
+### 등록 해제
+
+등록한 클라이언트만 해제하세요. 위 설정 단계와 같은 터미널에서 실행합니다.
+
+claude:
+
+Windows PowerShell:
+
+```powershell
+claude mcp get kapa-data-demo | Out-Null
+if ($LASTEXITCODE -eq 0) { claude mcp remove --scope local kapa-data-demo }
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+if claude mcp get kapa-data-demo >/dev/null 2>&1; then claude mcp remove --scope local kapa-data-demo; fi
+```
+
+codex:
+
+Windows PowerShell:
+
+```powershell
+codex mcp get kapa-data-demo | Out-Null
+if ($LASTEXITCODE -eq 0) { codex mcp remove kapa-data-demo }
+```
+
+macOS·Linux (bash/zsh):
+
+```bash
+if codex mcp get kapa-data-demo >/dev/null 2>&1; then codex mcp remove kapa-data-demo; fi
+```
+
+Desktop 종료 후 Windows PowerShell:
+
+```powershell
+& "$repo/.venv/Scripts/python.exe" "$repo/tools/desktop_query_config.py" remove $desktop $server $config
+```
+
+Desktop 종료 후 macOS:
+
+```bash
+"$repo/.venv/bin/python" "$repo/tools/desktop_query_config.py" remove "$desktop" "$server" "$config"
+```
+
+전용 설정에는 토큰을 넣지 마세요. 해제는 snapshot·장부·설정 파일을 삭제하지 않습니다.
+
 stdout은 MCP 프로토콜 전용이다. 운영자가 네트워크 없는 OS 계정/샌드박스와 data_root 읽기 전용
 권한을 적용할 수 있다. 서버 자체는 자격증명 모듈/HF SDK를 import하지 않고 토큰 환경변수나
 credential 파일을 읽지 않는다. 다운로드·수집·상태 전이·ledger 생성/마이그레이션도 하지 않는다.
@@ -365,7 +463,7 @@ The MCP reader validates the recorded manifest, publication digest and local dat
 it never runs Git, inspects sibling checkouts/`deps.lock`, or requires the query
 machine's workspace configuration to reproduce the publisher's checkout layout.
 
-도구는 정확히 두 개이며 모두 readOnlyHint=true, openWorldHint=false다.
+도구는 세 개이며 모두 readOnlyHint=true, openWorldHint=false다.
 
 - `list_data_capabilities(service_id=null)`: packaged registry의 서비스, 승인·operation 검증 상태,
   필수 인자·패턴·page_size_max와 사용자 보고 quota를 반환한다. 실시간 승인/잔여량 점검이 아니다.
@@ -378,6 +476,8 @@ machine's workspace configuration to reproduce the publisher's checkout layout.
   limit은 1..1000이다. 취소는 기본 제외하며 data.excluded에 사유/건수를 보존한다.
   next_cursor는 snapshot 및 필터 digest에 결속한다. ACTIVE 교체 후 다른 snapshot의 cursor는
   거부하므로 처음부터 다시 조회한다. 면적 Decimal은 정확도를 위해 JSON 문자열로 반환한다.
+- `get_data_coverage(filters={}, limit=100, cursor=null)`: ACTIVE 스냅샷의 수록 키, 확인된 0건, 누락,
+  관측 출처를 반환한다. `service_id`, `lawd_code`, `contract_date_from/to`로 필터링할 수 있다.
 
 공통 envelope는 schema_version/request_id/status/data/provenance/snapshot_refs/coverage/warnings/
 unresolved_gaps/next_cursor/observed_at/legal_verified=false를 포함한다. provenance에는 release_id,
@@ -468,7 +568,7 @@ digest, 이 flag, policy digest, parser version 및 plan digest를 job에 결속
 
 ## Cumulative ACTIVE query and coverage (step 5)
 
-Install the optional server with `uv sync --locked --extra test --extra mcp`.
+설치와 연결 확인은 [로컬 조회 MCP](#로컬-조회-mcp-stdio)를 따르세요.
 `kapa-runtime-mcp` exposes three read-only, credential-free tools:
 `list_data_capabilities`, `search_transactions`, and `get_data_coverage`.
 No tool collects, publishes, opens arbitrary paths, accepts SQL, or contacts a provider.

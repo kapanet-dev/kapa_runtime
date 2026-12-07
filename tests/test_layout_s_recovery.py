@@ -93,6 +93,12 @@ def test_s_daily_publish_after_migration(migration, monkeypatch):
     before = len(api.commits)
     assert publish_batch(settings, job_id='s-day', api=api)['state'] == 'published'
     assert len(api.commits) == before + 2
+    card = api.repos['owner/data']['files']['README.md'].decode('utf-8')
+    assert '릴리스 ID: `s-day`' in card
+    assert '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.' in card
+    assert '| 2025-10 | 1 | 1 / 1 |' in card  # Inherited selection.
+    assert '| 2026-11 | 2 | 2 / 2 |' in card  # New zero pairs.
+    assert '검토일:' not in card and card.count('검토일 미기록') == 2
     a.p.activate(settings, release_id='s-day', cumulative=True, api=api)
     result = a.p.query(settings, filters={'lawd_code': '11110'})
     assert result['verification']['archive_checked'] is False
@@ -176,6 +182,6 @@ def test_daily_stops_with_first_pair_budget_diagnostic(migration, monkeypatch):
     result = daily.daily_run(settings, clock=lambda: NOW)
     assert result['exit_code'] == 1
     assert result['error_code'] == 'layout_s_pair_budget_exceeded'
-    assert 'layout_s_pair_budget_exceeded' in (settings.data_root / 'daily/STOP').read_text()
+    assert 'layout_s_pair_budget_exceeded' in (settings.data_root / 'daily/STOP').read_text(encoding='utf-8')
     with StateStore(settings.state_db) as store:
         assert store._connection.execute('SELECT count(*) FROM attempts').fetchone()[0] == 0

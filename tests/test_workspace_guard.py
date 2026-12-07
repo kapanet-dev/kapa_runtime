@@ -92,7 +92,7 @@ def test_missing_required_refuses_build(settings):
 def test_lock_mismatch_refuses_build(settings, field):
     settings = combination(settings)
     path = settings.workspace / "kapa_knowledge" / "deps.lock"
-    lock = json.loads(path.read_text())
+    lock = json.loads(path.read_text(encoding='utf-8'))
     if field == "vendor":
         lock["kapa_skills"]["vendor"]["commit"] = "b" * 40
     elif field == "commit":
@@ -830,7 +830,7 @@ def test_process_group_terminates_descendant(tmp_path, monkeypatch, failure):
     with pytest.raises(error):
         w._bounded_git_output([sys.executable, "-I", "-c", parent], os.environ.copy(), 128)
     assert time.monotonic() - started < 10
-    pid = int(pidfile.read_text())
+    pid = int(pidfile.read_text(encoding='utf-8'))
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -855,7 +855,7 @@ def test_process_group_terminates_descendant(tmp_path, monkeypatch, failure):
         else:
             # A killed orphan may remain a zombie until init reaps it.
             from pathlib import Path
-            assert ") Z " in Path(f"/proc/{pid}/stat").read_text()
+            assert ") Z " in Path(f"/proc/{pid}/stat").read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize("unsupported", [False, True])

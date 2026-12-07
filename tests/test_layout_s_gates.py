@@ -127,7 +127,7 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     assert [v['deal_ymd'] for v in planned['items']] == ['202611', '202611', '202610']
     assert all(v['lane'] == 'backfill' for v in planned['items'])
     candidate = admission._candidate
-    _actual_cap(monkeypatch, 3)
+    _actual_cap(monkeypatch, 4)
     calls = []
     def respond(request):
         calls.append(request.url.params['DEAL_YMD'])

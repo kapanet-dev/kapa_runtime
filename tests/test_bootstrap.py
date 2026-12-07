@@ -68,7 +68,7 @@ def test_rollout(legacy, monkeypatch):
     p.activate(settings, release_id='boot', cumulative=True, api=api)
     assert p.query(settings, filters={'lawd_code': '11110'})['total'] == 2
     policy_path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(policy_path.read_text())
+    policy = json.loads(policy_path.read_text(encoding='utf-8'))
     policy['accumulation_smoke_verified'] = True
     policy_path.write_text(json.dumps(policy))
     original_plan = a._plan
@@ -150,7 +150,7 @@ def test_scoped_plan(legacy):
     bootstrap_cumulative(settings, release_id='boot', api=api)
     p.activate(settings, release_id='boot', cumulative=True, api=api)
     path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy['accumulation_scope'] = dict(lawd_codes=['11110'], start='202611', end='202611', batch_cap=1)
     path.write_text(json.dumps(policy))
     with StateStore(settings.state_db) as store:
@@ -201,7 +201,7 @@ def test_bootstrap_resume_ambiguous_commit(legacy):
 def test_origin_observation_tamper(legacy):
     settings, api = legacy
     meta_path = p._metadata(settings, 'r1')
-    meta = json.loads(meta_path.read_text())
+    meta = json.loads(meta_path.read_text(encoding='utf-8'))
     meta['completed'][p.SERVICES[0]]['run_id'] = 'invented'
     meta_path.write_text(json.dumps(meta))
     with pytest.raises(ValueError, match='reobserve'):
@@ -341,7 +341,7 @@ def test_bootstrap_creation_time(legacy):
     manifest = p._read_manifest(settings.manifests_dir / 'boot.json')
     assert before <= datetime.fromisoformat(manifest['created_at']) <= after
     assert manifest['created_at'] != parent['created_at']
-    meta = json.loads(p._metadata(settings, 'r1').read_text())
+    meta = json.loads(p._metadata(settings, 'r1').read_text(encoding='utf-8'))
     assert {v['service_id']: v['fetched_at'] for v in manifest['selected_partitions']} == {
         service: v['fetched_at'] for service, v in meta['completed'].items()}
 
