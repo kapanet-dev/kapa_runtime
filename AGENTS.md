@@ -58,7 +58,8 @@ Both: params `LAWD_CD` (5 digits), `DEAL_YMD` (YYYYMM), `pageNo`, `numOfRows`; `
 Fast local checks (default selection for iterative work):
 `uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider -m "not slow" -q`
 
-Full suite (required before handoff; CI continues to run all tests):
+Full suite (required before handoff; CI always runs it on Ubuntu, and on Windows
+for main pushes, manual runs and all but explicitly portable PR changes):
 `uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider -q`
 
 The `slow` marker covers pipeline, public promotion, legacy attestation and review
