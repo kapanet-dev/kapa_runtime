@@ -76,7 +76,11 @@ def _parent(settings, store):
     p._verify_local(root, parent)
     # Legacy bootstrap requires explicitly attested partition evidence (step 6).
     p._require(parent['schema_version'] in ('kapa-runtime-release/2', 'kapa-runtime-release/3'), 'bootstrap_required')
-    resolved = resolve_snapshot(parent, lambda name: read_metadata(root / relative_path(name), as_bytes=True))
+    if parent['schema_version'] == 'kapa-runtime-release/3':
+        # S resolves checked file sources with its own 64 MiB selection cap.
+        resolved = resolve_snapshot(parent, lambda name: root / relative_path(name))
+    else:
+        resolved = resolve_snapshot(parent, lambda name: read_metadata(root / relative_path(name), as_bytes=True))
     return parent, resolved, root
 
 
