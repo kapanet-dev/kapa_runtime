@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Unattended accumulation
 
-The workflow runs main at 02:40 Asia/Seoul (17:40 UTC), after the complete offline
+The workflow is disarmed by default. When armed, production runs on main at
+02:40 Asia/Seoul (17:40 UTC) or by manual dispatch, after the complete offline
 suite passes on the identical GitHub SHA. Existing required CI names are unchanged.
 Complete the RUNBOOK ACTIVE v2 bootstrap and supervised smoke gate first. No
 workflow grants terms approval, expands scope or sets the smoke flag for you.
@@ -47,11 +48,38 @@ workflow grants terms approval, expands scope or sets the smoke flag for you.
    skills SHA in both fields. Update pins together through review. The guard checks
    clean sibling revisions and lock compatibility. mcp/edu are omitted; other
    deployments can configure `sibling_repos` without changing required siblings.
-6. Merge reviewed code, then supervise `workflow_dispatch` **on main**. Verify
-   restore, bounded plan/quotas, private staging verification, public publication,
-   ACTIVE query and state push. Dispatch again to verify continued coverage.
-   Only then permanently retire local scheduling and approve unattended environment
-   access. Never run a local collector concurrently. Actions schedules are best-effort.
+6. Merge reviewed code with publishing still disarmed. Follow the arming
+   procedure below before any production dispatch or scheduled run.
+
+## Arming GitHub Actions
+
+1. In GitHub **Settings > Secrets and variables > Actions > Variables**, leave
+   the repository variable `KAPA_ACCUMULATE_MODE` unset when merging. Scheduled
+   runs skip collection and report `accumulation disarmed: set KAPA_ACCUMULATE_MODE`.
+   For an offline fixture check, set it to `dry-run` and dispatch on **main**.
+   Checkout and dependency installation may use the network; the tests use
+   fixtures, with no collector environment, production secrets or state transfer.
+2. **Do not set `publish` until both operational gates are implemented and
+   verified:** durable pre-write publication intent, including recovery markers,
+   must survive loss of the runner **before any market commit**, and resumable
+   time-slicing must checkpoint useful progress within the Actions time budget
+   rather than depend on a runner reaching a post-failure state push. A successful
+   fixture run or supervised cutover does not satisfy these gates.
+3. While disarmed, review and test the exact **main** revision. Set the repository
+   variable `KAPA_APPROVED_RUNTIME_SHA` to its full lowercase commit SHA. Ensure
+   the restored operator policy already has reviewed `fixture_evidence` with
+   `passed: true` and that same `github_revision`, recorded through the supervised
+   operator procedure. The workflow never writes this evidence. Finish pending
+   jobs on their original runtime and policy before advancing the approval.
+4. Only then set `KAPA_ACCUMULATE_MODE=publish`. This arms **both** schedule and
+   dispatch on main; dispatch has no override. Keep collector environment reviewers
+   required for the initial supervised runs. Verify restore, bounded plan/quotas,
+   private staging verification, public publication, ACTIVE query and state push;
+   dispatch again to verify continued coverage before approving unattended access.
+   Never run a local collector concurrently. Actions schedules are best-effort.
+5. To disarm, delete `KAPA_ACCUMULATE_MODE` (or set it to `dry-run`). This prevents
+   new production runs; separately inspect any queued or in-flight production run
+   and its continuation before retrying or changing the approved SHA.
 
 The runner config lives outside source checkouts. It uses explicit `credential_env`
 aliases, exclusive with `credential_files`, through the same parsing/redaction and
@@ -100,8 +128,8 @@ bundled. Failed reconstruction installs no ledger/receipt.
 Pull records repo and head. Push refuses a moved head, checks immediately before
 commit, and supplies HF `parent_commit` for atomic compare-and-swap. Initial push
 also uses a parent-bound commit. Actions concurrency supplements this check.
-A failed pull never triggers push; push is attempted after daily failure so STOP
-and pending survive. A failed push or forcibly terminated runner may prevent that
+A failed pull or fixture-evidence check never triggers push; once both pass,
+push is attempted after daily failure so STOP and pending survive. A failed push or forcibly terminated runner may prevent that
 persistence: inspect the run before retrying. Two HF repos and ephemeral runners
 cannot provide a cross-repository transaction.
 
@@ -120,15 +148,14 @@ paused retains the same pending ID next day. Activation requires a query whose
 snapshot ID equals the job. Planning reuses existing coverage-aware refresh
 (new/late), never-collected backfill and audit lanes.
 
-After the identical-SHA test job passes, `daily-run --fixture-revision` generates
-fixture evidence in the restored policy, preserving scope/terms/smoke approval.
-Pending jobs keep their exact policy binding. If the pending file is missing but
-the ledger has a preparing/running/paused/built job, STOP is written without
-rewriting policy. KeyboardInterrupt/SIGINT and unexpected SystemExit also write a
-value-free STOP before propagating; hard termination cannot guarantee persistence.
-A changed runtime SHA while pending refuses with STOP, rather than rewriting
-frozen evidence: finish work on the original tested revision under supervision
-before deploying code changes.
+The workflow checks the event SHA and the collector checkout against
+`KAPA_APPROVED_RUNTIME_SHA`. After state pull it checks the pre-existing fixture
+approval against the same SHA and refuses a mismatch without pushing state.
+It invokes `daily-run` without `--fixture-revision` and does not rewrite policy.
+Pending jobs keep their exact policy binding. Finish pending work on the original
+approved revision before upgrading. KeyboardInterrupt/SIGINT and unexpected
+SystemExit write a value-free STOP before propagating; hard termination cannot
+guarantee persistence.
 
 To clear STOP, disable scheduling/protect the environment, investigate ledger and
 public/staging journal outcomes, then on a supervised machine use an empty data
