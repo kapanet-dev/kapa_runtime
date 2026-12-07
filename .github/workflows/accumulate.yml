@@ -58,8 +58,9 @@ jobs:
               pins = json.load(source)
           names = ("kapa_knowledge", "kapa_skills")
           if (not isinstance(pins, dict) or not set(names) <= pins.keys()
-                  or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{40}", v)
-                             for v in pins.values())):
+                  or any(not name.startswith("_") and name not in names for name in pins)
+                  or not all(isinstance(pins[name], str) and re.fullmatch(r"[0-9a-f]{40}", pins[name])
+                             for name in names)):
               raise SystemExit("invalid_collector_pins")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               for name in names:
