@@ -660,6 +660,7 @@ def card(m, loader):
     """Render the S card from validated selection metadata, without opening data files."""
     from ..accumulation import lawd_reference
     from ..registry import ServiceRegistry
+    from .workspace import _pinned_revision
 
     snapshot = resolve(m, loader)
     parts = snapshot['selected_partitions']
@@ -705,7 +706,7 @@ def card(m, loader):
         lines.append(f'- {source} — ' + (f'검토일: {reviewed}' if reviewed else '검토일 미기록'))
     migration_date = (_card_date(quality.get('layout_s_migration_date'))
                       or _card_date(snapshot['created_at'][:10]) or '미기록')
-    revision = snapshot['github_revisions'].get('pacappkor/kapa_runtime', '미기록')
+    revision = _pinned_revision(snapshot['github_revisions'], 'kapa_runtime') or '미기록'
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
               '', '## 시작하기', '',
