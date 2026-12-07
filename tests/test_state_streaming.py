@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Disk-backed fake Hub and bounded-memory state transfer regressions."""
 import base64
 from pathlib import Path

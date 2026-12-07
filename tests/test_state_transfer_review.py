@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Final transfer review: immutable index, temp races and receipt provenance."""
 import json
 from pathlib import Path
