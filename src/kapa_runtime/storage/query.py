@@ -203,10 +203,10 @@ class TransactionQuery:
                         reader = pa.RecordBatchReader.from_batches(page_schema, batches(reader))
                     con.register("transactions", reader)
             register(count_only=True)
-            excluded_count = con.execute(f"SELECT count(*) FROM transactions WHERE {where} AND {_CANCELLED}", parameters).fetchone()[0] if not include else 0
+            excluded_count = con.execute(f"SELECT count(*) FROM transactions WHERE {where} AND {_CANCELLED}", parameters).fetchall()[0][0] if not include else 0
             register(count_only=True)
             selected = where if include else f"({where}) AND NOT {_CANCELLED}"
-            total = con.execute(f"SELECT count(*) FROM transactions WHERE {selected}", parameters).fetchone()[0]
+            total = con.execute(f"SELECT count(*) FROM transactions WHERE {selected}", parameters).fetchall()[0][0]
             register()
             projection = _SELECT + (', _source_file' if self.inventory is not None else '')
             result = con.execute(f"SELECT {projection} FROM transactions WHERE {selected} ORDER BY {_SORT} LIMIT ? OFFSET ?", [*parameters, limit, offset])
