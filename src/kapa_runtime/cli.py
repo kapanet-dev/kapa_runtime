@@ -120,10 +120,10 @@ def main(argv=None) -> int:
     adjustment.add_argument('--input', type=Path, required=True, help='사건·선택 지수·사례 JSON')
     adjustment.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
     adjustment.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
-    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch"):
+    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
-        if name in ("build", "publish", "activate", "attest-legacy"):
+        if name in ("build", "publish", "activate", "attest-legacy", "bootstrap-cumulative"):
             command.add_argument("--release-id", required=True)
         if name == "collect":
             command.add_argument("--service", required=True, choices=pipeline.SERVICES)
@@ -135,6 +135,9 @@ def main(argv=None) -> int:
             command.add_argument("--dry-run", action="store_true")
         if name in ("activate", "rollback"):
             command.add_argument("--cumulative", action="store_true")
+        if name == "bootstrap-cumulative":
+            command.add_argument("--import-release", action="append", default=[])
+            command.add_argument("--dry-run", action="store_true")
         if name == "publish":
             command.add_argument("--dry-run", action="store_true")
         if name == "query":
@@ -179,6 +182,10 @@ def main(argv=None) -> int:
                 from .releases.batch import publish_batch
                 with redirect_stdout(sys.stderr):
                     output = publish_batch(settings, **args)
+            elif name == "bootstrap-cumulative":
+                from .releases.bootstrap import bootstrap_cumulative
+                with redirect_stdout(sys.stderr):
+                    output = bootstrap_cumulative(settings, **args)
             elif name == "query":
                 controls = {k: args.pop(k) for k in ("release_id", "limit", "cursor")}
                 with redirect_stdout(sys.stderr):
@@ -206,7 +213,21 @@ def main(argv=None) -> int:
         # Never serialize arbitrary exception text, requests, API bodies or paths.
         output, code = {"status": "error", "error_code": "operation_failed"}, 1
     encoded = json.dumps(output, ensure_ascii=False, default=str)
-    if name not in ("diagnose", "plan", "collect-batch") and "settings" in locals():
+    if name in ("diagnose", "plan", "collect-batch") and "settings" in locals():
+        secrets = []
+        for alias in ENV_NAMES:
+            try:
+                if diagnose(alias, settings)["status"] == "ok":
+                    secrets.append(load_secret(alias, settings))
+            except Exception:
+                # An unavailable optional alias cannot block the command.
+                continue
+        try:
+            encoded = redact(encoded, secrets)
+        except Exception:
+            # Preserve the command exit code without emitting unchecked data.
+            encoded = json.dumps({"status": "redacted"})
+    elif "settings" in locals():
         try:
             secrets = []
             for alias in ENV_NAMES:

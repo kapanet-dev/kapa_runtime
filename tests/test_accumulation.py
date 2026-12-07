@@ -22,8 +22,19 @@ NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')
 ZERO = b'<response><header><resultCode>000</resultCode></header><body><items/><totalCount>0</totalCount><pageNo>1</pageNo><numOfRows>1000</numOfRows></body></response>'
 
 
+def freeze_adapter_clock(monkeypatch):
+    # Collection and the injected planning clock must share the same date, even
+    # when these fixtures run months after their reviewed example day.
+    class FixtureDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz is not None else NOW.replace(tzinfo=None)
+    monkeypatch.setattr(a.adapter, 'datetime', FixtureDateTime)
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
+    freeze_adapter_clock(monkeypatch)
     settings = RuntimeSettings(tmp_path, tmp_path / 'runtime', required_repos=())
     settings.manifests_dir.mkdir(parents=True)
     parent = root()
@@ -44,7 +55,7 @@ def setup(tmp_path, monkeypatch):
     with StateStore(settings.state_db) as store:
         store._connection.execute('INSERT INTO releases VALUES (?,?,?,?)', ('A', 'active', json.dumps([
             {'state': 'published', 'evidence': {'commit_reread': True, 'published_manifest_sha256': manifest_digest(parent)}}]), NOW.isoformat()))
-    policy = {'accumulation_smoke_verified': True, 'services': {s: {'max_requests': 3, 'terms_reviewed': True, 'terms_basis': 'fixture'} for s in a.SERVICES},
+    policy = {'accumulation_smoke_verified': True, 'services': {s: {'max_requests': 3, 'terms_reviewed': True, 'terms_basis': 'Catalog permission: free redistribution (https://www.data.go.kr/catalog/15126469/openapi.json); reviewed_at=2026-11-10'} for s in a.SERVICES},
               'fixture_evidence': {'passed': True, 'github_revision': 'a' * 40}}
     (settings.data_root / 'operator-policy.json').write_text(json.dumps(policy))
     monkeypatch.setattr(a.p, '_loaded_secrets', lambda settings: [Secret('test-only-secret')])
@@ -83,6 +94,10 @@ def test_multi_pair_build(setup):
         assert store._connection.execute('PRAGMA user_version').fetchone()[0] == 4
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='complete'").fetchone()[0] == 4
         assert store.reserved_requests(a.SERVICES[0], '2026-11-12') == 6
+        observations = [json.loads(row[0]) for row in store._connection.execute('SELECT data FROM observations')]
+        assert observations
+        assert all(datetime.fromisoformat(obs['started_at']) == NOW and
+                   datetime.fromisoformat(obs['fetched_at']) == NOW for obs in observations)
     assert json.loads(setup.active_manifest.read_text())['release_id'] == 'A'
     assert a.collect_batch(setup, job_id='batch', client=None, clock=lambda: NOW)['state'] == 'validated'
 
@@ -315,12 +330,38 @@ def test_secret_scan_failure_blocks(setup, monkeypatch):
 def test_opt_in_cli_dry_run(setup, monkeypatch, capsys):
     from kapa_runtime import cli
     monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda path: setup)
-    monkeypatch.setattr(cli, 'diagnose', lambda *_: pytest.fail('credential diagnostic'))
+    monkeypatch.setattr(cli, 'diagnose', lambda *_: {'status': 'missing'})
+    monkeypatch.setattr(cli, 'load_secret', lambda *_: pytest.fail('unavailable credential loaded'))
     monkeypatch.setattr(a, 'plan', lambda settings, **kwargs: {'state': 'planned', 'reservations_per_service': 6})
     assert cli.main(['plan', '--config', 'unused.json']) == 0
     assert json.loads(capsys.readouterr().out)['state'] == 'planned'
     assert cli.main(['collect-batch', '--job-id', 'dry', '--dry-run', '--config', 'unused.json']) == 0
     assert json.loads(capsys.readouterr().out)['reservations_per_service'] == 6
+
+
+@pytest.mark.parametrize('command,args,state', [
+    ('plan', [], 'planned'), ('collect-batch', ['--job-id', 'job'], 'validated'),
+])
+def test_cli_redacts_accumulation_output(setup, monkeypatch, capsys, command, args, state):
+    from kapa_runtime import cli
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda path: setup)
+    value = 'TESTKEY-not-real'
+
+    def diagnostic(alias, settings):
+        if alias == 'rone':
+            raise OSError('synthetic diagnostic error')
+        return {'status': 'ok' if alias == 'data_go_kr' else 'missing'}
+
+    def load(alias, settings):
+        assert alias == 'data_go_kr'
+        return Secret(value)
+
+    monkeypatch.setattr(cli, 'diagnose', diagnostic)
+    monkeypatch.setattr(cli, 'load_secret', load)
+    monkeypatch.setattr(a, command.replace('-', '_'),
+                        lambda *args, **kwargs: {'state': state, 'detail': value})
+    assert cli.main([command, *args, '--config', 'unused.json']) == 0
+    assert json.loads(capsys.readouterr().out) == {'state': state, 'detail': '***'}
 
 
 def test_snapshot_record_retry_and_conflict(tmp_path):
