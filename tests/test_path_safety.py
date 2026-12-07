@@ -165,7 +165,7 @@ def test_real_junction_rejected_without_target_io(tmp_path, monkeypatch, danglin
             with pytest.raises(ValueError, match='reparse'):
                 Spool(link / 'new-spool')
         if not dangling:
-            assert payload.read_text() == '{}'
+            assert payload.read_text(encoding='utf-8') == '{}'
             assert not (outside / 'new-spool').exists()
     finally:
         link.rmdir()  # Delete junction only, never its target recursively.

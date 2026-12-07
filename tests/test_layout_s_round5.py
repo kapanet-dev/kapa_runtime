@@ -72,7 +72,7 @@ def test_daily_interrupt_during_snapshot_materialization_recovers(migration, mon
         fault.setattr(activate, '_atomic_write', interrupt_first_snapshot_file)
         with pytest.raises(KeyboardInterrupt):
             daily.daily_run(st, clock=lambda: NOW)
-    rid = (st.data_root / 'daily' / 'pending-job.txt').read_text()
+    rid = (st.data_root / 'daily' / 'pending-job.txt').read_text(encoding='utf-8')
     assert not (st.snapshots_dir / rid).exists()
     if old_partial:
         (st.snapshots_dir / rid).mkdir()  # partial directory left by pre-fix runtime
@@ -100,7 +100,7 @@ def test_cold_pull_older_index_loses_journal_after_stage_land(migration, monkeyp
         fault.setattr(api, 'create_commit', interrupt)
         with pytest.raises(KeyboardInterrupt):
             daily.daily_run(st, clock=lambda: NOW)
-    rid = (st.data_root/'daily'/'pending-job.txt').read_text()
+    rid = (st.data_root/'daily'/'pending-job.txt').read_text(encoding='utf-8')
     with StateStore(st.state_db) as store:
         assert _load(store, rid)['staging']['markers']
     cold = replace(st, data_root=st.data_root.parent / 'cold-from-older-index')

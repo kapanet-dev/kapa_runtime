@@ -281,7 +281,7 @@ def test_public_terms_rechecked_before_upload(settings):
     collected(settings)
     p.build(settings, release_id="r1")
     path = settings.data_root / "operator-policy.json"
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy["services"][p.SERVICES[0]]["terms_reviewed"] = False
     path.write_text(json.dumps(policy))
     with pytest.raises(p.PipelineError, match="terms_changed_rebuild_required"):
@@ -302,7 +302,7 @@ def test_git_revision_refuses_dirty_repo(monkeypatch):
 
 def test_daily_quota_reservations_are_per_service(settings):
     policy_path = settings.data_root / "operator-policy.json"
-    policy = json.loads(policy_path.read_text())
+    policy = json.loads(policy_path.read_text(encoding='utf-8'))
     for entry in policy["services"].values():
         entry["daily_limit"] = 3
     policy_path.write_text(json.dumps(policy))

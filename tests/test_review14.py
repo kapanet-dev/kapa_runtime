@@ -27,7 +27,7 @@ def test_historical_release_query_replays_v1(settings):
     manifest['data_schema_version'] = 'kapa-runtime-data/1'
     root = settings.staging_dir / 'r1'
     metadata_path = root / 'collection.json'
-    meta = json.loads(metadata_path.read_text())
+    meta = json.loads(metadata_path.read_text(encoding='utf-8'))
     for entry in manifest['files']:
         if not entry['path'].endswith('.parquet'):
             continue

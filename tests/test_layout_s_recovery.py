@@ -182,6 +182,6 @@ def test_daily_stops_with_first_pair_budget_diagnostic(migration, monkeypatch):
     result = daily.daily_run(settings, clock=lambda: NOW)
     assert result['exit_code'] == 1
     assert result['error_code'] == 'layout_s_pair_budget_exceeded'
-    assert 'layout_s_pair_budget_exceeded' in (settings.data_root / 'daily/STOP').read_text()
+    assert 'layout_s_pair_budget_exceeded' in (settings.data_root / 'daily/STOP').read_text(encoding='utf-8')
     with StateStore(settings.state_db) as store:
         assert store._connection.execute('SELECT count(*) FROM attempts').fetchone()[0] == 0
