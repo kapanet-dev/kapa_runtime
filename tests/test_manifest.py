@@ -7,7 +7,7 @@ import pytest
 
 from kapa_runtime.releases.manifest import (
     ManifestError, build_manifest, dump_manifest, dumps_manifest, load_manifest,
-    loads_manifest, validate_manifest,
+    loads_manifest, manifest_digest, validate_manifest,
 )
 
 
@@ -18,30 +18,38 @@ def candidate(state="draft"):
                           files=[{"path": "data.json", "sha256": hashlib.sha256(b"{}").hexdigest(), "rows": 0}])
 
 
-@pytest.mark.parametrize("organization", ["kapanet", "pacappkor"])
+@pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])
 def test_workspace_org_ids_round_trip_without_rewriting(organization):
     m = candidate("published")
     m["github_revisions"] = {f"{organization}/kapa_runtime": "a" * 40,
                              f"{organization}/kapa_mcp": None}
     m["hugging_face_revisions"][0]["repo_id"] = "pacappkor/kapa-market-data"
     text = json.dumps(m, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
-    assert dumps_manifest(loads_manifest(text)) == text
+    loaded = loads_manifest(text)
+    assert dumps_manifest(loaded) == text
+    assert manifest_digest(loaded) == hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-@pytest.mark.parametrize("repo, sha", [
-    ("pacappkor/kapa_knowledge", "b" * 40),
-    ("pacappkor/kapa_mcp", None),
-    ("pacappkor/kapa_skills", "a" * 40),
-    ("pacappkor/kapa_runtime", "b" * 40),
+@pytest.mark.parametrize("first_org, second_org", [
+    ("kapanet-dev", "kapanet"),
+    ("kapanet-dev", "pacappkor"),
+    ("kapanet", "pacappkor"),
 ])
-def test_mixed_workspace_org_ids_rejected(repo, sha):
+@pytest.mark.parametrize("name, sha", [
+    ("kapa_knowledge", "b" * 40),
+    ("kapa_mcp", None),
+    ("kapa_skills", "a" * 40),
+    ("kapa_runtime", "b" * 40),
+])
+def test_mixed_workspace_org_ids_rejected(first_org, second_org, name, sha):
     m = candidate("published")
-    m["github_revisions"].update({"kapanet/kapa_skills": "a" * 40, repo: sha})
+    m["github_revisions"].update({f"{first_org}/kapa_skills": "a" * 40,
+                                  f"{second_org}/{name}": sha})
     with pytest.raises(ManifestError, match="Mixed workspace GitHub organizations"):
         validate_manifest(m)
 
 
-def test_third_org_for_managed_name_rejected():
+def test_unsupported_org_for_managed_name_rejected():
     m = candidate("published")
     m["github_revisions"]["other/kapa_skills"] = "b" * 40
     with pytest.raises(ManifestError, match="Unsupported workspace GitHub organization"):
@@ -51,19 +59,23 @@ def test_third_org_for_managed_name_rejected():
 @pytest.mark.parametrize("repo, error", [
     ("pacappkor/KAPA_SKILLS", "Noncanonical workspace GitHub repository name"),
     ("kapanet/KAPA_SKILLS", "Noncanonical workspace GitHub repository name"),
+    ("kapanet-dev/KAPA_SKILLS", "Noncanonical workspace GitHub repository name"),
+    ("PACAPPKOR/kapa_skills", "Noncanonical workspace GitHub organization"),
     ("KAPANET/kapa_skills", "Noncanonical workspace GitHub organization"),
+    ("KAPANET-DEV/kapa_skills", "Noncanonical workspace GitHub organization"),
     ("other/KAPA_SKILLS", "Unsupported workspace GitHub organization"),
 ])
 def test_noncanonical_workspace_org_keys_rejected(repo, error):
     m = candidate("published")
-    m["github_revisions"].update({"kapanet/kapa_skills": "a" * 40, repo: "a" * 40})
+    m["github_revisions"].update({"kapanet-dev/kapa_skills": "a" * 40, repo: "a" * 40})
     with pytest.raises(ManifestError, match=error):
         validate_manifest(m)
 
 
 @pytest.mark.parametrize("external, managed", [
-    ("Other/External", "kapanet/kapa_skills"),
-    ("PACAPPKOR/external", "kapanet/kapa_skills"),
+    ("Other/External", "kapanet-dev/kapa_skills"),
+    ("PACAPPKOR/external", "kapanet-dev/kapa_skills"),
+    ("KAPANET-DEV/external", "kapanet/kapa_runtime"),
     ("PACAPPKOR/external", "pacappkor/kapa_runtime"),
 ])
 def test_external_github_ids_preserve_case(external, managed):

@@ -3,7 +3,7 @@
 
 ## GitHub 공개 전 설정 확인
 
-관리자는 GitHub private vulnerability reporting을 활성화하고 [SECURITY.md](../SECURITY.md)의 비공개 신고 경로를 확인한다. `.github/workflows/traffic.yml`은 조직 템플릿을 그대로 사용하며 기본 브랜치 `main`에 반영된 뒤 매일 실행된다. 조직 reusable workflow는 `main`을 별도 `traffic` 집계 브랜치에 동기화하고 방문·clone 집계를 기록한다. 관리자는 해당 저장소에 필요한 권한의 `TRAFFIC_TOKEN` Actions secret을 제공해야 한다. 토큰 값은 코드·문서·로그에 넣지 않는다. README 배지는 첫 집계 전에는 표시되지 않을 수 있다. 코드 변경만으로 이 GitHub 설정이나 실제 가시성이 바뀌지는 않는다.
+관리자는 GitHub private vulnerability reporting을 활성화하고 [SECURITY.md](../SECURITY.md)의 비공개 신고 경로를 확인한다. `.github/workflows/traffic.yml`은 `kapanet-dev` 계정의 공용 reusable workflow를 사용한다. 기본 브랜치 `main`에 반영하기 전에 `afaf1a379abb16e676446c992b86165f4ff0d0cb`를 검토한 전체 커밋 SHA로 교체한다. 매일 실행되는 workflow는 `main`을 별도 `traffic` 집계 브랜치에 동기화하고 방문·clone 집계를 기록한다. 관리자는 해당 저장소에 필요한 권한의 `TRAFFIC_TOKEN` Actions secret을 제공해야 한다. 토큰 값은 코드·문서·로그에 넣지 않는다. README 배지는 첫 집계 전에는 표시되지 않을 수 있다. 코드 변경만으로 이 GitHub 설정이나 실제 가시성이 바뀌지는 않는다.
 
 ## 누적 snapshot 개발 API (2단계)
 
@@ -85,7 +85,7 @@ required repositories must be included in `sibling_repos`. An explicit empty
 `required_repos` opts out of activation requirements and should be used only for
 isolated deployments that do not consume those inputs.
 
-Build records full HEAD SHAs under `github_revisions` as `kapanet/<name>`,
+Build records full HEAD SHAs under `github_revisions` as `kapanet-dev/<name>`,
 alongside kapa_runtime. Every present configured sibling must be a Git checkout
 with no staged, tracked or untracked changes (`workspace_repository_dirty`).
 Missing optional siblings are recorded as JSON null and reported in build
@@ -274,14 +274,17 @@ Public promotion applies destination-public tombstones after merging staging/pub
 
 ### GitHub 조직 전환 배포 관문
 
-- 첫 `kapanet` 게시 전에 게시 스케줄러를 멈추고, 구·신 매니페스트를 모두 읽는
-  바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서 구 형식만 있는 상태와
-  새 형식이 활성화된 상태의 조회·활성화·롤백을 검증한 뒤 게시를 재개한다.
-- 첫 `kapanet` 게시 전까지는 구 리비전으로 복귀할 수 있다. `kapanet` 키를 쓰는
-  바이너리로 첫 게시를 한 뒤에는 구 형식만 읽는 리비전(예: 운영 중인 `52ed85b`
-  계열)으로 롤백할 수 없다. `previous.json`이 구 형식이어도 롤백 중 현재 활성
-  매니페스트를 읽을 수 있어야 한다. 첫 게시 이후에는 확보한 양 형식 호환
-  바이너리로만 복귀한다. 기존 매니페스트·공개 리비전·원장 근거를 고쳐 우회하지 않는다.
+2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
+Hugging Face의 `pacappkor` 경로는 변경하지 않는다.
+
+- 첫 `kapanet-dev` 게시 전에 게시 스케줄러를 멈추고, 현재 및 두 레거시 소유자의
+  매니페스트를 모두 읽는 바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서
+  레거시 매니페스트만 있는 상태와 새 소유자 키를 기록한 매니페스트가 활성화된 상태의
+  조회·활성화·롤백을 검증한 뒤 게시를 재개한다.
+- 첫 `kapanet-dev` 게시 이후에는 그 키를 읽지 못하는 구 리비전으로 복귀하지 않는다.
+  `previous.json`이 구 형식이어도 롤백 중 현재 활성 매니페스트를 읽을 수 있어야 한다.
+  확보한 호환 바이너리로만 복귀한다. 기존 매니페스트·공개 리비전·원장 근거를 고쳐
+  우회하지 않는다.
 
 ## Explicit legacy publication attestation
 
@@ -346,16 +349,16 @@ stdout은 MCP 프로토콜 전용이다. 운영자가 네트워크 없는 OS 계
 credential 파일을 읽지 않는다. 다운로드·수집·상태 전이·ledger 생성/마이그레이션도 하지 않는다.
 
 The shared manifest contract uses fully qualified GitHub `owner/repo` IDs, never
-aliases such as `runtime`. The runtime builder records `kapanet/kapa_runtime`
-and the configured `kapanet/<sibling>` repositories. Every recorded revision is
+aliases such as `runtime`. The runtime builder records `kapanet-dev/kapa_runtime`
+and the configured `kapanet-dev/<sibling>` repositories. Every recorded revision is
 a full 40-hex commit SHA; only the five supported workspace sibling repositories
 may record `null` when unavailable. Required-sibling presence and checkout/lock
 compatibility are administrative activation checks, not query-time checks.
-Pre-migration manifests with `pacappkor/<name>` GitHub IDs remain readable and
-eligible for activation and rollback with the same checkout and lock checks.
-Recorded keys and digests are not rewritten. A manifest must use exactly one of
-these two GitHub organizations for all recorded managed repository IDs (runtime
-and siblings), including missing optional siblings recorded as `null`.
+Legacy manifests with `kapanet/<name>` or `pacappkor/<name>` GitHub IDs remain
+readable and eligible for activation and rollback with the same checkout and
+lock checks. Recorded keys and digests are not rewritten. All managed IDs in a
+manifest (runtime and siblings, including siblings recorded as `null`) must use
+the same supported GitHub owner and the exact casing of the owner and repo names.
 External GitHub provenance with a full SHA is still supported. Hugging Face IDs
 are independent.
 The MCP reader validates the recorded manifest, publication digest and local data;

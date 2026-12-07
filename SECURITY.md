@@ -4,7 +4,7 @@
 ## Report a vulnerability privately
 
 Use GitHub's **Security → Advisories → Report a vulnerability** for this repository:
-https://github.com/kapanet/kapa_runtime/security/advisories/new
+https://github.com/kapanet-dev/kapa_runtime/security/advisories/new
 
 Do not report vulnerabilities in public issues or pull requests. Include the affected
 commit, impact, and minimal reproduction steps using synthetic data and fake

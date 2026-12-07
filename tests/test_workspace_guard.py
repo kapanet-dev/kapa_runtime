@@ -57,9 +57,11 @@ def test_success_records_pins_and_unavailable_warnings(settings):
     collected(settings)
     result = p.build(settings, release_id="r1")
     m = load_manifest(settings.manifests_dir / "r1.json")
+    revisions = m["github_revisions"]
+    assert revisions["kapanet-dev/kapa_runtime"] == "a" * 40
     for name in settings.required_repos:
-        assert m["github_revisions"]["kapanet/" + name] == git(settings.workspace / name, "rev-parse", "HEAD")
-    assert m["github_revisions"]["kapanet/kapa_mcp"] is None
+        assert revisions[f"kapanet-dev/{name}"] == git(settings.workspace / name, "rev-parse", "HEAD")
+    assert revisions["kapanet-dev/kapa_mcp"] is None
     assert len(result["warnings"]) == 3
     api = FakeHfApi()
     p.publish(settings, release_id="r1", api=api)
@@ -125,7 +127,12 @@ def test_activation_refuses_changed_workspace_without_pointer(settings, change):
 
 
 @pytest.mark.parametrize("first_org, second_org", [
-    ("kapanet", "kapanet"), ("pacappkor", "kapanet"), ("pacappkor", "pacappkor"),
+    ("kapanet-dev", "kapanet-dev"),
+    ("kapanet", "kapanet-dev"),
+    ("pacappkor", "kapanet-dev"),
+    ("kapanet", "kapanet"),
+    ("pacappkor", "kapanet"),
+    ("pacappkor", "pacappkor"),
 ])
 def test_activation_and_rollback_accept_recorded_org(settings, monkeypatch, first_org, second_org):
     settings = combination(settings)
@@ -133,7 +140,7 @@ def test_activation_and_rollback_accept_recorded_org(settings, monkeypatch, firs
 
     def build_with_recorded_org(organization, **kwargs):
         revisions = kwargs["github_revisions"]
-        assert all(key.startswith("kapanet/") for key in revisions)
+        assert all(key.startswith("kapanet-dev/") for key in revisions)
         kwargs["github_revisions"] = {
             f"{organization}/{key.split('/', 1)[1]}": sha for key, sha in revisions.items()
         }
@@ -180,26 +187,32 @@ def test_rollback_refuses_changed_workspace_preserves_pointer(settings):
     assert settings.active_manifest.read_bytes() == old
 
 
-def test_verify_rejects_mixed_sibling_orgs_even_with_matching_shas(settings):
+@pytest.mark.parametrize("legacy_org", ["kapanet", "pacappkor"])
+def test_verify_rejects_mixed_sibling_orgs_even_with_matching_shas(settings, legacy_org):
     settings = combination(settings)
     revisions, _ = w.capture(settings)
-    revisions["pacappkor/kapa_skills"] = revisions.pop("kapanet/kapa_skills")
+    revisions[f"{legacy_org}/kapa_skills"] = revisions.pop("kapanet-dev/kapa_skills")
     with pytest.raises(w.WorkspaceError, match="workspace_revision_mismatch"):
         w.verify(settings, {"github_revisions": revisions})
 
 
-def test_verify_rejects_case_variant_of_managed_pin(settings):
+@pytest.mark.parametrize("repo", [
+    "pacappkor/KAPA_SKILLS", "kapanet/KAPA_SKILLS", "kapanet-dev/KAPA_SKILLS",
+    "PACAPPKOR/kapa_skills", "KAPANET/kapa_skills", "KAPANET-DEV/kapa_skills",
+])
+def test_verify_rejects_case_variant_of_managed_pin(settings, repo):
     settings = combination(settings)
     revisions, _ = w.capture(settings)
-    revisions["pacappkor/KAPA_SKILLS"] = revisions["kapanet/kapa_skills"]
+    revisions[repo] = revisions["kapanet-dev/kapa_skills"]
     with pytest.raises(w.WorkspaceError, match="workspace_revision_mismatch"):
         w.verify(settings, {"github_revisions": revisions})
 
 
-def test_legacy_manifest_without_required_pins_refuses(settings):
+@pytest.mark.parametrize("legacy_org", ["kapanet", "pacappkor"])
+def test_legacy_manifest_without_required_pins_refuses(settings, legacy_org):
     settings = combination(settings)
     with pytest.raises(p.PipelineError, match="workspace_revision_mismatch"):
-        p._verify_workspace(settings, {"github_revisions": {"pacappkor/kapa_runtime": "a" * 40}})
+        p._verify_workspace(settings, {"github_revisions": {f"{legacy_org}/kapa_runtime": "a" * 40}})
 
 
 def test_dirty_optional_sibling_also_refuses(settings):
