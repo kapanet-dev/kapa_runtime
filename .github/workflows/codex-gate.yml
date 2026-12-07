@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 # Replace 27d163368911a0bd5ab4d5e65d20cab6a10b5a42 with the reviewed full central commit SHA.
 name: Codex review gate
 on:
