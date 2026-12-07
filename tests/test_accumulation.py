@@ -221,7 +221,7 @@ def test_multi_pair_build(setup, monkeypatch):
         assert observations
         assert all(datetime.fromisoformat(obs['started_at']) == NOW and
                    datetime.fromisoformat(obs['fetched_at']) == NOW for obs in observations)
-    assert json.loads(setup.active_manifest.read_text())['release_id'] == 'A'
+    assert json.loads(setup.active_manifest.read_text(encoding='utf-8'))['release_id'] == 'A'
     assert a.collect_batch(setup, job_id='batch', client=None, clock=lambda: NOW)['state'] == 'validated'
 
 
@@ -234,7 +234,7 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     settings = replace(setup, hf_namespace='demo-owner', hf_repos={'market': 'demo-market'},
                        hf_visibilities={'market': 'public'})
     path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     email = 'person@example.invalid'
     basis = f'Reviewed; internal contact {email}'
     policy['services'][a.SERVICES[0]]['terms_basis'] = basis
@@ -406,7 +406,7 @@ def test_quota_pair_atomic_and_no_stale_steal(tmp_path):
 
 def test_smoke_gate_and_plan_no_credential(setup, monkeypatch):
     policy = setup.data_root / 'operator-policy.json'
-    value = json.loads(policy.read_text())
+    value = json.loads(policy.read_text(encoding='utf-8'))
     value.pop('accumulation_smoke_verified')
     policy.write_text(json.dumps(value))
     monkeypatch.setattr(a.p, '_loaded_secrets', lambda *_: pytest.fail('secret read'))
@@ -432,7 +432,7 @@ def test_job_identifier_secret_refused_before_persistence(setup, job):
 @pytest.mark.parametrize('budget', [None, True, '3', 3.0, 0, 2, 4, 151, 153])
 def test_invalid_or_missing_pair_budget(setup, service, budget):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     if budget is None:
         policy['services'][service].pop('max_requests')
     else:
@@ -450,7 +450,7 @@ def test_invalid_or_missing_pair_budget(setup, service, budget):
 @pytest.mark.parametrize('basis', [None, '', ' \t\n', True, 1, ['review'], {'review': True}, 'x' * 4097])
 def test_invalid_terms_before_collection(setup, service, basis):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy['services'][service]['terms_basis'] = basis
     path.write_text(json.dumps(policy))
     before = setup.state_db.read_bytes()
@@ -554,7 +554,7 @@ def test_different_policy_cannot_resume(setup):
     with client(lambda _: (_ for _ in ()).throw(KeyboardInterrupt())) as http, pytest.raises(KeyboardInterrupt):
         a.collect_batch(setup, job_id='bound', client=http, clock=lambda: NOW)
     policy = setup.data_root / 'operator-policy.json'
-    value = json.loads(policy.read_text())
+    value = json.loads(policy.read_text(encoding='utf-8'))
     value['services'][a.SERVICES[0]]['max_requests'] = 6
     policy.write_text(json.dumps(value))
     with pytest.raises(a.p.PipelineError, match='job_binding_changed'):
@@ -613,7 +613,7 @@ def test_manifest_capacity_before_adapter(setup, monkeypatch, limit, value):
 @pytest.mark.parametrize('service', a.SERVICES)
 def test_daily_limit_below_attempt_rejected(setup, service):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy['services'][service]['daily_limit'] = 2
     path.write_text(json.dumps(policy))
     with client(lambda _: pytest.fail('adapter called')) as http:
@@ -651,7 +651,7 @@ def test_no_backlog_is_empty_even_without_quota(setup, monkeypatch):
 
 def test_sharded_parent_materializes_and_retries(setup):
     from kapa_runtime.releases import manifest_v2 as v2
-    parent = json.loads(setup.active_manifest.read_text())
+    parent = json.loads(setup.active_manifest.read_text(encoding='utf-8'))
     block = dict(schema_version='kapa-runtime-coverage/1',
                  license='SPDX-License-Identifier: GPL-3.0-only',
                  selected_partitions=parent['selected_partitions'], coverage=parent['coverage'])
@@ -673,7 +673,7 @@ def test_sharded_parent_materializes_and_retries(setup):
     with client() as http:
         result = a.collect_batch(setup, job_id='sharded', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
-    manifest = json.loads((setup.manifests_dir / 'sharded.json').read_text())
+    manifest = json.loads((setup.manifests_dir / 'sharded.json').read_text(encoding='utf-8'))
     assert ref in manifest['coverage_shards']
     assert (setup.snapshots_dir / 'sharded' / name).read_bytes() == payload
     from kapa_runtime.releases.manifest import dumps_manifest
@@ -693,7 +693,7 @@ def test_sharded_parent_materializes_and_retries(setup):
 
 def test_asymmetric_allowances_two_page_rent(setup):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy['services']['molit-apartment-rent']['max_requests'] = 6
     path.write_text(json.dumps(policy))
     calls = []
@@ -753,7 +753,7 @@ def test_reparse_ancestor_lstat_guard(tmp_path, monkeypatch):
 
 def test_reused_parent_shard_with_undeclared_observations(setup):
     from kapa_runtime.releases.manifest_v2 import resolve_snapshot
-    parent = json.loads(setup.active_manifest.read_text())
+    parent = json.loads(setup.active_manifest.read_text(encoding='utf-8'))
     import copy
     origin_digest = manifest_digest(parent)
     parts = copy.deepcopy(parent['selected_partitions'])
@@ -796,7 +796,7 @@ def test_reused_parent_shard_with_undeclared_observations(setup):
     with client() as http:
         result = a.collect_batch(setup, job_id='reuse-undeclared', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
-    manifest = json.loads((setup.manifests_dir / 'reuse-undeclared.json').read_text())
+    manifest = json.loads((setup.manifests_dir / 'reuse-undeclared.json').read_text(encoding='utf-8'))
     resolved = resolve_snapshot(manifest, lambda name: (setup.snapshots_dir / 'reuse-undeclared' / name).read_bytes())
     assert len(resolved['selected_partitions']) == 8
     assert parent['coverage_shards'][0] in manifest['coverage_shards']
@@ -816,7 +816,7 @@ def test_ownership_invariant_runs_before_collection(setup, monkeypatch):
 
 def test_terms_metadata_limits_before_collection(setup):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     policy['services'][a.SERVICES[0]]['review_note'] = 'x' * 257
     path.write_text(json.dumps(policy))
     before = setup.state_db.read_bytes()
@@ -828,7 +828,7 @@ def test_terms_metadata_limits_before_collection(setup):
 
 def test_terms_basis_maximum_builds(setup):
     path = setup.data_root / 'operator-policy.json'
-    policy = json.loads(path.read_text())
+    policy = json.loads(path.read_text(encoding='utf-8'))
     for service in a.SERVICES:
         policy['services'][service]['terms_basis'] = 'x' * 4096
         policy['services'][service]['review_note'] = 'x' * 256

@@ -132,7 +132,7 @@ def test_withdrawal_supersedes_published_s_batch_without_activating_it(migration
         assert store.get_release('remove') is None
     assert withdraw_s.withdraw_layout_s(settings, release_id='remove', api=api)['dry_run']
     assert len(api.commits) == commits and settings.active_manifest.read_bytes() == active
-    assert marker.read_text() == 'day'
+    assert marker.read_text(encoding='utf-8') == 'day'
 
     # Interrupt after exchanging ACTIVE but before committing either ledger state.
     transition = StateStore.transition_release
@@ -377,8 +377,8 @@ def test_daily_stops_on_oversized_leading_carryover(migration, monkeypatch):
         'state': 'failed', 'error_code': 'layout_s_single_pair_budget_exceeded', 'exit_code': 1,
     }
     daily_root = settings.data_root / 'daily'
-    assert 'layout_s_single_pair_budget_exceeded' in (daily_root / 'STOP').read_text()
-    assert (daily_root / 'pending-job.txt').read_text() == 'daily-' + NOW.strftime('%Y%m%d-%H%M%S')
+    assert 'layout_s_single_pair_budget_exceeded' in (daily_root / 'STOP').read_text(encoding='utf-8')
+    assert (daily_root / 'pending-job.txt').read_text(encoding='utf-8') == 'daily-' + NOW.strftime('%Y%m%d-%H%M%S')
     with StateStore(settings.state_db) as store:
         assert len(admission.queued_inputs(store)) == 2
     assert daily.daily_run(settings, clock=lambda: NOW) == {'state': 'stopped', 'exit_code': 4}

@@ -120,7 +120,7 @@ def test_query_refuses_nonready_release(settings, state):
 def test_normalized_query_verification(settings, damage):
     collected(settings)
     meta_path = settings.staging_dir / 'r1' / 'collection.json'
-    meta = json.loads(meta_path.read_text())
+    meta = json.loads(meta_path.read_text(encoding='utf-8'))
     if damage == 'missing_service':
         del meta['completed'][p.SERVICES[0]]
     elif damage == 'hash':
@@ -146,7 +146,7 @@ def test_terms_basis_change_requires_rebuild(settings, public, dry_run):
     collected(settings)
     p.build(settings, release_id='r1')
     policy_path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(policy_path.read_text())
+    policy = json.loads(policy_path.read_text(encoding='utf-8'))
     policy['services'][p.SERVICES[0]]['terms_basis'] = 'corrected synthetic terms'
     policy_path.write_text(json.dumps(policy))
     api = FakeHfApi(private=not public)
@@ -204,7 +204,7 @@ def test_env_only_credentials_scanned_at_publication(settings, monkeypatch, alia
     value = 'FAKE-env-only-credential-12345'
     collected(settings)
     policy_path = settings.data_root / 'operator-policy.json'
-    policy = json.loads(policy_path.read_text())
+    policy = json.loads(policy_path.read_text(encoding='utf-8'))
     policy['services'][p.SERVICES[0]]['terms_basis'] = 'synthetic basis ' + value
     policy_path.write_text(json.dumps(policy))
     p.build(settings, release_id='r1')
