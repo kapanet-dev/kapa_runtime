@@ -170,7 +170,6 @@ def test_s_tamper_closed(role):
 def test_migration_preview_and_apply(migration):
     settings, api = migration
     result = migrate_layout_s(settings, release_id='to-s', api=api)
-    print('S migration preview:', json.dumps(result, sort_keys=True))
     assert result['dry_run'] is True
     assert result['staging']['cleanup']['ops'] == 1
     assert len(api.commits) == 2 and not api.tags

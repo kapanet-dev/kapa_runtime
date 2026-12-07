@@ -88,7 +88,6 @@ def test_214_current_240_retained_migration_and_equivalence(migration, capsys):
     before = TransactionQuery(settings.snapshots_dir / 'B', manifest=b_root).search({}, limit=1000)
     preview = migrate_layout_s(settings, release_id='to-s', api=api)
     with capsys.disabled():
-        print('REALISTIC_S_DRY_RUN=' + json.dumps(preview, sort_keys=True))
     assert preview['retired_files'] == 240
     assert preview['staging']['add']['ops'] == 7
     assert preview['public']['cleanup']['ops'] == 1
