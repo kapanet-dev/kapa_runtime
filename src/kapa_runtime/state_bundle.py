@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Private, bounded content-addressed continuation state; no snapshot backups."""
 from __future__ import annotations
 

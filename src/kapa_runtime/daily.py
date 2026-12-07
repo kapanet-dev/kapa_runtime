@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Fail-closed daily wrapper. A quota pause preserves the same frozen job."""
 from datetime import datetime
 import os
