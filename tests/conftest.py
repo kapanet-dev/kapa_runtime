@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Shared offline fixtures; never substitute wall time for a synthetic clock."""
 from datetime import datetime
 
