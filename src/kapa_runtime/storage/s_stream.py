@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Credential-free checked Parquet streams and disk-backed multiset digests."""
 from contextlib import contextmanager
 import hashlib

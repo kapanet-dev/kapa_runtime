@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Explicit in-place S migration. Preview is the default; never recollect evidence."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 
 from . import layout_s as s
 from .activate import _atomic_write
-from .manifest import build_manifest, manifest_digest, dumps_manifest, relative_path
+from .manifest import GITHUB_ORG, build_manifest, manifest_digest, dumps_manifest, relative_path
 from .manifest_v2 import resolve_snapshot, key, KEY
 from .publish_s import _baseline, publish_s
 from .snapshot import materialize, check_parent, published_digest
@@ -148,7 +148,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     template = build_manifest(release_id=release_id, state='validated', files=[],
         created_at=created_at or datetime.now(timezone.utc), parser_version=parent['parser_version'],
         source_runs=sorted({v['run_id'] for v in observations.values()}),
-        github_revisions={'pacappkor/kapa_runtime': revision, **siblings},
+        github_revisions={f'{GITHUB_ORG}/kapa_runtime': revision, **siblings},
         quality={'passed': True, 'legal_verified': False, 'terms_evidence': a._terms(policy),
                  'migration_parent': manifest_digest(parent),
                  'producer_bindings': {rid: published_digest(store, rid) for rid in groups}})

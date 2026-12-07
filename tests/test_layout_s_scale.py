@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Realistic fake: 120 + 120 retained monthly files, 214 current K, two producers."""
 import copy
 from datetime import date
@@ -12,7 +12,7 @@ from huggingface_hub import CommitOperationAdd
 
 from kapa_runtime import accumulation as a
 from kapa_runtime.releases import layout_s as s
-from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
+from kapa_runtime.releases.manifest import GITHUB_ORG, dump_manifest, manifest_digest
 from kapa_runtime.releases.manifest_v2 import coverage_for_partitions, key, KEY
 from kapa_runtime.releases.migrate_s import migrate_layout_s
 from kapa_runtime.storage.parquet import schema_for
@@ -46,7 +46,7 @@ def install(settings, api, rid, fresh, inherited=(), old_digest=None):
     m = root()
     m.update(release_id=rid, state='published', selected_partitions=sorted(parts + inherited, key=key),
         batch_scope={'declared_pairs': [dict(lawd_code=str(code), deal_ymd='202510') for code in fresh]},
-        github_revisions={'pacappkor/kapa_runtime': 'a' * 40})
+        github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'a' * 40})
     m['parent_snapshot'] = dict(release_id='A' if rid == 'B' else 'parent', digest=old_digest or 'c' * 64)
     m['coverage'] = coverage_for_partitions(m['selected_partitions'],
         [{n: p[n] for n in KEY} for p in m['selected_partitions']])

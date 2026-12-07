@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Versioned S physical layout and logical multiset proofs (ADR-0012).
 
 No IO, authority, credentials or mutable refs are inferred here. Callers supply
