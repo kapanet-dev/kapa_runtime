@@ -126,7 +126,7 @@ class SnapshotInventory:
                 from .s_stream import checked_source
                 maximum = min(s.MAX_SELECTION, metadata_budget - self.metadata_bytes)
                 with checked_source(self.root / relative_path(name), maximum=maximum) as (stream, size):
-                    payload = stream.read(maximum + 1)
+                    payload = stream.read(size + 1)
                 self.metadata_bytes += len(payload)
                 check_budget()
                 return payload

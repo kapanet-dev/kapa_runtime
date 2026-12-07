@@ -249,7 +249,9 @@ def download_bytes(api, repo_id, name, *, revision, cache_dir, token,
             identity = (checked.st_dev, checked.st_ino)
             if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != identity:
                 raise PublishError("Download changed during open")
-            payload = stream.read(MAX_DOWNLOAD_BYTES + 1)
+            # BufferedReader allocates the requested size even for a tiny file.
+            # The extra byte detects growth beyond the pinned metadata size.
+            payload = stream.read(size + 1)
             current = path.lstat()
             if (len(payload) > MAX_DOWNLOAD_BYTES or path.resolve(strict=True) != path
                     or (current.st_dev, current.st_ino) != identity or len(payload) != size):

@@ -389,7 +389,7 @@ def resolve(m, loader):
         if not isinstance(payload, bytes):
             from ..storage.s_stream import checked_source
             with checked_source(payload, maximum=MAX_SELECTION) as (stream, size):
-                payload = stream.read(MAX_SELECTION + 1)
+                payload = stream.read(size + 1)
         require(isinstance(payload, bytes) and len(payload) == ref['size'] and
                 len(payload) <= MAX_SELECTION and hashlib.sha256(payload).hexdigest() == ref['sha256'], 'Selection bytes mismatch')
         reader, values = _rows(payload, ref['path'])
