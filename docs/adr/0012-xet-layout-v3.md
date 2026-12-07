@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # ADR-0012: Simple S layout with immutable release packs
 
 **Status:** S selected by the owner on 2026-11-15; bounded implementation submitted
