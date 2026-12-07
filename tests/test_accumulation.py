@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from dataclasses import replace
 from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+from huggingface_hub import DatasetCard
 import httpx
 import pytest
 
@@ -11,7 +14,7 @@ from kapa_runtime import accumulation as a
 from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
-from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
+from kapa_runtime.releases.manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, dump_manifest, manifest_digest
 from kapa_runtime.releases.manifest_v2 import coverage_for_partitions
 from kapa_runtime.storage.parquet import write_partition
 from kapa_runtime.storage.state import StateStore
@@ -89,11 +92,127 @@ def client(response=None):
     return httpx.Client(transport=httpx.MockTransport(response or (lambda request: httpx.Response(200, content=ZERO))))
 
 
-def test_multi_pair_build(setup):
+def synthetic_card_manifest():
+    release = 'synthetic-card'
+    parts = (partitions(release, '11110', '202510')
+             + partitions(release, '11110', '202511')
+             + partitions(release, '11140', '202511', zero=True))
+    for part, count in zip(parts, (30, 8, 63, 12, 0, 0)):
+        part['rows'] = part['files'][0]['rows'] = count
+    parts.sort(key=lambda part: (part['lawd_code'], part['deal_ymd'], part['service_id']))
+    pairs = sorted({(part['lawd_code'], part['deal_ymd']) for part in parts})
+    keys = [{k: part[k] for k in ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]
+    manifest = root()
+    manifest.update(release_id=release, github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'b' * 40},
+                    selected_partitions=parts, coverage=coverage_for_partitions(parts, keys),
+                    batch_scope={'declared_pairs': [dict(lawd_code=c, deal_ymd=m) for c, m in pairs]})
+    sale, rent = a.SERVICES
+    manifest['quality']['terms_evidence'] = {
+        sale: {'terms_reviewed': True, 'terms_basis': '합성 이용조건 검토 기록', 'reviewed_at': '2026-10-01'},
+        rent: {'terms_reviewed': True, 'terms_basis': '합성 이용조건 검토 기록; reviewed_at=2026-10-02'}}
+    return manifest
+
+
+@pytest.mark.parametrize('sharded', [False, True])
+@pytest.mark.parametrize('github_org', (GITHUB_ORG, *LEGACY_GITHUB_ORGS))
+def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, github_org):
+    manifest = synthetic_card_manifest()
+    manifest["github_revisions"] = {f"{github_org}/kapa_runtime": "b" * 40}
+    paths = sorted(file['path'] for part in manifest['selected_partitions'] for file in part['files'])
+    registry = a.ServiceRegistry.load()
+    synthetic_registry = a.ServiceRegistry([
+        replace(registry.get(service), dataset_id=dataset_id)
+        for service, dataset_id in zip(a.SERVICES, ('10001', '10002'))])
+    monkeypatch.setattr(a.ServiceRegistry, 'load', lambda: synthetic_registry)
+    shards = {}
+    if sharded:
+        payload = json.dumps(dict(license='SPDX-License-Identifier: GPL-3.0-only',
+            schema_version='kapa-runtime-coverage/1', selected_partitions=manifest['selected_partitions'],
+            coverage=manifest['coverage'])).encode()
+        sha = hashlib.sha256(payload).hexdigest()
+        path = f'manifests/coverage/{sha}.json'
+        shards[path] = payload
+        entries = len(manifest['selected_partitions']) + sum(
+            len(keys) for name, keys in manifest['coverage'].items() if name != 'complete')
+        manifest.update(selected_partitions=[], coverage=coverage_for_partitions([], []),
+                        coverage_shards=[dict(path=path, sha256=sha, entries=entries)])
+    card = a._dataset_card(manifest, shards.__getitem__)
+    parsed = DatasetCard(card)
+    assert parsed.data.license == 'other'
+    assert parsed.data.language == ['ko']
+    assert parsed.data.to_dict()['configs'] == [
+        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
+    _, header, body = card.split('---\n', 2)
+    assert body.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
+    assert all(path in header and path not in body for path in paths)
+    assert '| 2025-10 | 1 | 1 / 1 |' in body
+    assert '| 2025-11 | 2 | 2 / 2 |' in body  # Includes a confirmed zero pair.
+    assert '총 **113행** (매매 20행, 전월세 93행)' in body
+    assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
+    assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
+    for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
+                 '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.',
+                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
+                 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
+                 'selected_partitions[].files[].path', 'coverage_shards',
+                 '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
+                 '`extra`에 추가 필드가 없으면 `NULL`이 아니라 JSON 문자열 `{}`입니다',
+                 '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
+                 '이어받은 파티션의 이전 릴리스 파일은 포함됩니다',
+                 '익명성을 보장하는 자료가 아니며', '일괄 중복 제거하지 마세요', 'manifests/release.json.quality',
+                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40):
+        assert text in body
+    for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
+                      'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
+        assert forbidden not in card
+
+
+@pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
+                                        '2026-02-01T09:00:00+09:00', {'date': '2026-02-01'}])
+def test_dataset_card_omits_free_text_and_invalid_review_dates(reviewed_at):
+    manifest = synthetic_card_manifest()
+    evidence = manifest['quality']['terms_evidence'][a.SERVICES[0]]
+    url = 'https://example.invalid/demo-owner/private-repo'
+    email = 'person@example.invalid'
+    evidence.update(terms_basis=f'Reviewed; evidence {url}; {email}; reviewed_at=2026-03-15',
+                    reviewed_at=reviewed_at)
+    card = a._dataset_card(manifest, None)
+    assert card.count('검토일 미기록') == 2
+    assert '검토일:' not in card
+    for private_detail in (url, email, 'Reviewed; evidence', '2026-03-15'):
+        assert private_detail not in card
+
+
+@pytest.mark.parametrize('visibility', ['public', 'private'])
+def test_single_release_card_describes_location_detail(visibility):
+    settings = SimpleNamespace(hf_visibilities={'market': visibility})
+    manifest = synthetic_card_manifest()
+    meta = {'services': a.SERVICES, 'lawd_code': '11110', 'deal_ymd': '202510',
+            'completed': {s: {'rows': 0, 'fetched_at': NOW.isoformat()} for s in a.SERVICES}}
+    card = a.p.dataset_card(settings, meta, manifest)
+    assert '동/호는 미공개' not in card
+    for text in ('지번·단지명·층', '`extra`', '건물 동', '도로명·건물번호', '익명성을 보장하지'):
+        assert text in card
+
+
+def test_multi_pair_build(setup, monkeypatch):
+    scanned_cards = []
+    scan = a.scan_secret_payload
+    def record_scan(payload, name, secrets):
+        scan(payload, name, secrets)
+        if name == 'README.md':
+            scanned_cards.append(payload)
+    monkeypatch.setattr(a, 'scan_secret_payload', record_scan)
     with client() as http:
         result = a.collect_batch(setup, job_id='batch', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
     assert result['pairs'] == 2
+    snapshot = setup.snapshots_dir / 'batch'
+    card = (snapshot / 'README.md').read_bytes()
+    assert scanned_cards == [card]
+    manifest = a.p._read_manifest(setup.manifests_dir / 'batch.json')
+    assert {'path': 'README.md', 'sha256': hashlib.sha256(card).hexdigest(), 'rows': 0} in manifest['files']
+    assert not (snapshot / 'quality' / 'summary.json').exists()
     with StateStore(setup.state_db) as store:
         assert store._connection.execute('PRAGMA user_version').fetchone()[0] == 4
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='complete'").fetchone()[0] == 4
@@ -104,6 +223,46 @@ def test_multi_pair_build(setup):
                    datetime.fromisoformat(obs['fetched_at']) == NOW for obs in observations)
     assert json.loads(setup.active_manifest.read_text())['release_id'] == 'A'
     assert a.collect_batch(setup, job_id='batch', client=None, clock=lambda: NOW)['state'] == 'validated'
+
+
+def test_terms_contact_does_not_block_build_or_publication_spool(setup):
+    from kapa_runtime.releases.batch import _entries
+    from kapa_runtime.releases.hf import _HubWriter
+    from kapa_runtime.releases.manifest import dumps_manifest
+    from kapa_runtime.releases.spool import Spool, inventory_digest
+
+    settings = replace(setup, hf_namespace='demo-owner', hf_repos={'market': 'demo-market'},
+                       hf_visibilities={'market': 'public'})
+    path = settings.data_root / 'operator-policy.json'
+    policy = json.loads(path.read_text())
+    email = 'person@example.invalid'
+    basis = f'Reviewed; internal contact {email}'
+    policy['services'][a.SERVICES[0]]['terms_basis'] = basis
+    path.write_text(json.dumps(policy))
+    with client() as http:
+        result = a.collect_batch(settings, job_id='contact-terms', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    manifest = a.p._read_manifest(settings.manifests_dir / 'contact-terms.json')
+    terms = manifest['quality']['terms_evidence']
+    assert terms == a._terms(policy)
+    assert terms[a.SERVICES[0]]['terms_basis'] == basis
+
+    # Exercise the local publication handoff and scans without running a Hub operation.
+    snapshot = settings.snapshots_dir / 'contact-terms'
+    payloads = {f['path']: (snapshot / f['path']).read_bytes() for f in _entries(manifest, snapshot)}
+    payloads['manifests/release.json'] = dumps_manifest(manifest).encode('utf-8')
+    writer = _HubWriter(object(), 'demo-owner', 'demo-market', role='market',
+                        expected_visibility='public', terms_evidence=terms,
+                        secret_values=lambda: [Secret('test-only-secret')])
+    spool = Spool(settings.data_root / 'spool')
+    entries = spool.freeze(payloads)
+    replayed = spool.replay(entries, inventory_digest(entries), writer)
+    assert replayed == payloads
+    card = replayed['README.md'].decode('utf-8')
+    assert email not in card
+    assert 'demo-owner/demo-market' not in card
+    assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
+    assert card.count('검토일 미기록') == 2
 
 
 def test_dry_run_and_lock(setup, monkeypatch):
@@ -466,7 +625,8 @@ def test_daily_limit_below_attempt_rejected(setup, service):
 def test_zero_capacity_pauses_and_resumes(setup, monkeypatch, service):
     # Restore the real planner (the fixture substitutes a fixed tiny plan).
     monkeypatch.setattr(a, '_plan', REAL_PLAN)
-    monkeypatch.setattr(a, 'lawd_reference', lambda *_: (['11110'], 'test-reference'))
+    monkeypatch.setattr(a, 'lawd_reference', lambda exclude=True: ([
+        {'code': '11110', 'sido': '서울특별시', 'name': '서울특별시 종로구', 'active': True}], 'test-reference'))
     with StateStore(setup.state_db) as store:
         store.record_run('exhausted', service_id=service, quota_day='2026-11-12', reserved_requests=9000)
     with client(lambda _: pytest.fail('adapter called')) as http:
@@ -676,3 +836,6 @@ def test_terms_basis_maximum_builds(setup):
     with client() as http:
         assert a.collect_batch(setup, job_id='terms-boundary', client=http,
                                clock=lambda: NOW)['state'] == 'validated'
+    card = (setup.snapshots_dir / 'terms-boundary' / 'README.md').read_text(encoding='utf-8')
+    assert card.count('검토일 미기록') == 2
+    assert 'x' * 256 not in card
