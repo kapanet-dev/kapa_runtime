@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """S publication and two-boundary in-place cutover using the durable batch spool."""
 from __future__ import annotations
 
