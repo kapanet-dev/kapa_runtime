@@ -107,6 +107,8 @@ def main(argv=None) -> int:
         reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="kapa-runtime")
     commands = parser.add_subparsers(dest="command", required=True)
+    from .stats import cli as stats_cli
+    stats_cli.add_commands(commands)
     comparison = commands.add_parser('compare-transactions', help='서울 아파트 거래사례 비교표 작성')
     comparison.add_argument('--transactions', type=Path, required=True, help='search_transactions 응답 JSON')
     comparison.add_argument('--decisions', type=Path, required=True, help='사용자 판단 JSON')
@@ -148,6 +150,8 @@ def main(argv=None) -> int:
             command.add_argument("--include-cancelled", action="store_true")
     args = vars(parser.parse_args(argv))
     name = args.pop("command")
+    if name == 'stats':
+        return stats_cli.run(**args)
     if name == 'time-adjustment':
         reconfigure_error = getattr(sys.stderr, 'reconfigure', None)
         if reconfigure_error is not None:
