@@ -126,9 +126,15 @@ jobs:
           KAPA_STATE_REPO: ${{ vars.KAPA_STATE_REPO }}
       - name: Pull private state
         id: pull
-        run: uv run --locked kapa-runtime state pull --config "$RUNNER_TEMP/runtime.json"
+        run: |
+          if [[ ! "$KAPA_STATE_AUTH_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::An independent state authentication secret is required'
+            exit 1
+          fi
+          uv run --locked kapa-runtime state pull --config "$RUNNER_TEMP/runtime.json"
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
+          KAPA_STATE_AUTH_KEY: ${{ secrets.KAPA_STATE_AUTH_KEY }}
           KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}
       - name: Require reviewed fixture evidence without changing policy
         id: evidence
@@ -156,4 +162,5 @@ jobs:
         run: uv run --locked kapa-runtime state push --config "$RUNNER_TEMP/runtime.json"
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
+          KAPA_STATE_AUTH_KEY: ${{ secrets.KAPA_STATE_AUTH_KEY }}
           KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}

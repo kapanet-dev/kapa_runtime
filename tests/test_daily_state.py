@@ -525,3 +525,38 @@ def test_state_restores_journal_bound_built_snapshot(publication, monkeypatch, c
         assert b.pull(restored, api=api)['state'] == 'restored'
         assert (restored.manifests_dir / 'B.json').read_bytes() == canonical.read_bytes()
         assert batch.publish_batch(restored, job_id='B', api=api)['state'] == 'published'
+
+
+def test_authenticated_state_roundtrip_and_wrong_key_rejected(state, monkeypatch):
+    settings, api = state
+    monkeypatch.setenv(b.state_auth.ENV, 'ab' * 32)
+    b.push(settings, initial=True, api=api)
+    target = copy_settings(settings, 'authenticated')
+    b.pull(target, api=api)
+    b.push(target, api=api)
+    monkeypatch.setenv(b.state_auth.ENV, 'cd' * 32)
+    api.downloads.clear()
+    refused = copy_settings(settings, 'wrong-key')
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.pull(refused, api=api)
+    assert [name for _, _, name in api.downloads] == [b.INDEX]
+    assert not refused.data_root.exists()
+
+
+def test_authenticated_reader_refuses_unsigned_state(state, monkeypatch):
+    settings, api = state
+    monkeypatch.delenv(b.state_auth.ENV, raising=False)
+    b.push(settings, initial=True, api=api)
+    monkeypatch.setenv(b.state_auth.ENV, 'ab' * 32)
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.pull(copy_settings(settings, 'unsigned'), api=api)
+
+
+def test_state_authentication_binds_index_and_repository():
+    key = bytes.fromhex('ab' * 32)
+    signed = b.state_auth.sign(b'{"format":1}', key, 'owner/state')
+    assert b.state_auth.verify(signed, key, 'owner/state', b.StateBundleError) == b'{"format":1}'
+    for payload, repo in ((signed.replace(b'"format":1', b'"format":2'), 'owner/state'),
+                          (signed, 'other/state')):
+        with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+            b.state_auth.verify(payload, key, repo, b.StateBundleError)

@@ -21,7 +21,11 @@ workflow grants terms approval, expands scope or sets the smoke flag for you.
    `kapa-market-data-staging`, and public `kapa-market-data`. In the local runtime
    config retain `hf_namespace: "pacappkor"` and add to `hf_repos`:
    `"state": {"name":"kapa-runtime-state","visibility":"private"}`.
-   Use the existing credential configuration. With all local writers stopped:
+   Use the existing credential configuration. Set `KAPA_STATE_AUTH_KEY` in the
+   supervised transfer environment to an independent, securely generated
+   32-byte secret encoded as 64 lowercase hex characters. Keep it outside HF
+   and use the same secret for every production state transfer. With all local
+   writers stopped:
 
    ```sh
    uv run --locked kapa-runtime state push --initial --config runtime.json
@@ -32,7 +36,7 @@ workflow grants terms approval, expands scope or sets the smoke flag for you.
    pending/STOP files are not discovered: finish its pending job first, and copy
    an outstanding STOP to `<data_root>/daily/STOP` before migrating.
 4. Create GitHub environment **collector**, with secrets `KAPA_DATA_GO_KR_KEY` and
-   `KAPA_HF_TOKEN`. Do not put values in variables, config or workflow inputs.
+   `KAPA_HF_TOKEN`, and `KAPA_STATE_AUTH_KEY`. Do not put values in variables, config or workflow inputs.
    Optional environment variable `KAPA_STATE_REPO` changes the bare state repo
    name (namespace remains pacappkor). Initially require environment reviewers.
    **Required:** restrict the environment's deployment branches to **main only**
@@ -133,12 +137,16 @@ push is attempted after daily failure so STOP and pending survive. A failed push
 persistence: inspect the run before retrying. Two HF repos and ephemeral runners
 cannot provide a cross-repository transaction.
 
-**Known limitation (P3-4):** bundle hashes and ledger bindings establish internal
-consistency, not an independent authenticity/freshness anchor. An actor able to
-replace the state repository can replay an older coherent bundle or forge its
-ledger and hashes. Pull has no out-of-band trusted head/signature to detect that
-rollback or forgery. Protect repository write access and retain trusted offline
-backups; this change does not implement anti-rollback anchoring.
+The collector requires an HMAC-authenticated state index. The HMAC binds the
+exact index bytes and HF repository ID; the index binds every continuation file.
+Pull verifies the HMAC before restoring any continuation content. With the key
+configured, unsigned indexes fail closed. To migrate an unsigned cloud bundle,
+use a verified offline backup and initialize a new private state repository with
+all writers stopped. Do not sign or adopt the old remote index blindly. Local
+transfers without the environment secret remain available for legacy/offline use
+and must not be used as publication inputs. Authentication does not prevent
+replay of an older, previously authenticated bundle; protect HF write access and
+retain trusted offline backups for freshness and recovery.
 
 ## Daily semantics and recovery
 
