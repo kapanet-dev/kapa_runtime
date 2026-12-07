@@ -77,7 +77,7 @@ def install(settings, api, rid, fresh, inherited=(), old_digest=None):
     return m
 
 
-def test_214_current_240_retained_migration_and_equivalence(migration, capsys):
+def test_214_current_240_retained_migration_and_equivalence(migration):
     settings, api = migration
     # Replace the seed empty observations with the authenticated synthetic history.
     for repo in api.repos.values():
@@ -87,7 +87,6 @@ def test_214_current_240_retained_migration_and_equivalence(migration, capsys):
     assert len(b_root['selected_partitions']) == 214
     before = TransactionQuery(settings.snapshots_dir / 'B', manifest=b_root).search({}, limit=1000)
     preview = migrate_layout_s(settings, release_id='to-s', api=api)
-    with capsys.disabled():
     assert preview['retired_files'] == 240
     assert preview['staging']['add']['ops'] == 7
     assert preview['public']['cleanup']['ops'] == 1
