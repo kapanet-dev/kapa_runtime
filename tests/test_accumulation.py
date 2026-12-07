@@ -151,6 +151,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
     assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
     for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
+                 '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.',
                  '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
                  'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
                  'selected_partitions[].files[].path', 'coverage_shards',
