@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+{
+  "name": "kapa_runtime",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "python -m pip install uv==0.11.14 && python -m uv sync --locked --extra test --python 3.12",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"],
+      "settings": {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}
