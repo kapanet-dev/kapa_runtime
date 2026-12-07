@@ -13,13 +13,13 @@ import shutil
 import sqlite3
 import tempfile
 
-from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
 from . import pipeline as p
 from .credentials import load_secret
 from .releases.activate import _atomic_write
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import manifest_digest, relative_path
+from .releases.manifest import dumps_manifest, manifest_digest, relative_path
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import materialize
 from .storage.parquet import _safe_path
@@ -72,8 +72,9 @@ def exclusive(settings):
 def _writer(settings, api):
     if settings.hf_visibilities.get('state', 'private') != 'private':
         raise StateBundleError('state_must_be_private')
-    token = load_secret('hugging_face_write', settings).reveal()
-    return _HubWriter(api or HfApi(token=token), settings.hf_namespace,
+    secret = load_secret('hugging_face_write', settings)
+    token = secret.reveal()
+    return _HubWriter(api if api is not None else p._HubApi(secret), settings.hf_namespace,
                       settings.hf_repos['state'], role='state', write_token=token,
                       read_token=token, secret_values=lambda: p._loaded_secrets(settings, hf=True))
 
@@ -195,9 +196,26 @@ def _reconstruct(settings, api):
             if rid in rebuilt:
                 continue
             manifest = p._read_manifest(settings.manifests_dir / (rid + '.json'))
-            p._require(manifest_digest(manifest) == data['snapshot_digest'], 'frozen_manifest_changed')
+            final_candidate = None
+            if manifest_digest(manifest) != data['snapshot_digest']:
+                # A journaled final envelope may be installed before the built
+                # job transitions. Reconstruct its candidate from the frozen
+                # manifest, only if the journal binds both exact documents.
+                from .releases.batch import _load
+                has_journal = store._connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
+                ).fetchone()
+                journal = _load(store, rid) if has_journal else None
+                frozen = journal.get('manifest') if journal else None
+                p._require(isinstance(frozen, dict) and frozen.get('release_id') == manifest['release_id'] == rid
+                           and frozen.get('schema_version') == manifest['schema_version'] == 'kapa-runtime-release/2'
+                           and manifest == journal.get('final_manifest')
+                           and manifest_digest(frozen) == data['snapshot_digest'], 'frozen_manifest_changed')
+                final_candidate = dumps_manifest(frozen).encode()
             hashes = {ref['path']: ref['sha256'] for ref in manifest.get('coverage_shards', [])}
             def load(name):
+                if final_candidate is not None and name == 'manifests/release.json':
+                    return final_candidate
                 return _frozen_bytes(settings, rid, name, hashes[name])
             for producer in sorted(producers(manifest, load)):
                 published(producer)
@@ -352,7 +370,7 @@ def push(settings, *, initial=False, api=None):
                         raise StateBundleError('state_file_oversize_or_special')
                     payload = source.read_bytes()
                     scan_secret_payload(name.encode(), 'state-path', secrets)
-                    scan_secret_payload(payload, name, secrets)
+                    scan_secret_payload(payload, name, secrets, schema_version=None)
                     sha = digest(payload)
                     files[name] = {'sha256': sha, 'size': len(payload)}
                     payloads['blobs/' + sha] = payload
