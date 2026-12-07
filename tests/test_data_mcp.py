@@ -4,6 +4,7 @@ from contextlib import closing
 import asyncio
 import hashlib
 import json
+from pathlib import Path
 import sqlite3
 import subprocess
 import sys
@@ -22,8 +23,18 @@ from kapa_runtime.releases.manifest import (
 from test_parquet import record, write
 
 
+# Isolated children ignore PYTHONPATH; use this checkout rather than an editable
+# install that may point to another worktree.
+SOURCE_DIR = str(Path(__file__).resolve().parents[1] / "src")
+
+
 @pytest.fixture
-def active(tmp_path):
+def github_owner():
+    return "kapanet-dev"
+
+
+@pytest.fixture
+def active(tmp_path, github_owner):
     settings = RuntimeSettings(tmp_path, tmp_path / "data")
     root = settings.snapshots_dir / "synthetic"
     write([record("1", building_name="한글 아파트"), record("2"),
@@ -31,10 +42,10 @@ def active(tmp_path):
     files = [{"path": p.relative_to(root).as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
               "rows": 3} for p in root.rglob("*.parquet")]
     manifest = build_manifest(release_id="synthetic", files=files, parser_version="synthetic/1",
-        state="published", github_revisions={"kapanet/kapa_runtime": "a" * 40,
-            "kapanet/kapa_skills": "c" * 40, "kapanet/kapa_knowledge": "d" * 40,
-            "kapanet/kapa_edu_1": None, "kapanet/kapa_edu_2": None,
-            "kapanet/kapa_mcp": None},
+        state="published", github_revisions={f"{github_owner}/kapa_runtime": "a" * 40,
+            f"{github_owner}/kapa_skills": "c" * 40, f"{github_owner}/kapa_knowledge": "d" * 40,
+            f"{github_owner}/kapa_edu_1": None, f"{github_owner}/kapa_edu_2": None,
+            f"{github_owner}/kapa_mcp": None},
         hugging_face_revisions=[{"repo_id": "fixture/data", "commit_sha": "b" * 40}],
         coverage={"services": ["molit-apartment-sale"], "months": ["2026-10"]},
         unresolved_gaps=["Historical availability unknown"], quality={"passed": True})
@@ -52,9 +63,9 @@ def active(tmp_path):
 
 @pytest.mark.parametrize("repo,sha", [
     ("runtime", "a" * 40),
-    ("kapanet/kapa_runtime", None),
+    ("kapanet-dev/kapa_runtime", None),
     ("fixture/unknown", None),
-    ("kapanet/kapa_skills", "main"),
+    ("kapanet-dev/kapa_skills", "main"),
 ])
 def test_active_manifest_rejects_invalid_source_revisions(active, repo, sha):
     manifest = json.loads(active.active_manifest.read_text(encoding="utf-8"))
@@ -63,7 +74,8 @@ def test_active_manifest_rejects_invalid_source_revisions(active, repo, sha):
         validate_manifest(manifest)
 
 
-def test_read_does_not_verify_operator_workspace(active, monkeypatch):
+@pytest.mark.parametrize("github_owner", ["kapanet-dev", "kapanet", "pacappkor"])
+def test_read_does_not_verify_operator_workspace(active, monkeypatch, github_owner):
     from kapa_runtime.releases import workspace
     from kapa_runtime.storage.active import search_active
 
@@ -77,7 +89,7 @@ def test_read_does_not_verify_operator_workspace(active, monkeypatch):
     before = {p.relative_to(active.data_root): p.read_bytes()
               for p in active.data_root.rglob("*") if p.is_file()}
     manifest, result = search_active(active, {})
-    assert manifest["github_revisions"]["kapanet/kapa_edu_1"] is None
+    assert manifest["github_revisions"][f"{github_owner}/kapa_edu_1"] is None
     assert result["total"] == 2
     after = {p.relative_to(active.data_root): p.read_bytes()
              for p in active.data_root.rglob("*") if p.is_file()}
@@ -151,7 +163,9 @@ def test_stdio_protocol(active, tmp_path):
     config.write_text(json.dumps({"workspace": ".", "data_root": "data"}), encoding="utf-8")
     async def exercise():
         params = StdioServerParameters(command=sys.executable,
-            args=["-I", "-B", "-m", "kapa_runtime.mcp.server"],
+            args=["-I", "-B", "-c", "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+                  "runpy.run_module('kapa_runtime.mcp.server', run_name='__main__', alter_sys=True)",
+                  SOURCE_DIR],
             env={"KAPA_RUNTIME_CONFIG": str(config)})
         async with Client(params, mode="legacy", read_timeout_seconds=60) as client:
             assert len((await client.list_tools()).tools) == 3
@@ -162,6 +176,7 @@ def test_stdio_protocol(active, tmp_path):
 
 def test_import_and_calls_never_load_credentials_or_hub(active, tmp_path):
     code = '''import sys
+sys.path.insert(0, sys.argv.pop(1))
 def no_external_access(event, args):
     if event in {"socket.connect", "subprocess.Popen", "os.system"}:
         raise AssertionError("network and subprocess access forbidden")
@@ -191,7 +206,7 @@ finally:
 assert not any(n == "kapa_runtime.credentials" or n.startswith("kapa_runtime.credentials.") or n == "huggingface_hub" or n.startswith("huggingface_hub.") for n in sys.modules)
 '''
     completed = subprocess.run([sys.executable, "-I", "-B", "-c", code,
-        str(active.workspace), str(active.data_root)], capture_output=True, text=True, timeout=60)
+        SOURCE_DIR, str(active.workspace), str(active.data_root)], capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stderr
 
 

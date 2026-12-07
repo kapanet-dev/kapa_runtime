@@ -12,7 +12,7 @@ import threading
 
 from ..storage import metadata
 from ..storage.metadata import read_json, read_metadata
-from .manifest import GITHUB_ORG, LEGACY_GITHUB_ORG, ManifestError, validate_workspace_github_org
+from .manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, ManifestError, validate_workspace_github_org
 from .owners import current_owner_ids, owner_ids
 
 
@@ -310,13 +310,12 @@ def revision(repo: Path, trusted_repo_owners: tuple[str, ...] = ()) -> str:
 
 
 def _pinned_revision(revisions: dict, name: str) -> str | None:
-    """Resolve the old GitHub name only for reading; never rewrite the manifest."""
-    current, legacy = f"{GITHUB_ORG}/{name}", f"{LEGACY_GITHUB_ORG}/{name}"
-    if current in revisions:
-        if legacy in revisions:
-            raise WorkspaceError("workspace_revision_mismatch")
-        return revisions[current]
-    return revisions.get(legacy)
+    """Resolve a current or legacy pin without rewriting the manifest."""
+    keys = (f"{org}/{name}" for org in (GITHUB_ORG, *LEGACY_GITHUB_ORGS))
+    pins = [revisions[key] for key in keys if key in revisions]
+    if len(pins) > 1:
+        raise WorkspaceError("workspace_revision_mismatch")
+    return pins[0] if pins else None
 
 
 def compatibility(settings, revisions: dict) -> None:

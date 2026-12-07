@@ -39,6 +39,11 @@ SHA는 Git tracked tree를 식별할 뿐 ignored 파일 전체를 증명하지 �
 배포 전에 양 형식 호환 바이너리를 확보한다. 자세한 전환 순서는
 [배포 관문](../RUNBOOK.md#github-조직-전환-배포-관문)을 따른다.
 
+**2026-12-07 후속:** GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
+신규 매니페스트는 `kapanet-dev`로 기록한다. 과거 `kapanet` 및 `pacappkor` 키는
+다이제스트 변경 없이 읽으며, 관리 저장소의 소유자는 한 매니페스트 안에서 섞지 않는다.
+Hugging Face의 `pacappkor` 경로는 그대로다.
+
 ## 근거
 
 [Workspace guard](../../src/kapa_runtime/releases/workspace.py), [OS 소유권 정책](../../src/kapa_runtime/releases/owners.py), [파이프라인](../../src/kapa_runtime/pipeline.py), [설정](../../src/kapa_runtime/config.py), [운영 절차](../RUNBOOK.md)의 Multi-repository activation guard 및 로컬 조회 MCP 절.

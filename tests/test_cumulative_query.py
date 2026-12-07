@@ -133,9 +133,9 @@ def active_fixture(tmp_path, **kwargs):
     (directory / 'README.md').write_bytes(b'fixture')
     manifest['files'] = [dict(path='README.md', sha256=hashlib.sha256(b'fixture').hexdigest(), rows=0)]
     manifest.update(state='published', quality={'passed': True, 'legal_verified': False},
-        github_revisions={'kapanet/kapa_runtime': 'a' * 40,
-                          'kapanet/kapa_skills': 'b' * 40,
-                          'kapanet/kapa_knowledge': 'c' * 40},
+        github_revisions={'kapanet-dev/kapa_runtime': 'a' * 40,
+                          'kapanet-dev/kapa_skills': 'b' * 40,
+                          'kapanet-dev/kapa_knowledge': 'c' * 40},
         hugging_face_revisions=[{'repo_id': 'fixture/data', 'commit_sha': 'd' * 40}])
     settings.manifests_dir.mkdir(parents=True)
     dump_manifest(manifest, settings.active_manifest)
