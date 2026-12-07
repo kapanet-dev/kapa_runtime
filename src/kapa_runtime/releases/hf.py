@@ -81,10 +81,11 @@ class VerificationReport:
 
 
 def _no_links(path: Path) -> None:
-    for component in (path, *path.parents):
-        info = component.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise PublishError("Symlinks and reparse points are forbidden")
+    from ..path_safety import checked_path
+    try:
+        checked_path(path)
+    except ValueError:
+        raise PublishError("Symlinks and reparse points are forbidden") from None
 
 
 MAX_DECODED_ROWS = 2_000_000
@@ -204,7 +205,9 @@ def _clean_download(cache, repo_id, revision, name, info, downloaded):
             pass
 
 
-def download_bytes(api, repo_id, name, *, revision, cache_dir, token):
+def download_bytes(api, repo_id, name, *, revision, cache_dir, token,
+                   expected_sha256=None, verification_session=None, unchanged=False, _path_info=None,
+                   _force_download=False):
     """Preflight pinned size, then read a bounded regular cache blob."""
     if not isinstance(revision, str) or not SHA.fullmatch(revision) or cache_dir is None:
         raise PublishError("Pinned revision and explicit cache required")
@@ -212,14 +215,23 @@ def download_bytes(api, repo_id, name, *, revision, cache_dir, token):
     cache = Path(cache_dir).resolve()
     downloaded = info = None
     try:
-        entries = api.get_paths_info(repo_id, [name], repo_type='dataset', revision=revision,
-                                     expand=True, token=token)
+        entries = [_path_info] if _path_info is not None else api.get_paths_info(
+            repo_id, [name], repo_type='dataset', revision=revision, expand=True, token=token)
         if len(entries) != 1 or getattr(entries[0], 'path', None) != name:
             raise PublishError("Pinned file size metadata required")
         info = entries[0]
         size = getattr(info, 'size', None)
         if type(size) is not int or size < 0 or size > MAX_DOWNLOAD_BYTES:
             raise PublishError("Download requires a bounded regular file")
+        key = None
+        if expected_sha256 is not None:
+            if not isinstance(expected_sha256, str) or not re.fullmatch('[0-9a-f]{64}', expected_sha256):
+                raise PublishError('Expected SHA-256 required')
+            key = (repo_id, revision, name, expected_sha256)
+            if verification_session is not None and not _force_download:
+                cached = verification_session.read(key, info, unchanged=unchanged)
+                if cached is not None:
+                    return cached
         downloaded = api.hf_hub_download(repo_id, name, repo_type="dataset", revision=revision,
             cache_dir=cache_dir, token=token, force_download=True)
         path = Path(downloaded).resolve(strict=True)
@@ -239,6 +251,9 @@ def download_bytes(api, repo_id, name, *, revision, cache_dir, token):
             if (len(payload) > MAX_DOWNLOAD_BYTES or path.resolve(strict=True) != path
                     or (current.st_dev, current.st_ino) != identity or len(payload) != size):
                 raise PublishError("Download changed during read")
+        if (key is not None and verification_session is not None
+                and hashlib.sha256(payload).hexdigest() == expected_sha256):
+            verification_session.remember(key, payload)
         return payload
     except Exception:
         _clean_download(cache, repo_id, revision, name, info, downloaded)
@@ -282,7 +297,11 @@ class _HubWriter:
     def __init__(self, api, namespace: str, repo_name: str, *,
                  role: str, terms_evidence=None,
                  secret_values: Callable[[], Iterable] = lambda: (), expected_visibility="private",
-                 restoration=None, read_token=None, write_token=None):
+                 restoration=None, read_token=None, write_token=None, verification_session=None,
+                 unchanged_sample_size=2):
+        if type(unchanged_sample_size) is not int or not 0 <= unchanged_sample_size <= 32:
+            raise PublishError('Unchanged sample size must be an integer between 0 and 32')
+        self.unchanged_sample_size = unchanged_sample_size
         if not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", v)
                    for v in (namespace, repo_name)):
             raise PublishError("Explicit namespace and repository name required")
@@ -331,6 +350,70 @@ class _HubWriter:
         self.api = api
         self.repo_id = f"{namespace}/{repo_name}"
         self.secret_values = lambda: loaded_secrets
+        self.verification_session = verification_session
+        self._path_infos = {}
+
+    def _prefetch_metadata(self, revision, names):
+        """Batch expanded metadata at one pinned commit; incomplete replies fall back."""
+        if not isinstance(revision, str) or not SHA.fullmatch(revision):
+            raise PublishError('Pinned metadata revision required')
+        self._path_infos = {}
+        names = sorted(set(names))
+        for start in range(0, len(names), 100):
+            chunk = names[start:start + 100]
+            try:
+                entries = self.api.get_paths_info(self.repo_id, chunk, repo_type='dataset',
+                    revision=revision, expand=True, token=self._read_token)
+                paths = [getattr(entry, 'path', None) for entry in entries]
+                if len(paths) != len(chunk) or set(paths) != set(chunk):
+                    continue
+                self._path_infos.update(((revision, entry.path), entry) for entry in entries)
+            except Exception:
+                # Metadata cannot prove anything on an incomplete/failed response.
+                # The ordinary bounded download preflight still has to succeed.
+                continue
+
+    def _download(self, name, revision, cache_dir, digest=None, *, unchanged=False, full_download=False):
+        return download_bytes(self.api, self.repo_id, name, revision=revision,
+            cache_dir=cache_dir, token=self._read_token, expected_sha256=digest,
+            verification_session=self.verification_session, unchanged=unchanged,
+            _path_info=self._path_infos.get((revision, name)), _force_download=full_download)
+
+    @staticmethod
+    def _same_file(prior, entry, version):
+        return (prior.get('sha256') == entry['sha256'] and prior.get('rows') == entry['rows']
+                and prior.get('data_schema_version', 'kapa-runtime-data/2') == version)
+
+    def _unchanged_sample(self, commit_sha, names):
+        """Bounded deterministic probes, not protection from a targeted writer."""
+        if not self.unchanged_sample_size:
+            return set()
+        def rank(name):
+            identity = f'{self.repo_id}\0{commit_sha}\0{name}'.encode('utf-8')
+            return hashlib.sha256(identity).digest(), name
+        return set(sorted(names, key=rank)[:self.unchanged_sample_size])
+
+    def _inspect(self, payload, name, *, schema_version='kapa-runtime-data/2'):
+        """Reuse decoded scan/row evidence only within this trusted invocation.
+
+        Bytes are hashed again, including cache hits. No secret-set fingerprint,
+        scan receipt or row count is trusted from the disposable disk cache.
+        """
+        session = self.verification_session
+        key = None
+        if session is not None:
+            key = (hashlib.sha256(payload).digest(), name.lower().endswith('.parquet'),
+                   schema_version, frozenset(s.reveal() for s in self.secret_values()),
+                   MAX_DECODED_ROWS, MAX_DECODED_STRING_BYTES, MAX_PARQUET_UNCOMPRESSED_BYTES,
+                   MAX_ROW_GROUP_UNCOMPRESSED_BYTES, MAX_COLUMN_UNCOMPRESSED_BYTES,
+                   MAX_DICTIONARY_PAGE_BYTES, PARQUET_BATCH_ROWS)
+            if key in session.inspections:
+                return session.inspections[key]
+        scan_secret_payload(payload, name, self.secret_values(), schema_version=schema_version)
+        rows = pq.read_metadata(pa.BufferReader(payload)).num_rows if name.lower().endswith('.parquet') else 0
+        if session is not None:
+            session.inspections[key] = rows
+        return rows
 
     def _private(self) -> None:
         info = self.api.repo_info(self.repo_id, repo_type="dataset", token=self._read_token)
@@ -508,8 +591,8 @@ class _HubWriter:
             raise PublishError("Restore-only publisher requires exact journaled inventory")
         for name, payload in payloads.items():
             self._scan_path(name)
-            scan_secret_payload(payload, name, self.secret_values(),
-                                schema_version=(payload_versions or {}).get(name, self._journal_schema(payload, name)))
+            self._inspect(payload, name,
+                          schema_version=(payload_versions or {}).get(name, self._journal_schema(payload, name)))
         if expected_parent is not None:
             self._require_head(expected_parent)
         parent, remote = self._head_tree()
@@ -555,12 +638,13 @@ class _HubWriter:
             raise PublishError("Tombstone resurrection refused")
         operations = []
         changed_bytes = 0
+        self._prefetch_metadata(parent, set(payloads).intersection(remote))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
-            scan_secret_payload(payload, name, self.secret_values())
+            self._inspect(payload, name)
             if name in remote:
-                previous = download_bytes(self.api, self.repo_id, name, revision=parent,
-                                          cache_dir=cache_dir, token=self._read_token)
+                previous = self._download(name, parent, cache_dir, hashlib.sha256(payload).hexdigest(),
+                                          unchanged=True)
                 if previous == payload:
                     continue
                 if name.startswith('data/observations/'):
@@ -581,13 +665,13 @@ class _HubWriter:
         remote = self.api.list_repo_files(self.repo_id, repo_type="dataset", revision=sha, token=self._read_token)
         if not isinstance(remote, list) or len(remote) != len(payloads) or set(remote) != set(payloads):
             raise PublishError("Restoration inventory mismatch")
+        self._prefetch_metadata(sha, payloads)
         for name, expected in payloads.items():
             self._scan_path(name)
-            payload = download_bytes(self.api, self.repo_id, name, revision=sha,
-                token=self._read_token, cache_dir=cache_dir)
+            payload = self._download(name, sha, cache_dir, hashlib.sha256(expected).hexdigest())
             if len(payload) != len(expected) or hashlib.sha256(payload).digest() != hashlib.sha256(expected).digest():
                 raise PublishError("Restoration hash mismatch")
-            scan_secret_payload(payload, name, self.secret_values(), schema_version=self._journal_schema(payload, name))
+            self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None) -> VerificationReport:
@@ -615,6 +699,8 @@ class _HubWriter:
         except Exception:
             return VerificationReport(manifest_digest(m), (), (), ('snapshot_resolution_failed',))
         retained = {}
+        unchanged = {}
+        conflicting_current = set()
         remote = []
         tree_enumerated = False
         try:
@@ -627,7 +713,17 @@ class _HubWriter:
                         or type(entry["rows"]) is not int or entry["rows"] < 0):
                     raise PublishError("Retained files require manifest evidence")
                 name = relative_path(entry["path"])
-                if name not in current_paths:
+                if name in current_paths:
+                    if name in conflicting_current:
+                        continue
+                    if name in unchanged and unchanged[name] != entry:
+                        # The current manifest remains authoritative. Conflicting
+                        # historical evidence disables ONLY its unchanged shortcut.
+                        unchanged.pop(name)
+                        conflicting_current.add(name)
+                    else:
+                        unchanged[name] = entry
+                else:
                     if name in retained and retained[name] != [entry]:
                         raise PublishError("Ambiguous retained path ownership")
                     retained[name] = [entry]
@@ -662,23 +758,27 @@ class _HubWriter:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
         except Exception:
             errors.append("gitattributes_verification_failed")
+        sample_candidates = {entry['path'] for entry in selected
+                             if self._same_file(unchanged.get(entry['path'], {}), entry,
+                                                m['data_schema_version'])}
+        sample_candidates.update(retained)
+        sampled = self._unchanged_sample(commit_sha, sample_candidates.intersection(remote))
+        self._prefetch_metadata(commit_sha, [entry['path'] for entry in selected] + list(retained))
         # Required owner paths must be present, not merely verified if listed.
         for name in sorted(retained):
             if name not in remote:
                 errors.append('retained_file_missing')
                 continue
             try:
-                payload = download_bytes(self.api, self.repo_id, name,
-                                                     revision=commit_sha, cache_dir=cache_dir,
-                                                     token=self._read_token)
+                payload = self._download(name, commit_sha, cache_dir, retained[name][0]['sha256'],
+                                         unchanged=True, full_download=name in sampled)
                 digest = hashlib.sha256(payload).hexdigest()
                 owner = next((e for e in retained[name] if e['sha256'] == digest), None)
                 if owner is None:
                     errors.append('retained_file_mismatch')
                     continue
-                scan_secret_payload(payload, name, self.secret_values(),
-                                    schema_version=owner.get('data_schema_version', 'kapa-runtime-data/2'))
-                rows = pq.read_metadata(pa.BufferReader(payload)).num_rows if name.lower().endswith(".parquet") else 0
+                rows = self._inspect(payload, name,
+                                     schema_version=owner.get('data_schema_version', 'kapa-runtime-data/2'))
                 if not any(entry["sha256"] == digest and entry["rows"] == rows for entry in retained[name]):
                     errors.append("retained_file_mismatch")
                 else:
@@ -687,15 +787,14 @@ class _HubWriter:
                 errors.append("retained_file_verification_failed")
         for entry in selected:
             try:
-                payload = download_bytes(self.api, self.repo_id, entry["path"],
-                                                     revision=commit_sha, cache_dir=cache_dir,
-                                                     token=self._read_token)
+                same = self._same_file(unchanged.get(entry['path'], {}), entry, m['data_schema_version'])
+                payload = self._download(entry['path'], commit_sha, cache_dir, entry['sha256'],
+                                         unchanged=same, full_download=entry['path'] in sampled)
                 if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
                     errors.append("hash_mismatch")
                     continue
-                scan_secret_payload(payload, entry["path"], self.secret_values(),
-                                    schema_version=m["data_schema_version"])
-                if entry["path"].lower().endswith(".parquet") and pq.read_metadata(pa.BufferReader(payload)).num_rows != entry["rows"]:
+                rows = self._inspect(payload, entry['path'], schema_version=m['data_schema_version'])
+                if entry["path"].lower().endswith(".parquet") and rows != entry["rows"]:
                     errors.append("row_count_mismatch")
                     continue
                 checked.append(entry["path"])
