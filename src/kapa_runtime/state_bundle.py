@@ -16,8 +16,8 @@ import tempfile
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
-from . import pipeline as p
-from .credentials import load_secret
+from . import pipeline as p, state_auth
+from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
@@ -574,6 +574,7 @@ def pull(settings, *, api=None):
         # Never overwrite a working ledger or allow a partial restore to be saved.
         if root.exists() and any(root.iterdir()):
             raise StateBundleError('state_pull_requires_empty_root')
+        auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
@@ -584,7 +585,7 @@ def pull(settings, *, api=None):
         staged = replace(settings, data_root=temp)
         try:
             index_payload = _read(writer, staged, head, INDEX)
-            index = validate_index(index_payload)
+            index = validate_index(state_auth.verify(index_payload, auth, writer.repo_id, StateBundleError))
             if not _referenced(index) <= set(tree):
                 raise StateBundleError('state_pack_missing')
             _contents(writer, staged, head, index, destination=temp)
@@ -873,6 +874,7 @@ def _snapshot_sources(settings, directory, secrets):
 
 def push(settings, *, initial=False, repack=False, api=None):
     with exclusive(settings):
+        auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
@@ -880,8 +882,12 @@ def push(settings, *, initial=False, repack=False, api=None):
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
         _start_transfer(settings, writer, head, tree, mode)
-        previous = validate_index(_read(writer, settings, head, INDEX)) if INDEX in tree else None
+        previous = (validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
+                                                     auth, writer.repo_id, StateBundleError))
+                    if INDEX in tree else None)
         secrets = tuple(writer.secret_values())
+        if auth is not None:
+            secrets += (Secret(auth.hex()),)
         transfer = settings.cache_dir / 'state-transfer'
         _safe_path(transfer)
         transfer.mkdir(parents=True, exist_ok=True)
@@ -889,7 +895,9 @@ def push(settings, *, initial=False, repack=False, api=None):
             directory = Path(temporary)
             files, sources = _snapshot_sources(settings, directory, secrets)
             index, uploads = _pack_index(files, sources, None if repack else previous, directory=directory)
-            encoded_index = encode_index(index)
+            encoded_index = state_auth.sign(encode_index(index), auth, writer.repo_id)
+            if len(encoded_index) > MAX_INDEX:
+                raise StateBundleError('state_index_oversize')
             scan_secret_payload(encoded_index, INDEX, secrets)
             tree = set(tree)
             if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
@@ -946,13 +954,15 @@ def _managed_object(name):
 def gc(settings, *, api=None):
     """Explicit current-tree GC only; never delete an index-referenced object."""
     with exclusive(settings):
+        auth = state_auth.key(StateBundleError)
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
         _start_transfer(settings, writer, head, tree, 'gc')
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
-        index = validate_index(_read(writer, settings, head, INDEX))
+        index = validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
+                                                 auth, writer.repo_id, StateBundleError))
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.
