@@ -778,7 +778,7 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
     withdrawn = {event['evidence']['removed_path']
                  for row in store.list_releases() for event in row['guard_evidence']
                  if event['evidence'].get('reason') == 'retained_partition_removed'
-                 and event['evidence'].get('repo_id') == repo_id
+                 and same_historical_hf_repo_id(event['evidence'].get('repo_id'), repo_id)
                  and event['evidence'].get('removed_path', '').startswith('data/observations/')
                  and (cutoff is None or event['at'] <= cutoff)}
     for name in withdrawn:
@@ -791,7 +791,9 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
     # publication-bound mapping prevents historical v2 owners reviving old paths.
     if (getattr(store, '_connection', None) is not None and
             store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone()):
-        for retired in store._connection.execute('SELECT path,release_id FROM layout_s_retirements WHERE repo_id=?', (repo_id,)):
+        for retired in store._connection.execute('SELECT path,release_id,repo_id FROM layout_s_retirements'):
+            if not same_historical_hf_repo_id(retired[2], repo_id):
+                continue
             migration = _trusted_published_manifest(settings, store, retired[1])
             _require(migration.get('release_kind') == 'migration', 'layout_s_retirement_untrusted')
             # An as-of v2 audit still sees its historical tree.

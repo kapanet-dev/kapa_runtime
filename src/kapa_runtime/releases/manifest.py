@@ -24,6 +24,8 @@ _OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
 
 def same_historical_hf_repo_id(stored: str, configured: str) -> bool:
     """Match the one renamed HF namespace when reading immutable historical evidence."""
+    if not isinstance(stored, str) or not isinstance(configured, str):
+        return False
     if stored == configured:
         return True
     old_owner, old_sep, old_name = stored.partition("/")
