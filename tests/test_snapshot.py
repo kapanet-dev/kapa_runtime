@@ -607,3 +607,27 @@ def test_retained_v1_producer_selection_semantics(tmp_path, monkeypatch, malform
     else:
         owners, _ = _retained_owners(settings, store, 'test/repo')
         assert all(owners[p['files'][0]['path']][0] == 'legacy' for p in inherited)
+
+
+@pytest.mark.parametrize('producer', [[], {}, None, 17])
+def test_retained_v1_invalid_producer_id_preserves_trust_error(tmp_path, monkeypatch, producer):
+    from types import SimpleNamespace
+    from kapa_runtime.pipeline import _retained_owners, PipelineError
+    from kapa_runtime.releases.manifest import build_manifest, dump_manifest
+
+    part = partitions('legacy')[0]
+    part['producer_release_id'] = producer
+    manifest = build_manifest(release_id='legacy', files=part['files'], parser_version='parser/1')
+    manifest['selected_partitions'] = [part]
+    manifest['hugging_face_revisions'] = [{'repo_id': 'test/repo', 'commit_sha': 'a' * 40}]
+    settings = SimpleNamespace(active_manifest=tmp_path / 'absent', snapshots_dir=tmp_path,
+                               manifests_dir=tmp_path)
+    dump_manifest(manifest, tmp_path / 'legacy.json')
+    row = {'release_id': 'legacy', 'state': 'published', 'guard_evidence': [
+        {'state': 'published', 'at': '1', 'evidence': {'commit_reread': True,
+         'published_manifest_sha256': manifest_digest(manifest)}}]}
+    store = SimpleNamespace(list_releases=lambda: [row], get_release=lambda rid: row)
+    monkeypatch.setattr('kapa_runtime.pipeline._loaded_secrets', lambda settings: [])
+    with pytest.raises(PipelineError, match='^invalid_release_id$') as exc:
+        _retained_owners(settings, store, 'test/repo')
+    assert exc.value.error_code == 'invalid_release_id'

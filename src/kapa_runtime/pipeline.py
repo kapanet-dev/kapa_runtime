@@ -681,6 +681,10 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                     partition = next(p for p in resolved['selected_partitions'] if entry in p['files'])
                 producer = partition['producer_release_id']
                 if producer != release_id:
+                    # Legacy selections are not schema-validated. Preserve the
+                    # original trust/identifier checks before hashing their IDs.
+                    if not isinstance(producer, str):
+                        _trusted_published_manifest(settings, store, producer)
                     if producer not in trusted_origins:
                         trusted_origins[producer] = _trusted_published_manifest(settings, store, producer)
                     origin = trusted_origins[producer]
