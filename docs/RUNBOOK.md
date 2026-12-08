@@ -276,8 +276,10 @@ Public promotion applies destination-public tombstones after merging staging/pub
 
 2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
 2026-12-08 Hugging Face 조직도 `pacappkor`에서 `kapanet-dev`로 이름이 바뀌었다.
-새 카드와 링크는 `kapanet-dev/<dataset>`을 표시하고, 과거 manifest·ledger 증거는
-기록된 `pacappkor/<dataset>` ID 그대로 보존한다.
+카드의 데이터셋 링크는 설정된 HF namespace와 저장소 이름을 따른다. 운영 환경은
+main 전환 전까지 `pacappkor` 설정과 HF의 307 리디렉션을 임시로 사용한다. 전환 후에는
+`kapanet-dev/<dataset>`을 사용하며, 과거 manifest·ledger 증거는 기록된
+`pacappkor/<dataset>` ID 그대로 보존한다.
 
 - HF namespace 설정을 전환하기 전에 게시 스케줄러를 멈추고, 실행 중인 수집·게시와
   이미 build된 작업을 모두 완료하거나 안전한 terminal 상태로 정리한다. `batch_publications`,
