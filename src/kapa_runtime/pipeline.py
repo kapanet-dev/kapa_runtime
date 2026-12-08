@@ -434,17 +434,19 @@ def dataset_card(settings, meta, manifest):
                 '전월세 도로명·건물번호가 포함될 수 있다. 익명성을 보장하지 않으며 취소 거래를 보존한다. '
                 '법적 검증 아님 (legal_verified=false).\n')
     registry = ServiceRegistry.load()
-    lines = ['---', 'license: other',
-             'license_name: data-go-kr-unrestricted',
-             'license_link: https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+    lines = ['---', 'license: agpl-3.0',
              'language: [ko]', 'pretty_name: "KAPA 아파트 실거래가"',
              'tags: [real-estate, transactions, korea]', '---',
              '# KAPA 아파트 실거래가', '',
              '> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.', '',
              '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*', '',
+             '## 라이선스',
+             'KAPA의 수집·처리·스키마·매니페스트·카드는 AGPL-3.0-only입니다.',
+             '원본 국토교통부 실거래가 공공데이터는 원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)을 따릅니다.', '',
              '## 출처',
              '국토교통부 아파트 매매/전월세 실거래가 자료 (공공데이터포털).',
-             '이용허락범위 제한 없음. 아래 서비스별 이용조건 검토 근거를 함께 확인한다.']
+             '이용허락범위 제한 없음. 아래 서비스별 이용조건 검토 근거를 함께 확인한다.',
+             'HF dataset: [kapanet-dev/kapa-market-data](https://huggingface.co/datasets/kapanet-dev/kapa-market-data)']
     for service in meta['services']:
         spec = registry.get(service)
         dataset = spec.dataset_id

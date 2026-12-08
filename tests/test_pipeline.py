@@ -250,17 +250,21 @@ def test_public_market_explicit_and_mismatch(settings):
     collected(settings)
     p.build(settings, release_id="r1")
     card = (settings.staging_dir / "r1" / "README.md").read_text(encoding="utf-8")
-    assert card.startswith('---\nlicense: other\n')
+    assert card.startswith('---\nlicense: agpl-3.0\n')
     import re
     from huggingface_hub import DatasetCard
     metadata = DatasetCard(card).data.to_dict()
-    assert metadata['license'] == 'other'
-    assert re.fullmatch(r'[a-z0-9-.]+', metadata['license_name'])
-    assert metadata['license_name'] == 'data-go-kr-unrestricted'
-    assert metadata['license_link'] == 'https://www.data.go.kr/ugs/selectPortalPolicyView.do'
+    assert metadata['license'] == 'agpl-3.0'
+    assert 'license_name' not in metadata and 'license_link' not in metadata
     assert metadata['language'] == ['ko']
     assert metadata['tags'] == ['real-estate', 'transactions', 'korea']
     assert '이용허락범위 제한 없음' in card.split('## 출처', 1)[1]
+    assert '## 라이선스' in card and 'AGPL-3.0-only' in card
+    assert '원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)' in card
+    assert '비공식 프로젝트입니다.' in card
+    assert 'not affiliated with or endorsed by HRDK' in card
+    assert 'https://huggingface.co/datasets/kapanet-dev/kapa-market-data' in card
+    assert 'pacappkor' not in card
     assert "Private" not in card
     for expected in ("## 출처", "15126469/openapi.do", "15126474/openapi.do", "## 수집 범위",
                      "11110", "202510", "1행; fetched_at:", "## 스키마 요약", "decimal128",
