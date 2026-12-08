@@ -1196,7 +1196,7 @@ def attest_legacy(settings, *, release_id, api=None):
         repo_id, sha = refs.pop()
         _require(isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha), "legacy_ledger_revision_required")
         publisher = _publisher(settings, api, read_only=True)
-        _require(repo_id == publisher.repo_id, "legacy_target_mismatch")
+        _require(same_historical_hf_repo_id(repo_id, publisher.repo_id), "legacy_target_mismatch")
         publisher._private()
         local = _read_manifest(_manifest_path(settings, release_id))
         schema_for(local["data_schema_version"])
@@ -1204,7 +1204,8 @@ def attest_legacy(settings, *, release_id, api=None):
                  [{"repo_id": repo_id, "commit_sha": sha}], "legacy_manifest_revision_mismatch")
         def download(name):
             publisher._scan_path(name)
-            return download_bytes(publisher.api, repo_id, name, revision=sha,
+            # Use the configured endpoint, but keep the ledger ID in the reconstructed manifest.
+            return download_bytes(publisher.api, publisher.repo_id, name, revision=sha,
                 cache_dir=settings.cache_dir / (release_id + "-attestation"), token=publisher._read_token)
         remote_payload = download("manifests/release.json")
         scan_secret_payload(remote_payload, "manifests/release.json", publisher.secret_values())

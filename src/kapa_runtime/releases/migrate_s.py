@@ -17,7 +17,7 @@ from .activate import _atomic_write
 from .manifest import (GITHUB_ORG, build_manifest, dumps_manifest, historical_hf_revision,
                        manifest_digest, relative_path, same_historical_hf_repo_id)
 from .manifest_v2 import resolve_snapshot, key, KEY
-from .publish_s import _baseline, publish_s
+from .publish_s import _baseline, _require_migration_targets, publish_s
 from .snapshot import _install_directory, materialize, check_parent, published_digest
 from ..storage.parquet import schema_for, _safe_path
 from ..storage.state import StateStore, _dump
@@ -54,6 +54,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     p._require(parent['schema_version'] == 'kapa-runtime-release/2', 'layout_s_v2_active_required')
     p._verify_local(settings.snapshots_dir / parent['release_id'], parent)
     stage, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
+    _require_migration_targets(parent, stage, public)
     stage.verification_session = public.verification_session
     stage_bytes, _, _ = _baseline(settings, store, stage)
     public_bytes, _, _ = _baseline(settings, store, public)

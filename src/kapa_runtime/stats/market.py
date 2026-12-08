@@ -381,7 +381,7 @@ def scope_text(pairs):
     return scope or "관측 없음", comparison or "관측 없음"
 
 
-def market_example(sha, revision, citation, selected, sale_rows):
+def market_example(sha, revision, citation, selected, sale_rows, *, namespace):
     # Prefer a non-provisional month and Gangnam if there is a usable median.
     latest = max((k[0] for k in selected), default=None)
     candidates = [r for r in sale_rows if r[SALE.index("price_median_manwon")] not in (None, "")]
@@ -402,7 +402,7 @@ def market_example(sha, revision, citation, selected, sale_rows):
 import pandas as pd
 
 rev = "{revision}"
-base = f"https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/resolve/{{rev}}/"
+base = f"https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{{rev}}/"
 keys = ["year_month", "lawd_code", "gu_name"]
 sale = pd.read_csv(base + "monthly_gu_sale.csv", dtype={{"lawd_code": str}})
 coverage = pd.read_csv(base + "coverage.csv", dtype={{"lawd_code": str}})
@@ -413,11 +413,12 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 ## 실무에서 인용할 때
 
-> **인용 예:** 국토교통부 실거래가 공개시스템 · `kapanet-dev/kapa-market-stats` {citation} · `monthly_gu_sale.csv`(`sale`), `coverage.csv` · 서울 {gu} 아파트, {ym} 계약, 비해제 매매 중위가(만원). 이 구·월 매매 원자료 수집일: {collection}({collection_zone}[원본 매니페스트](https://huggingface.co/datasets/kapanet-dev/kapa-market-data/resolve/{sha}/manifests/release.json)의 `fetched_at`). 조회일: {{직접 읽은 날짜, KST}}.
+> **인용 예:** 국토교통부 실거래가 공개시스템 · `{namespace}/kapa-market-stats` {citation} · `monthly_gu_sale.csv`(`sale`), `coverage.csv` · 서울 {gu} 아파트, {ym} 계약, 비해제 매매 중위가(만원). 이 구·월 매매 원자료 수집일: {collection}({collection_zone}[원본 매니페스트](https://huggingface.co/datasets/{namespace}/kapa-market-data/resolve/{sha}/manifests/release.json)의 `fetched_at`). 조회일: {{직접 읽은 날짜, KST}}.
 """
 
 
-def readme(sha, release, selected, sale_rows, table_counts, coverage_end, card_data_revision=None):
+def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
+           card_data_revision=None, *, namespace="kapanet-dev"):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -435,7 +436,7 @@ def readme(sha, release, selected, sale_rows, table_counts, coverage_end, card_d
         limit_note = "서비스별 관측 구는"
     sale_count, rent_count, coverage_count = (table_counts[f] for f in
         ("monthly_gu_sale.csv", "monthly_gu_rent.csv", "coverage.csv"))
-    example = market_example(sha, revision, citation, selected, sale_rows)
+    example = market_example(sha, revision, citation, selected, sale_rows, namespace=namespace)
     return f"""---
 language: [ko]
 configs:
@@ -448,7 +449,7 @@ configs:
 ---
 # 서울 아파트 매매·전월세 월별 실거래 요약
 
-데이터셋 ID: `kapanet-dev/kapa-market-stats`
+데이터셋 ID: `{namespace}/kapa-market-stats`
 
 이 판의 실제 관측 범위: 계약 연월 {scope}. `monthly_gu_sale.csv` {sale_count:,}행, `monthly_gu_rent.csv` {rent_count:,}행, `coverage.csv` {coverage_count:,}행(2006-01~{coverage_end} × {len(DISTRICTS)}개 구).
 
@@ -456,9 +457,9 @@ configs:
 
 | 자료 | 한 행 · 지역 | 단위 | 이 판의 수록 기간과 한계 | 갱신 방식 |
 |---|---|---|---|---|
-| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/kapanet-dev/kapa-market-data/tree/efa902db5ef6b3f2adc6377d97b1a011aeca7188) | 서울 아파트 매매·전월세 신고 1건(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | `daily-20261203-2006`: 계약월 2025-10~2026-12. 2025-10은 {len(REFERENCE_OCT_DISTRICTS)}개 구, 최신 월은 잠정 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |
-| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/tree/{revision}) | 서울 자치구 × 계약월(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 `{release}`: {comparison}. 최신 월은 잠정이며 **0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |
-| [주간 지수 · rone-stats](https://huggingface.co/datasets/kapanet-dev/rone-stats/tree/3367094df62f291dda0cbdf717e7343d1c0621cb) | 전국 또는 서울 × 조사 주차(매매·전세 별도 표) | 아파트 가격지수(2026-07-06=100) | 2025년 50주~2026년 49주(52주). **토지 지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 주간 공표값을 수동 갱신 |
+| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/{namespace}/kapa-market-data/tree/efa902db5ef6b3f2adc6377d97b1a011aeca7188) | 서울 아파트 매매·전월세 신고 1건(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | `daily-20261203-2006`: 계약월 2025-10~2026-12. 2025-10은 {len(REFERENCE_OCT_DISTRICTS)}개 구, 최신 월은 잠정 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |
+| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/{namespace}/kapa-market-stats/tree/{revision}) | 서울 자치구 × 계약월(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 `{release}`: {comparison}. 최신 월은 잠정이며 **0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |
+| [주간 지수 · rone-stats](https://huggingface.co/datasets/{namespace}/rone-stats/tree/3367094df62f291dda0cbdf717e7343d1c0621cb) | 전국 또는 서울 × 조사 주차(매매·전세 별도 표) | 아파트 가격지수(2026-07-06=100) | 2025년 50주~2026년 49주(52주). **토지 지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 주간 공표값을 수동 갱신 |
 
 ## 범위와 해석의 한계
 
@@ -468,9 +469,9 @@ configs:
 
 ## 설치 없이 읽기
 
-[Dataset Viewer](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/viewer/sale/train)에서 `sale`(매매), `rent`(전월세), `coverage`(관측 상태) 중 하나와 `train`을 선택한다. 설치 없이 `year_month`와 `gu_name`으로 같은 구·월을 찾을 수 있다. 예를 들어 매매 중위가를 인용하기 전에 `coverage`에서 같은 구·월의 `sale_status`를 확인한다.
+[Dataset Viewer](https://huggingface.co/datasets/{namespace}/kapa-market-stats/viewer/sale/train)에서 `sale`(매매), `rent`(전월세), `coverage`(관측 상태) 중 하나와 `train`을 선택한다. 설치 없이 `year_month`와 `gu_name`으로 같은 구·월을 찾을 수 있다. 예를 들어 매매 중위가를 인용하기 전에 `coverage`에서 같은 구·월의 `sale_status`를 확인한다.
 
-**브라우저에서 {link_label} CSV 받기:** [매매](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/resolve/{revision}/monthly_gu_sale.csv?download=true) · [전월세](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/resolve/{revision}/monthly_gu_rent.csv?download=true) · [관측 상태](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/resolve/{revision}/coverage.csv?download=true). 위 뷰어는 최신판을 표시할 수 있으므로, {citation_hint}
+**브라우저에서 {link_label} CSV 받기:** [매매](https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/monthly_gu_sale.csv?download=true) · [전월세](https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/monthly_gu_rent.csv?download=true) · [관측 상태](https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/coverage.csv?download=true). 위 뷰어는 최신판을 표시할 수 있으므로, {citation_hint}
 
 {example}>
 > 다른 구·월은 해당 관측의 수집일을 확인한다. 집계일은 `provenance.json`에 없으므로 수집일·조회일로 대신 쓰지 않는다. 이 자료는 시장 동향을 설명하는 참고 통계다. 법적 검증을 대신하지 않으며, 이것만으로 개별 물건의 가액을 결론 내리지 않는다.
@@ -478,8 +479,8 @@ configs:
 ## 출처
 
 - 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/) · 공공데이터포털 [아파트 매매 실거래가 자료 (15126469)](https://www.data.go.kr/data/15126469/openapi.do) · [아파트 전월세 실거래가 자료 (15126474)](https://www.data.go.kr/data/15126474/openapi.do)
-- [원 데이터셋 kapanet-dev/kapa-market-data](https://huggingface.co/datasets/kapanet-dev/kapa-market-data/tree/{sha}), HF 커밋 `{sha}`, 릴리스 `{release}`.
-- [릴리스 매니페스트](https://huggingface.co/datasets/kapanet-dev/kapa-market-data/resolve/{sha}/manifests/release.json)의 `selected_partitions[].files[]`에 있는 현재 선택분만 사용했다. 과거 리비전·비선택 관측을 합치거나 거래 행을 추가로 중복 제거하지 않았다.
+- [원 데이터셋 {namespace}/kapa-market-data](https://huggingface.co/datasets/{namespace}/kapa-market-data/tree/{sha}), HF 커밋 `{sha}`, 릴리스 `{release}`.
+- [릴리스 매니페스트](https://huggingface.co/datasets/{namespace}/kapa-market-data/resolve/{sha}/manifests/release.json)의 `selected_partitions[].files[]`에 있는 현재 선택분만 사용했다. 과거 리비전·비선택 관측을 합치거나 거래 행을 추가로 중복 제거하지 않았다.
 
 ## 계산 기준
 

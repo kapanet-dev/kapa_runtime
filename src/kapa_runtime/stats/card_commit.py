@@ -59,22 +59,32 @@ def _market_cards(read, sha):
         raise ValueError('invalid_sale_header')
     end = max(m for m, _, _ in coverage['declared'])
     args = source, release, selected, list(reader), report['output_csv_rows'], f'{end[:4]}-{end[4:]}'
-    before, after = (market.readme(*args, rev).replace('\n', '\r\n').encode('utf-8') for rev in (None, sha))
-    return before, {'README.md': after}
+    original = read('README.md')
+    # Market's provenance has no original target ID. Select a known template
+    # only by matching the complete bytes of the card at the data commit.
+    def render(revision, namespace):
+        return market.readme(*args, revision, namespace=namespace).replace('\n', '\r\n').encode('utf-8')
+
+    for namespace in (MARKET.split('/')[0], 'pacappkor'):
+        if render(None, namespace) == original:
+            return {'README.md': render(sha, namespace)}
+    raise ValueError('not_the_expected_first_commit_card')
 
 
 def finish_card_commit(repo, data_revision, *, read_at, commit):
     """Complete phase two only. A conflict/ambiguous result propagates; never rebase."""
     sha = full_sha(data_revision)
     rone_recovery = same_historical_hf_repo_id(repo, RONE)
-    if repo != MARKET and not rone_recovery:
+    if not same_historical_hf_repo_id(repo, MARKET) and not rone_recovery:
         raise ValueError('unexpected_stats_dataset')
 
     def read(path):
         return read_at(repo, sha, path)
 
-    render = _rone_cards if rone_recovery else _market_cards
-    before, patch = render(read, sha)
-    if read('README.md') != before:
-        raise ValueError('not_the_expected_first_commit_card')
+    if rone_recovery:
+        before, patch = _rone_cards(read, sha)
+        if read('README.md') != before:
+            raise ValueError('not_the_expected_first_commit_card')
+    else:
+        patch = _market_cards(read, sha)
     return commit(repo, patch, parent_commit=sha)

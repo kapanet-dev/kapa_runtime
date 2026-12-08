@@ -295,9 +295,15 @@ HF의 HTTP 307 리디렉션을 사용한다. 저장소 이름과 가시성은 �
    private 상태 번들은 전환 전에 서명돼 있어야 한다. 같은 인증 키로 확인하고,
    다음 `state push`에서 새 ID로 재서명한다. 새 네임스페이스에서는 인증 키가 필수다.
    인증 실패 시 작업을 중지하고 키·정확한 저장소·고정 리비전을 확인한다. 인증을 끄지 않는다.
-4. 조회와 고정 리비전 검증을 확인한 뒤 스케줄러를 재개한다. 전환 뒤 문제가 나면 작성자를
-   다시 멈추고 게시가 발생했는지 확인한다. 새 ID로 작성한 저널과 재서명한 상태 인덱스는
-   구 설정에서 복구하지 않는다. 네임스페이스를 되돌리거나 근거를 변경하지 말고 새 설정에서 복구한다.
+4. 새 설정에서 조회와 고정 리비전을 확인하되 스케줄러는 계속 중지한다. 운영 `ACTIVE`가 v2이면
+   새 `daily-run` 작업은 `layout_s_migration_required`로 중단된다. [S 레이아웃 전환](#s-layout-cutover-adr-0012)
+   절차에 따라 먼저 배포한 런타임의 정확한 커밋으로 정책의 fixture revision을 갱신한다.
+   그다음 새 설정으로 S 마이그레이션을 미리 검토하고, **별도 실행 승인**을 받은 뒤에만 적용한다.
+   검증된 S 릴리스를 명시적으로 활성화하여 `ACTIVE`가 `kapa-runtime-release/3`임을 확인하고,
+   해당 절차의 상태 전송 및 감독하 다음 작업 검증까지 마친 뒤 스케줄러를 재개한다.
+   승인이 없거나 검증이 실패하면 중지 상태를 유지한다. 전환 뒤 문제가 나면 작성자를 다시 멈추고
+   게시가 발생했는지 확인한다. 새 ID로 작성한 저널과 재서명한 상태 인덱스는 구 설정에서 복구하지
+   않는다. 네임스페이스를 되돌리거나 근거를 변경하지 말고 새 설정에서 복구한다.
 
 ### 런타임 복귀 관문
 
@@ -312,7 +318,10 @@ HF의 HTTP 307 리디렉션을 사용한다. 저장소 이름과 가시성은 �
 
 ## Explicit legacy publication attestation
 
-Never runs automatically. For a pre-digest published/active release, an operator may run:
+Never runs automatically. After the HF namespace cutover, a `pacappkor` ledger ID
+can be attested through its same-named `kapanet-dev` target at the original ledger
+SHA. The original ID remains part of the reconstructed manifest; a different
+dataset is rejected. For a pre-digest published/active release, an operator may run:
 
 ```sh
 kapa-runtime attest-legacy --config runtime.config.json --release-id release-11110-202510-2

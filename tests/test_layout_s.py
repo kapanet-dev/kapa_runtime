@@ -106,7 +106,7 @@ def migration(setup, monkeypatch, request):
         store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
-        return _HubWriter(api, settings.hf_namespace, 'data-staging' if staging else 'data', role='market',
+        return _HubWriter(api, settings.hf_namespace, a.p._market_repo_name(settings, staging=staging), role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -266,6 +266,34 @@ def test_migrate_layout_s_after_namespace_cutover(migration):
     assert a.p._read_manifest(settings.active_manifest)['hugging_face_revisions'][0]['repo_id'] == 'kapanet-dev/data'
     card = api.repos['kapanet-dev/data']['files']['README.md']
     assert b'[kapanet-dev/data](https://huggingface.co/datasets/kapanet-dev/data)' in card
+
+
+@pytest.mark.parametrize('migration', ['pacappkor'], indirect=True)
+@pytest.mark.parametrize('apply', [False, True])
+@pytest.mark.parametrize('wrong_role', ['public', 'staging'])
+def test_migration_rejects_wrong_role_even_when_other_role_matches(migration, apply, wrong_role):
+    settings, api = migration
+    api.create_repo('kapanet-dev/wrong-public', private=False)
+    api.create_repo('kapanet-dev/wrong-staging', private=True)
+    # Keep the other role's configured repo equivalent to its old ledger ID.
+    market_name = 'wrong-public' if wrong_role == 'public' else 'data'
+    stage_name = 'wrong-staging' if wrong_role == 'staging' else 'data-staging'
+    settings = replace(settings, hf_namespace='kapanet-dev', hf_repos={'market': market_name},
+                       hf_staging_names={'market': stage_name})
+    for name in ('data', 'data-staging'):
+        old, new = f'pacappkor/{name}', f'kapanet-dev/{name}'
+        api.repos[new] = api.repos.pop(old)
+        for (repo, sha), tree in list(api.history.items()):
+            if repo == old:
+                api.history[new, sha] = api.history.pop((repo, sha))
+    before_downloads = list(api.downloads)
+    with pytest.raises(a.p.PipelineError, match=f'layout_s_migration_{wrong_role}_target_mismatch'):
+        migrate_layout_s(settings, release_id='to-s', apply=apply, api=api)
+    assert len(api.commits) == 2 and not api.tags
+    assert api.downloads == before_downloads  # No baseline adoption or read on either role.
+    assert not (settings.manifests_dir / 'to-s.json').exists()
+    with StateStore(settings.state_db) as store:
+        assert not store._connection.execute("SELECT 1 FROM collection_jobs WHERE job_id='to-s'").fetchone()
 
 
 @pytest.mark.parametrize('flags,apply', [([], False), (['--dry-run'], False), (['--apply'], True)])

@@ -28,6 +28,17 @@ def _matches_historical_pin(ref, repo_id, sha):
             and ref['commit_sha'] == sha and same_historical_hf_repo_id(ref['repo_id'], repo_id))
 
 
+def _require_migration_targets(parent, staging, public):
+    """Require the trusted v2 parent's identity independently for each role."""
+    from .. import pipeline as p
+    stage_ref = parent.get('staging_revision')
+    public_refs = parent['hugging_face_revisions']
+    p._require(stage_ref is not None and same_historical_hf_repo_id(stage_ref['repo_id'], staging.repo_id),
+               'layout_s_migration_staging_target_mismatch')
+    p._require(len(public_refs) == 1 and same_historical_hf_repo_id(public_refs[0]['repo_id'], public.repo_id),
+               'layout_s_migration_public_target_mismatch')
+
+
 def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
     """Verify the whole pinned tree against trusted current + retained ownership."""
     from .. import pipeline as p
@@ -325,6 +336,8 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     journal = _load(store, job_id)
     if journal is not None:
         _check_replay_targets(settings, journal)
+    if migration:
+        _require_migration_targets(parent, staging, public)
     p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
         if withdrawal:
