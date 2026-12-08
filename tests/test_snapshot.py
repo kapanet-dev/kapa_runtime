@@ -464,3 +464,46 @@ def test_sharded_child_reuses_untouched_blocks_and_grandchild(tmp_path):
     assert len(written) == 1
     payloads.update(written)
     assert len(v2.resolve_snapshot(c, payloads.__getitem__)['selected_partitions']) == 6
+
+
+def test_retained_owners_resolves_each_release_once(tmp_path, monkeypatch):
+    from collections import Counter
+    from types import SimpleNamespace
+    from kapa_runtime.pipeline import _retained_owners
+    from kapa_runtime.releases import manifest_v2
+
+    a = root()
+    a.update(state='published', github_revisions={'test/runtime': 'a' * 40},
+             hugging_face_revisions=[{'repo_id': 'test/repo', 'commit_sha': 'b' * 40}])
+    b = assemble(a, 'B', partitions('B', '26110'), {'A': a})
+    b.update(state='published', github_revisions=a['github_revisions'],
+             hugging_face_revisions=a['hugging_face_revisions'])
+    c = assemble(b, 'C', partitions('C'), {'A': a, 'B': b})
+    c.update(state='published', github_revisions=a['github_revisions'],
+             hugging_face_revisions=a['hugging_face_revisions'])
+    manifests = {m['release_id']: m for m in (a, b, c)}
+    rows = [{'release_id': rid, 'state': 'published', 'guard_evidence': [
+        {'state': 'published', 'at': rid, 'evidence': {'commit_reread': True,
+         'published_manifest_sha256': manifest_digest(m)}}]} for rid, m in manifests.items()]
+    store = SimpleNamespace(list_releases=lambda: rows,
+                            get_release=lambda rid: next(r for r in rows if r['release_id'] == rid))
+    settings = SimpleNamespace(active_manifest=tmp_path / 'absent', snapshots_dir=tmp_path)
+    monkeypatch.setattr('kapa_runtime.pipeline._trusted_published_manifest',
+                        lambda settings, store, rid: manifests[rid])
+    calls = Counter()
+    original = manifest_v2.resolve_snapshot
+    def spy(manifest, loader):
+        calls[manifest['release_id']] += 1
+        return original(manifest, loader)
+    monkeypatch.setattr(manifest_v2, 'resolve_snapshot', spy)
+    owners, active = _retained_owners(settings, store, 'test/repo')
+    expected = {}
+    for manifest in (a, b, c):
+        for part in manifest['selected_partitions']:
+            for entry in part['files']:
+                expected[entry['path']] = (part['producer_release_id'],
+                                           manifests[part['producer_release_id']], entry)
+    assert active is None
+    assert {k: v for k, v in owners.items() if k.startswith('data/observations/')} == expected
+    assert set(calls) == set(manifests)
+    assert all(count <= 1 for count in calls.values()), calls
