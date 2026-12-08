@@ -96,7 +96,11 @@ def test_s_daily_publish_after_migration(migration, monkeypatch):
     card = api.repos['owner/data']['files']['README.md'].decode('utf-8')
     assert '릴리스 ID: `s-day`' in card
     assert '[owner/data](https://huggingface.co/datasets/owner/data)' in card
-    assert '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.' in card
+    assert card.startswith('---\nlicense: agpl-3.0\n')
+    license_section = card.split('## 라이선스', 1)[1].split('## 출처와 이용조건', 1)[0]
+    assert 'AGPL-3.0-only' in license_section
+    assert '공공데이터포털 이용허락범위 / 출처 표시' in license_section
+    assert 'https://www.data.go.kr/ugs/selectPortalPolicyView.do' in license_section
     assert '| 2025-10 | 1 | 1 / 1 |' in card  # Inherited selection.
     assert '| 2026-11 | 2 | 2 / 2 |' in card  # New zero pairs.
     assert '검토일:' not in card and card.count('검토일 미기록') == 2
