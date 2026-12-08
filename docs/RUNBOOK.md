@@ -275,7 +275,31 @@ Public promotion applies destination-public tombstones after merging staging/pub
 ### GitHub 조직 전환 배포 관문
 
 2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
-Hugging Face의 새 경로는 `kapanet-dev`를 사용한다. 과거 게시 매니페스트의 `pacappkor` ID는 역사적 증거로 그대로 보존한다.
+
+### Hugging Face 네임스페이스 전환 (`pacappkor` → `kapanet-dev`)
+
+운영은 호환 런타임을 배포하고 아래 관문을 통과하기 전까지 `pacappkor` 설정과
+HF의 HTTP 307 리디렉션을 사용한다. 저장소 이름과 가시성은 변경하지 않는다.
+
+1. 스케줄러와 새 작업 접수를 중지한다. 기존 설정으로 실행 중·일시 정지·빌드 완료 작업을
+   게시·활성화까지 마치거나, 검토된 절차로 안전하게 종료한다. 운영 원장과 상태 번들을 백업한다.
+2. 모든 쓰기 프로세스가 종료됐고 `daily/pending-job.txt` 및 운영 래퍼의
+   pending 마커(`pending-job.txt`, `pending-stage.txt`)가 없으며,
+   원장의 `batch_publications`·`public_promotions`에 미처리 행이 없는지 확인한다(없는 테이블은 제외).
+   검증·업로드·활성화 대기 릴리스와 `preparing`·`operator-review` 등 미해결 유지보수 작업도 없어야 한다.
+   상태 전송 체크포인트(`.state-transfer.json`)가 남았으면 원래 설정으로 복구한다.
+   하나라도 남으면 전환하지 않으며, 마커·저널·원장을 직접 고쳐 통과하지 않는다.
+3. 검증된 main 런타임에서 `hugging_face.namespace`만 `kapanet-dev`로 바꾼다
+   (설정에 `hf_namespace`가 있으면 그 값이 우선한다). 새 ID에서 각 대상의 기존 HEAD와
+   가시성이 일치하는지 확인한다. 과거 게시 매니페스트·원장에는 기록된 ID와 SHA를 보존한다.
+   private 상태 번들은 전환 전에 서명돼 있어야 한다. 같은 인증 키로 확인하고,
+   다음 `state push`에서 새 ID로 재서명한다. 새 네임스페이스에서는 인증 키가 필수다.
+   인증 실패 시 작업을 중지하고 키·정확한 저장소·고정 리비전을 확인한다. 인증을 끄지 않는다.
+4. 조회와 고정 리비전 검증을 확인한 뒤 스케줄러를 재개한다. 전환 뒤 문제가 나면 작성자를
+   다시 멈추고 게시가 발생했는지 확인한다. 새 ID로 작성한 저널과 재서명한 상태 인덱스는
+   구 설정에서 복구하지 않는다. 네임스페이스를 되돌리거나 근거를 변경하지 말고 새 설정에서 복구한다.
+
+### 런타임 복귀 관문
 
 - 첫 `kapanet-dev` 게시 전에 게시 스케줄러를 멈추고, 현재 및 두 레거시 소유자의
   매니페스트를 모두 읽는 바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서
