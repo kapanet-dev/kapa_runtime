@@ -507,3 +507,39 @@ def test_retained_owners_resolves_each_release_once(tmp_path, monkeypatch):
     assert {k: v for k, v in owners.items() if k.startswith('data/observations/')} == expected
     assert set(calls) == set(manifests)
     assert all(count <= 1 for count in calls.values()), calls
+
+
+def test_retained_v2_child_rejects_v1_producer(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from kapa_runtime.pipeline import _retained_owners, PipelineError
+    from kapa_runtime.releases.manifest import build_manifest, validate_manifest
+
+    producer = build_manifest(release_id='legacy', files=[], parser_version='parser/1')
+    producer['hugging_face_revisions'] = [{'repo_id': 'test/repo', 'commit_sha': 'a' * 40}]
+    child = root()
+    child['release_id'] = 'child'
+    child['hugging_face_revisions'] = producer['hugging_face_revisions']
+    for part in child['selected_partitions']:
+        part['producer_release_id'] = 'legacy'
+        part['origin_digest'] = manifest_digest(producer)
+    child['selected_partitions'].extend(partitions('child', '26110'))
+    from test_manifest_v2 import keys
+    from kapa_runtime.releases import manifest_v2
+    child['coverage'] = manifest_v2.coverage_for_partitions(
+        child['selected_partitions'], keys(child['selected_partitions']))
+    child['batch_scope'] = {'declared_pairs': [{'lawd_code': '26110', 'deal_ymd': '202510'}]}
+    validate_manifest(producer)
+    validate_manifest(child)
+    manifests = {'legacy': producer, 'child': child}
+    rows = [{'release_id': rid, 'state': 'published', 'guard_evidence': [
+        {'state': 'published', 'at': str(index), 'evidence': {'commit_reread': True,
+         'published_manifest_sha256': manifest_digest(manifest)}}]}
+        for index, (rid, manifest) in enumerate(manifests.items())]
+    store = SimpleNamespace(list_releases=lambda: rows,
+                            get_release=lambda rid: next(r for r in rows if r['release_id'] == rid))
+    settings = SimpleNamespace(active_manifest=tmp_path / 'absent', snapshots_dir=tmp_path)
+    monkeypatch.setattr('kapa_runtime.pipeline._trusted_published_manifest',
+                        lambda settings, store, rid: manifests[rid])
+    with pytest.raises(PipelineError, match='^retained_origin_untrusted$') as exc:
+        _retained_owners(settings, store, 'test/repo')
+    assert exc.value.error_code == 'retained_origin_untrusted'
