@@ -2,6 +2,7 @@
 """Whole-card byte goldens reconstructed from the standalone templates, not Hub downloads."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -9,7 +10,21 @@ from huggingface_hub import DatasetCard
 import pytest
 
 from kapa_runtime.stats import card_commit, market, rone
+from kapa_runtime.stats.common import read_existing_card
 from kapa_runtime.stats.rone_collect import TABLES, window
+from kapa_runtime.storage.metadata import MAX_METADATA_BYTES
+
+
+def test_verify_rejects_oversized_card_before_opening(tmp_path, monkeypatch):
+    with (tmp_path / 'README.md').open('wb') as card:
+        card.truncate(MAX_METADATA_BYTES + 1)
+
+    with monkeypatch.context() as patch:
+        unexpected_open = Mock(side_effect=AssertionError('oversized card was opened'))
+        patch.setattr(Path, 'open', unexpected_open)
+        patch.setattr(os, 'open', unexpected_open)
+        with pytest.raises(ValueError, match='bounded regular file'):
+            read_existing_card(tmp_path)
 
 
 def test_market_edition_card_golden():
