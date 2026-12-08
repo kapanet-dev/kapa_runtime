@@ -56,4 +56,4 @@ kapa-runtime time-adjustment --input case.json --format csv --output result.csv
 
 종료 코드: `0` 전부 계산, `3` 보류가 한 건 이상 포함된 표 출력, `2` 입력 오류(표 없음), `1` 출력 오류. 원본 JSON과 감정평가사의 자료 선택 근거를 표와 함께 보관한다.
 
-실무기준 대조는 [실무자 안내](https://github.com/kapanet/kapa_skills/blob/main/docs/PRACTITIONER-TIME-ADJUSTMENT.md)를 참고한다.
+실무기준 대조는 [실무자 안내](https://github.com/kapanet-dev/kapa_skills/blob/main/docs/PRACTITIONER-TIME-ADJUSTMENT.md)를 참고한다.

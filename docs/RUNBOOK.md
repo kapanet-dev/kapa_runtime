@@ -463,7 +463,7 @@ The MCP reader validates the recorded manifest, publication digest and local dat
 it never runs Git, inspects sibling checkouts/`deps.lock`, or requires the query
 machine's workspace configuration to reproduce the publisher's checkout layout.
 
-도구는 정확히 두 개이며 모두 readOnlyHint=true, openWorldHint=false다.
+도구는 세 개이며 모두 readOnlyHint=true, openWorldHint=false다.
 
 - `list_data_capabilities(service_id=null)`: packaged registry의 서비스, 승인·operation 검증 상태,
   필수 인자·패턴·page_size_max와 사용자 보고 quota를 반환한다. 실시간 승인/잔여량 점검이 아니다.
@@ -476,6 +476,8 @@ machine's workspace configuration to reproduce the publisher's checkout layout.
   limit은 1..1000이다. 취소는 기본 제외하며 data.excluded에 사유/건수를 보존한다.
   next_cursor는 snapshot 및 필터 digest에 결속한다. ACTIVE 교체 후 다른 snapshot의 cursor는
   거부하므로 처음부터 다시 조회한다. 면적 Decimal은 정확도를 위해 JSON 문자열로 반환한다.
+- `get_data_coverage(filters={}, limit=100, cursor=null)`: ACTIVE 스냅샷의 수록 키, 확인된 0건, 누락,
+  관측 출처를 반환한다. `service_id`, `lawd_code`, `contract_date_from/to`로 필터링할 수 있다.
 
 공통 envelope는 schema_version/request_id/status/data/provenance/snapshot_refs/coverage/warnings/
 unresolved_gaps/next_cursor/observed_at/legal_verified=false를 포함한다. provenance에는 release_id,
