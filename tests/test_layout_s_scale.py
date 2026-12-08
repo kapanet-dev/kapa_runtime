@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Realistic fake: 120 + 120 retained monthly files, 214 current K, two producers."""
 import copy
+from dataclasses import replace
 from datetime import date
 import hashlib
 import json
@@ -22,7 +23,8 @@ from test_layout_s import migration, setup, candidate
 from test_manifest_v2 import partitions, root
 
 
-def install(settings, api, rid, fresh, inherited=(), old_digest=None):
+def install(settings, api, rid, fresh, inherited=(), old_digest=None, *,
+            public_name='data', staging_name='data-staging'):
     _, _, sample = candidate()
     sample_rows = {p['service_id']: rows[0] for p, rows in sample}
     parts, new = [], {}
@@ -62,11 +64,16 @@ def install(settings, api, rid, fresh, inherited=(), old_digest=None):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(body)
     (snapshot / 'README.md').write_bytes(notice)
-    for repo in api.repos:
-        api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b)
+    pins = []
+    for name, private in [(public_name, False), (staging_name, True)]:
+        repo = f'{settings.hf_namespace}/{name}'
+        if repo not in api.repos:
+            api.create_repo(repo, private=private)
+        commit = api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b)
             for n, b in {**new, 'README.md': notice}.items()])
-    m['hugging_face_revisions'] = [dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])]
-    m['staging_revision'] = dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha'])
+        pins.append(dict(repo_id=repo, commit_sha=commit.oid))
+    m['hugging_face_revisions'] = pins[:1]
+    m['staging_revision'] = pins[1]
     dump_manifest(m, settings.manifests_dir / (rid + '.json'))
     dump_manifest(m, settings.active_manifest)
     with StateStore(settings.state_db) as store:
@@ -75,6 +82,41 @@ def install(settings, api, rid, fresh, inherited=(), old_digest=None):
         store._connection.execute('INSERT OR REPLACE INTO releases VALUES (?,?,?,?)',
                                   (rid, 'active', evidence, '2026-11-12T00:00:00+09:00'))
     return m
+
+
+@pytest.mark.parametrize('migration', ['pacappkor'], indirect=True)
+@pytest.mark.parametrize('apply', [False, True], ids=['dry-run', 'apply'])
+@pytest.mark.parametrize('wrong_role', ['public', 'staging'])
+def test_migration_rejects_partially_matching_historical_release(migration, apply, wrong_role):
+    settings, api = migration
+    for repo in api.repos.values():
+        repo['files'] = {}  # Replace the seed v2 observations with A and B.
+    historical = install(settings, api, 'A', [11110],
+                         public_name='different-market' if wrong_role == 'public' else 'data',
+                         staging_name='different-staging' if wrong_role == 'staging' else 'data-staging')
+    current = install(settings, api, 'B', [11140], old_digest=manifest_digest(historical))
+    for name in ('data', 'data-staging'):
+        old, new = f'pacappkor/{name}', f'kapanet-dev/{name}'
+        api.repos[new] = api.repos.pop(old)
+        for (repo, sha), tree in list(api.history.items()):
+            if repo == old:
+                api.history[new, sha] = api.history.pop((repo, sha))
+    settings = replace(settings, hf_namespace='kapanet-dev')
+
+    old_paths = {f['path'] for p in historical['selected_partitions'] for f in p['files']}
+    current_paths = {f['path'] for p in current['selected_partitions'] for f in p['files']}
+    mismatched_target = 'data' if wrong_role == 'public' else 'data-staging'
+    other_target = 'data-staging' if wrong_role == 'public' else 'data'
+    assert set(api.repos[f'kapanet-dev/{mismatched_target}']['files']) == current_paths | {'README.md'}
+    assert old_paths <= set(api.repos[f'kapanet-dev/{other_target}']['files'])
+
+    before_commits = list(api.commits)
+    with pytest.raises(a.p.PipelineError, match=f'layout_s_migration_{wrong_role}_target_mismatch'):
+        migrate_layout_s(settings, release_id='to-s', apply=apply, api=api)
+    assert api.commits == before_commits and not api.tags
+    assert not (settings.manifests_dir / 'to-s.json').exists()
+    with StateStore(settings.state_db) as store:
+        assert not store._connection.execute("SELECT 1 FROM collection_jobs WHERE job_id='to-s'").fetchone()
 
 
 def test_214_current_240_retained_migration_and_equivalence(migration):

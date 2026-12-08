@@ -15,9 +15,10 @@ import pyarrow.parquet as pq
 from . import layout_s as s
 from .activate import _atomic_write
 from .manifest import (GITHUB_ORG, build_manifest, dumps_manifest, historical_hf_revision,
-                       manifest_digest, relative_path, same_historical_hf_repo_id)
+                       manifest_digest, relative_path)
 from .manifest_v2 import resolve_snapshot, key, KEY
-from .publish_s import _baseline, _require_migration_targets, publish_s
+from .publish_s import (_baseline, _migration_history, _require_migration_origin,
+                        _require_migration_targets, publish_s)
 from .snapshot import _install_directory, materialize, check_parent, published_digest
 from ..storage.parquet import schema_for, _safe_path
 from ..storage.state import StateStore, _dump
@@ -55,6 +56,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     p._verify_local(settings.snapshots_dir / parent['release_id'], parent)
     stage, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
     _require_migration_targets(parent, stage, public)
+    history = {m['release_id']: m for m in _migration_history(settings, store, stage, public)}
     stage.verification_session = public.verification_session
     stage_bytes, _, _ = _baseline(settings, store, stage)
     public_bytes, _, _ = _baseline(settings, store, public)
@@ -64,21 +66,11 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
                    'immutable_path_conflict')
         payloads[name] = body
     # Resolve all trusted roots, including retained/reobserved observations, not just ACTIVE.
-    observations, producers, bindings = {}, {}, {}
+    observations, bindings = {}, {}
     tombstones = set()
     for repo in (stage.repo_id, public.repo_id):
         p._retained_owners(settings, store, repo, tombstones=tombstones)
-    for row in store.list_releases():
-        if row['state'] not in ('published', 'active'):
-            continue
-        m = p._trusted_published_manifest(settings, store, row['release_id'])
-        refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-        if not any(same_historical_hf_repo_id(r['repo_id'], target)
-                   for r in refs for target in (stage.repo_id, public.repo_id)):
-            continue
-        if m['schema_version'] == 'kapa-runtime-release/1':
-            continue  # Original producer evidence is recovered only from its trusted v2 imports.
-        p._require(m['schema_version'] == 'kapa-runtime-release/2', 'layout_s_mixed_migration')
+    for m in history.values():
         def load(name):
             local = settings.snapshots_dir / m['release_id'] / relative_path(name)
             _safe_path(local)
@@ -92,10 +84,10 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
         resolved = resolve_snapshot(m, load)
         for part in resolved['selected_partitions']:
             producer = part['producer_release_id']
-            if producer not in producers:
-                producers[producer] = p._trusted_published_manifest(settings, store, producer)
+            if producer not in bindings:
+                if producer not in history:
+                    _require_migration_origin(settings, store, producer, stage, public)
                 bindings[producer] = published_digest(store, producer)
-            origin = producers[producer]
             bound = bindings[producer]
             p._require(part['origin_digest'] in (None, bound) and
                        (part['origin_digest'] is not None or part['producer_release_id'] == m['release_id']),
@@ -104,7 +96,6 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             oid = part['observation_id']
             p._require(oid not in observations or observations[oid] == normalized, 'immutable_path_conflict')
             observations[oid] = normalized
-            producers[part['producer_release_id']] = origin
     # Every legacy data descendant must map to exactly one authenticated observation.
     mapped = {}
     withdrawn = set()

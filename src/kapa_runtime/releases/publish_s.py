@@ -28,15 +28,41 @@ def _matches_historical_pin(ref, repo_id, sha):
             and ref['commit_sha'] == sha and same_historical_hf_repo_id(ref['repo_id'], repo_id))
 
 
-def _require_migration_targets(parent, staging, public):
-    """Require the trusted v2 parent's identity independently for each role."""
+def _require_migration_targets(manifest, staging, public):
+    """Require a trusted v2 release's identity independently for each role."""
     from .. import pipeline as p
-    stage_ref = parent.get('staging_revision')
-    public_refs = parent['hugging_face_revisions']
+    stage_ref = manifest.get('staging_revision')
+    public_refs = manifest['hugging_face_revisions']
     p._require(stage_ref is not None and same_historical_hf_repo_id(stage_ref['repo_id'], staging.repo_id),
                'layout_s_migration_staging_target_mismatch')
     p._require(len(public_refs) == 1 and same_historical_hf_repo_id(public_refs[0]['repo_id'], public.repo_id),
                'layout_s_migration_public_target_mismatch')
+
+
+def _migration_history(settings, store, staging, public):
+    """Find affected legacy roots; a match in either role is not authorization."""
+    from .. import pipeline as p
+    targets = (staging.repo_id, public.repo_id)
+    for row in store.list_releases():
+        if row['state'] not in ('published', 'active'):
+            continue
+        m = p._trusted_published_manifest(settings, store, row['release_id'])
+        if m['schema_version'] == 'kapa-runtime-release/1':
+            continue  # Original producer evidence is recovered only from trusted v2 imports.
+        refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
+        if not any(same_historical_hf_repo_id(ref['repo_id'], target) for ref in refs for target in targets):
+            continue
+        p._require(m['schema_version'] == 'kapa-runtime-release/2', 'layout_s_mixed_migration')
+        _require_migration_targets(m, staging, public)
+        yield m
+
+
+def _require_migration_origin(settings, store, producer, staging, public):
+    """Also validate a v2 producer reached only via an inherited observation."""
+    from .. import pipeline as p
+    origin = p._trusted_published_manifest(settings, store, producer)
+    if origin['schema_version'] == 'kapa-runtime-release/2':
+        _require_migration_targets(origin, staging, public)
 
 
 def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
@@ -338,6 +364,12 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         _check_replay_targets(settings, journal)
     if migration:
         _require_migration_targets(parent, staging, public)
+        # Frozen candidates can predate the per-role history check in prepare().
+        history = {legacy['release_id'] for legacy in _migration_history(settings, store, staging, public)}
+        for ref in m['release_packs']:
+            producer = ref['producer_release_id']
+            if producer not in history:
+                _require_migration_origin(settings, store, producer, staging, public)
     p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
         if withdrawal:
