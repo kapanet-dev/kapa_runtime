@@ -616,6 +616,8 @@ def _dataset_card(manifest, load_shard):
              '  - split: train', '    path:',
              *('    - ' + json.dumps(path) for path in paths), '---',
              f'# {title}', '',
+             '> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.', '',
+             '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*', '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
              'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
              '', '## 출처와 이용조건', '',
