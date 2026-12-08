@@ -9,7 +9,7 @@
 
 ## 결정
 
-기본은 private이다. market만 명시적 `visibility: "public"`과 서비스별 이용조건 근거를 갖추면 공개할 수 있다. 2026-11-11 공개 정책에 따라 GitHub 코드는 공개 대상이다. HF `pacappkor/kapa-market-data`는 public, `pacappkor/kapa-market-data-staging`은 private 검증용으로 유지한다. knowledge-index, evals, property, matters는 private, 운영 데이터·자격증명·raw·로그는 저장소 밖 로컬/비공개로 유지한다. 설정과 실제 가시성이 다르면 양방향 모두 거부하며 자동 변경·public fallback은 하지 않는다.
+기본은 private이다. market만 명시적 `visibility: "public"`과 서비스별 이용조건 근거를 갖추면 공개할 수 있다. 2026-11-11 공개 정책에 따라 GitHub 코드는 공개 대상이다. HF `kapanet-dev/kapa-market-data`는 public, `kapanet-dev/kapa-market-data-staging`은 private 검증용으로 유지한다. knowledge-index, evals, property, matters는 private, 운영 데이터·자격증명·raw·로그는 저장소 밖 로컬/비공개로 유지한다. 설정과 실제 가시성이 다르면 양방향 모두 거부하며 자동 변경·public fallback은 하지 않는다.
 
 ### 공개 manifest의 provenance 예외
 

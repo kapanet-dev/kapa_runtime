@@ -14,8 +14,8 @@ from .common import full_sha
 from .rone_collect import TABLES, json_bytes, json_doc, window
 
 
-MARKET = 'pacappkor/kapa-market-stats'
-RONE = 'pacappkor/rone-stats'
+MARKET = 'kapanet-dev/kapa-market-stats'
+RONE = 'kapanet-dev/rone-stats'
 
 
 def _rone_cards(read, sha):

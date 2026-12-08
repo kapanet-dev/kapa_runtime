@@ -15,7 +15,7 @@
 
 ## 사전 조건
 
-Python 3.12와 `uv sync --locked --extra test`가 필요하다. 실제 호출은 운영자만 수행한다. Git 작업 트리가 깨끗한 커밋에서 테스트한 뒤 build한다. 자격증명은 설정의 상대 경로 또는 환경변수로 제공하고 출력·커밋하지 않는다. **HF 기본값은 private이다. 사용자 정책(2026-11-10)에 따라 market 역할만 명시적 public 설정이 가능하다.** GitHub 코드는 공개 대상이며 운영 데이터·자격증명은 저장소 밖의 로컬 `data_root` 및 자격증명 경로에 둔다. HF `pacappkor/kapa-market-data`는 public, `pacappkor/kapa-market-data-staging`은 private 검증용이다(2026-11-11 정책). knowledge-index, evals, property, matters는 private을 유지하고 raw·로그는 업로드하지 않는다. 실제 가시성과 설정이 다르면 어느 방향으로도 자동 변경하지 않고 거부한다.
+Python 3.12와 `uv sync --locked --extra test`가 필요하다. 실제 호출은 운영자만 수행한다. Git 작업 트리가 깨끗한 커밋에서 테스트한 뒤 build한다. 자격증명은 설정의 상대 경로 또는 환경변수로 제공하고 출력·커밋하지 않는다. **HF 기본값은 private이다. 사용자 정책(2026-11-10)에 따라 market 역할만 명시적 public 설정이 가능하다.** GitHub 코드는 공개 대상이며 운영 데이터·자격증명은 저장소 밖의 로컬 `data_root` 및 자격증명 경로에 둔다. HF `kapanet-dev/kapa-market-data`는 public, `kapanet-dev/kapa-market-data-staging`은 private 검증용이다(2026-11-11 정책). knowledge-index, evals, property, matters는 private을 유지하고 raw·로그는 업로드하지 않는다. 실제 가시성과 설정이 다르면 어느 방향으로도 자동 변경하지 않고 거부한다.
 
 설정 예시 (`../_kapa_data/runtime.config.json`, 경로는 이 파일 기준)
 
@@ -275,7 +275,7 @@ Public promotion applies destination-public tombstones after merging staging/pub
 ### GitHub 조직 전환 배포 관문
 
 2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
-Hugging Face의 `pacappkor` 경로는 변경하지 않는다.
+Hugging Face의 새 경로는 `kapanet-dev`를 사용한다. 과거 게시 매니페스트의 `pacappkor` ID는 역사적 증거로 그대로 보존한다.
 
 - 첫 `kapanet-dev` 게시 전에 게시 스케줄러를 멈추고, 현재 및 두 레거시 소유자의
   매니페스트를 모두 읽는 바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서
@@ -452,7 +452,7 @@ and the configured `kapanet-dev/<sibling>` repositories. Every recorded revision
 a full 40-hex commit SHA; only the five supported workspace sibling repositories
 may record `null` when unavailable. Required-sibling presence and checkout/lock
 compatibility are administrative activation checks, not query-time checks.
-Legacy manifests with `kapanet/<name>` or `pacappkor/<name>` GitHub IDs remain
+Legacy manifests with `kapanet/<name>` or `kapanet-dev/<name>` GitHub IDs remain
 readable and eligible for activation and rollback with the same checkout and
 lock checks. Recorded keys and digests are not rewritten. All managed IDs in a
 manifest (runtime and siblings, including siblings recorded as `null`) must use

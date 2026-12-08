@@ -5,7 +5,7 @@
 
 ## 서울 아파트 구·월 요약
 
-운영자가 **활성화 완료를 확인한** `pacappkor/kapa-market-data` 공개 커밋의 전체 40자리 SHA를 `$source`로 지정한다. 공개 `main`의 HEAD나 매니페스트의 `published`만으로 활성화를 판정하지 않는다. 이 도구는 활성화 장부를 읽지 않는다.
+운영자가 **활성화 완료를 확인한** `kapanet-dev/kapa-market-data` 공개 커밋의 전체 40자리 SHA를 `$source`로 지정한다. 공개 `main`의 HEAD나 매니페스트의 `published`만으로 활성화를 판정하지 않는다. 이 도구는 활성화 장부를 읽지 않는다.
 
 ```powershell
 kapa-runtime stats market-build --revision $source --output-dir "$out/market-data" --workers 1
@@ -38,5 +38,5 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --output-dir "$out/ron
 
 ## 출처와 해석
 
-- `pacappkor/kapa-market-stats`: 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/), 공공데이터포털 [아파트 매매](https://www.data.go.kr/data/15126469/openapi.do)·[아파트 전월세](https://www.data.go.kr/data/15126474/openapi.do). 파생 통계를 인용할 때 원본 및 통계 데이터 커밋, 계약월, 단위와 관측 범위를 함께 기록한다.
-- `pacappkor/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다.
+- `kapanet-dev/kapa-market-stats`: 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/), 공공데이터포털 [아파트 매매](https://www.data.go.kr/data/15126469/openapi.do)·[아파트 전월세](https://www.data.go.kr/data/15126474/openapi.do). 파생 통계를 인용할 때 원본 및 통계 데이터 커밋, 계약월, 단위와 관측 범위를 함께 기록한다.
+- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다.

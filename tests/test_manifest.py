@@ -7,7 +7,7 @@ import pytest
 
 from kapa_runtime.releases.manifest import (
     ManifestError, build_manifest, dump_manifest, dumps_manifest, load_manifest,
-    loads_manifest, manifest_digest, validate_manifest,
+    loads_manifest, manifest_digest, same_historical_hf_repo_id, validate_manifest,
 )
 
 
@@ -16,6 +16,16 @@ def candidate(state="draft"):
                           github_revisions={"owner/code": "a" * 40},
                           hugging_face_revisions=[{"repo_id": "owner/data", "commit_sha": "b" * 40}],
                           files=[{"path": "data.json", "sha256": hashlib.sha256(b"{}").hexdigest(), "rows": 0}])
+
+
+@pytest.mark.parametrize("repo_name", ["kapa-market-data", "kapa-market-data-staging", "kapa-runtime-state"])
+def test_historical_hf_namespace_alias_is_narrow(repo_name):
+    assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"kapanet-dev/{repo_name}")
+    assert not same_historical_hf_repo_id("pacappkor/other", "kapanet-dev/other")
+    assert same_historical_hf_repo_id(f"pacappkor/{repo_name}", f"kapanet-dev/{repo_name}")
+    assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"pacappkor/{repo_name}")
+    assert not same_historical_hf_repo_id(f"pacappkor/{repo_name}", "kapanet-dev/other")
+    assert not same_historical_hf_repo_id("other/" + repo_name, f"kapanet-dev/{repo_name}")
 
 
 @pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])

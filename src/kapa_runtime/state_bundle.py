@@ -486,7 +486,7 @@ def _reconstruct(settings, api):
                 return rebuilt[rid]
             manifest = p._trusted_published_manifest(settings, store, rid)
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            ref = next(r for r in manifest['hugging_face_revisions'] if p.same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
             cache = settings.cache_dir / rid
             def load(name):
                 return download_bytes(publisher.api, publisher.repo_id, name,
@@ -591,7 +591,7 @@ def _reconstruct(settings, api):
             if not refs:
                 continue
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            ref = next(r for r in manifest['hugging_face_revisions'] if p.same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
             cache = settings.cache_dir / rid
             target = settings.snapshots_dir / rid
             hashes = {entry['path']: entry['sha256'] for entry in refs}

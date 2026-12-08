@@ -22,6 +22,17 @@ _OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
                         for name in WORKSPACE_SIBLINGS}
 
 
+def same_historical_hf_repo_id(stored: str, configured: str) -> bool:
+    """Match the one renamed HF namespace when reading immutable historical evidence."""
+    if stored == configured:
+        return True
+    old_owner, old_sep, old_name = stored.partition("/")
+    new_owner, new_sep, new_name = configured.partition("/")
+    return (old_sep == new_sep == "/" and old_name == new_name
+            and (old_owner, new_owner) in (("pacappkor", "kapanet-dev"),
+                                           ("kapanet-dev", "pacappkor")))
+
+
 class ManifestError(ValueError):
     """Invalid release contract."""
 

@@ -324,7 +324,7 @@ class TestRone(unittest.TestCase):
                 self.assertIn('"value_raw"', code)
                 self.assertIn('pd.read_' + ext, code)
                 self.assertIn('rev = "' + (rev or 'main') + '"', code)
-                self.assertIn('https://huggingface.co/datasets/pacappkor/', code)
+                self.assertIn('https://huggingface.co/datasets/kapanet-dev/', code)
                 self.assertNotRegex(code.lower(), r'token|login|credential|authorization')
                 self.assertEqual(set(re.findall(r'rone-stats/(?:tree|resolve)/([\w-]+)', card)), {rev or 'main'})
                 self.assertEqual('인용할 때 HF 커밋 SHA를 함께 기록' in card, rev is None)

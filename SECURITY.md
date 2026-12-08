@@ -21,8 +21,8 @@ the current default branch; older revisions have no promised backports.
 
 Public source code does not authorize access to operator machines or private data.
 Operator data and credentials remain outside the repository. The HF market dataset
-`pacappkor/kapa-market-data` is public; verification staging
-`pacappkor/kapa-market-data-staging` is private. Other dataset roles remain private.
+`kapanet-dev/kapa-market-data` is public; verification staging
+`kapanet-dev/kapa-market-data-staging` is private. Other dataset roles remain private.
 Visibility mismatches fail closed; public market publication requires explicit
 configuration and source-terms review. Raw envelopes, logs, and credentials are
 never publication artifacts. See [RUNBOOK](docs/RUNBOOK.md) for operational controls.

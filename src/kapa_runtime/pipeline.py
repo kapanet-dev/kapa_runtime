@@ -32,7 +32,7 @@ from .registry import ServiceRegistry
 from .releases.activate import activate as replace_active, rollback as restore_previous
 from .releases.hf import _HubWriter, download_bytes
 from .releases import workspace as workspace_guard
-from .releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, load_manifest as _decode_manifest, relative_path, manifest_digest
+from .releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, load_manifest as _decode_manifest, relative_path, manifest_digest, same_historical_hf_repo_id
 from .storage.parquet import SCHEMA, schema_for, _safe_path, read_partition, write_partition
 from .storage.metadata import read_json, read_metadata
 from .storage.query import TransactionQuery
@@ -652,7 +652,7 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
             _require(row["release_id"] != active_id, "active_published_manifest_untrusted")
             continue
         refs = manifest["hugging_face_revisions"] + ([manifest["staging_revision"]] if manifest.get("staging_revision") else [])
-        if any(ref["repo_id"] == repo_id for ref in refs):
+        if any(same_historical_hf_repo_id(ref["repo_id"], repo_id) for ref in refs):
             # S pack transitions must be checked in publication order even when
             # ACTIVE still points at the parent of a just-published maintenance.
             preferred = row['release_id'] == required_id and manifest['schema_version'] != 'kapa-runtime-release/3'
@@ -702,7 +702,7 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                 removal_repo = contexts[0]['repo_id']
             _require(isinstance(removal_repo, str) and bool(removal_repo),
                      'retained_removal_repo_unresolved')
-            if removal_repo == repo_id:
+            if same_historical_hf_repo_id(removal_repo, repo_id):
                 removed.add(evidence['removed_path'])
         from .releases.snapshot import inventory, published_digest
         entries = inventory(manifest, settings.snapshots_dir / release_id)
@@ -962,7 +962,7 @@ def _public_restore_inventory(settings, store, publisher):
     if settings.active_manifest.exists():
         pointer = _read_manifest(settings.active_manifest)
         old = _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
-        ref = next((r for r in old["hugging_face_revisions"] if r["repo_id"] == publisher.repo_id), None)
+        ref = next((r for r in old["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
         _require(ref is not None, "public_restore_target_missing")
         # Current-branch verification below checks all owners together. Older
         # pinned active commits cannot contain later published partitions.
@@ -976,7 +976,7 @@ def _public_restore_inventory(settings, store, publisher):
             current = _trusted_published_manifest(settings, store, row['release_id'])
         except PipelineError:
             continue
-        if any(ref['repo_id'] == publisher.repo_id for ref in current['hugging_face_revisions']):
+        if any(same_historical_hf_repo_id(ref['repo_id'], publisher.repo_id) for ref in current['hugging_face_revisions']):
             trusted.append(current)
     if not settings.active_manifest.exists() and not trusted:
         _require(set(remote) <= {".gitattributes"}, "public_repo_not_empty_no_restore_target")
@@ -1265,7 +1265,7 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     from .releases.snapshot import inventory, materialize
     root = settings.snapshots_dir / manifest['release_id']
     publisher = _publisher(settings, api, read_only=True)
-    ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+    ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
     def load(name):
         return download_bytes(publisher.api, publisher.repo_id, name, revision=ref['commit_sha'],
             cache_dir=settings.cache_dir / manifest['release_id'], token=publisher._read_token)
@@ -1275,7 +1275,7 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     removed = {e['evidence'].get('removed_path') for row in store.list_releases()
                for e in row['guard_evidence']
                if e['evidence'].get('reason') == 'retained_partition_removed'
-               and e['evidence'].get('repo_id') == publisher.repo_id}
+               and same_historical_hf_repo_id(e['evidence'].get('repo_id'), publisher.repo_id)}
     _require(not paths.intersection(removed), 'tombstone_resurrection')
 
 
@@ -1306,7 +1306,7 @@ def activate(settings, *, release_id, api=None, cumulative=False):
             _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
         _verify_local(settings.snapshots_dir / release_id, m)
         publisher = _publisher(settings, api, read_only=True)
-        ref = next(r for r in m["hugging_face_revisions"] if r["repo_id"] == publisher.repo_id)
+        ref = next(r for r in m["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id))
         report = publisher.verify(ref["commit_sha"], m, settings.cache_dir / release_id,
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
                                                                       as_of=release_id), evidence_store=store)
@@ -1351,7 +1351,7 @@ def rollback(settings, *, api=None, cumulative=False):
         row = store.get_release(previous["release_id"])
         _require(row is not None and row["state"] in ("published", "active"), "rollback_state_mismatch")
         publisher = _publisher(settings, api, read_only=True)
-        ref = next((r for r in previous["hugging_face_revisions"] if r["repo_id"] == publisher.repo_id), None)
+        ref = next((r for r in previous["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
         _require(ref is not None, "rollback_revision_missing")
         report = publisher.verify(ref["commit_sha"], previous, settings.cache_dir / previous["release_id"],
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
