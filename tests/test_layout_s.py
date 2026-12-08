@@ -158,7 +158,10 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     selection = {ref['path']: payloads[ref['path']] for ref in m['selection_files']}
     rendered = s.card(m, selection.__getitem__).decode('utf-8')
     card = DatasetCard(rendered)
-    assert card.data.license == 'other'
+    assert card.data.license == 'agpl-3.0'
+    assert set(card.data.to_dict()) == {'license', 'language', 'configs'}
+    if github_org == GITHUB_ORG:
+        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'ab70332d9cc7c43dc2a0ce10bbc5eb97d7c9a51e7f00463468aba280ff5a376e'
     assert card.data.language == ['ko']
     assert card.data.to_dict()['configs'] == [{'config_name': 'default', 'data_files': [
         {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},
@@ -177,7 +180,10 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
                   'current_files[].path', 'manifests/selection/sido=NN.parquet', 'data/**/*.parquet',
                   'data/releases/YYYY/<release_id>.parquet', 'get_data_coverage', 'legal_verified=false',
                   'aptDong', 'roadnmbubun', 'JSON 문자열 `{}`', '해제(취소)',
-                  'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역'):
+                  'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역',
+                  '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
+                  'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK'):
         assert token in card.text
     for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
         assert token not in rendered

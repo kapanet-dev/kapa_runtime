@@ -7,9 +7,10 @@ from decimal import Decimal
 from pathlib import Path
 import tempfile
 
+from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, UNOFFICIAL_EN, UNOFFICIAL_KO
 from kapa_runtime.storage.metadata import read_metadata
 
-from .common import checked_path, full_sha, verify_tree
+from .common import CARD_EDITIONS, checked_path, full_sha, read_existing_card, verify_tree
 from .rone_collect import (
     DATA, KST, META, MISSING, NUMBER, PAGE_SIZE, REGIONS, TABLES, WEEK_COUNT, Invalid, NumberToken,
     base_reference, digest, discover, json_bytes, json_doc,
@@ -155,7 +156,8 @@ MARKET_DISTRICTS = ("11110 11140 11170 11200 11215 11230 11260 11290 11305 11320
 MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 
-def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev"):
+def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
+         legacy_license=False):
     configs = []
     attributions = []
     file_format = "Parquet" if ext == "parquet" else "CSV"
@@ -193,10 +195,16 @@ def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="
         read_expression = f'pd.read_csv(base + "data/{sale_id}/current.csv", dtype=str, keep_default_na=False)'
         decimal_advice = "CSV에서는"
     credits = "\n".join(attributions)
-    front = "---\nlanguage: [ko]\nlicense: other\nconfigs:\n" + "\n".join(configs) + "\n---\n"
+    license_field = "license: other" if legacy_license else LICENSE_METADATA
+    front = f"---\nlanguage: [ko]\n{license_field}\nconfigs:\n" + "\n".join(configs) + "\n---\n"
+    notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
+    license_section = "" if legacy_license else (
+        f"## 라이선스\n\n{LICENSE_SCOPE}\n"
+        "원본 한국부동산원 통계는 아래 R-ONE 서비스이용약관 및 출처 표시 조건을 따릅니다.\n\n"
+    )
     return front + f"""# 한국부동산원 R-ONE 주간 아파트 가격지수
 
-`{namespace}/rone-stats` · 릴리스 `{release_id}`
+{notice}`{namespace}/rone-stats` · 릴리스 `{release_id}`
 
 ## 세 데이터 비교
 
@@ -236,7 +244,7 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 >
 > 시장 동향을 설명하는 참고 통계다. 법적 검증을 대신하지 않으며, 이 지수만으로 개별 물건의 가액을 결론 내리지 않는다.
 
-## 출처 및 이용 안내
+{license_section}## 출처 및 이용 안내
 
 {credits}
 
@@ -251,7 +259,7 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 """
 
 
-def render(raw, stage, card_data_revision=None):
+def render(raw, stage, card_data_revision=None, *, original_card=None):
     release_id, observed, weeks, tables, by_table = load_snapshot(raw)
     ext = "parquet"  # A runtime dependency; never silently change the release format.
     all_rows = [r for rows in by_table.values() for r in rows]
@@ -273,11 +281,21 @@ def render(raw, stage, card_data_revision=None):
     (stage / "metadata").mkdir()
     (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA, "tables": tables}))
     record("metadata/tables.json", len(tables))
-    (stage / "README.md").write_bytes(card(tables, release_id, weeks, ext, card_data_revision).encode("utf-8"))
+    namespace = CARD_EDITIONS[0][0]
+    args = tables, release_id, weeks, ext, card_data_revision
+    card_bytes = card(*args).encode("utf-8")
+    if original_card is not None and card_bytes != original_card:
+        for historical_namespace, historical_license in CARD_EDITIONS[1:]:
+            candidate = card(*args, namespace=historical_namespace, legacy_license=historical_license).encode("utf-8")
+            if candidate == original_card:
+                namespace = historical_namespace
+                card_bytes = candidate
+                break
+    (stage / "README.md").write_bytes(card_bytes)
     record("README.md")
     (stage / "manifests").mkdir()
     (stage / "manifests/release.json").write_bytes(json_bytes({
-        "schema_version": SCHEMA, "dataset": "kapanet-dev/rone-stats", "release_id": release_id,
+        "schema_version": SCHEMA, "dataset": f"{namespace}/rone-stats", "release_id": release_id,
         "observed_at": observed, "format": ext, "rows": len(all_rows), "files": sorted(files, key=lambda f: f["path"]),
     }))
     return len(all_rows), ext
@@ -292,7 +310,7 @@ def build(raw, output, *, verify=False, card_data_revision=None):
     with tempfile.TemporaryDirectory(prefix=".rone-build-", dir=output.parent) as temp:
         stage = Path(temp) / "complete"
         stage.mkdir()
-        result = render(raw, stage, card_data_revision)
+        result = render(raw, stage, card_data_revision, original_card=read_existing_card(output) if verify else None)
         if verify:
             verify_tree(stage, output)
         else:

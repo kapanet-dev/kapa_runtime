@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import Mock
 
+from huggingface_hub import DatasetCard
 import pytest
 
 from kapa_runtime.stats import card_commit, market, rone
@@ -24,8 +25,12 @@ def test_market_edition_card_golden():
             '2026-11', 'c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78')
     card = market.readme(*args)
     assert 'pacappkor/' not in card
-    assert sha256(card.replace('\n', '\r\n').encode()).hexdigest() == '5a383514ad8c6ce7f464e4f467c507c16ab68ec9603ad230fc3f32ae2a237144'
-    original = market.readme(*args, namespace='pacappkor').replace('\n', '\r\n')
+    assert DatasetCard(card).data.license == 'agpl-3.0'
+    assert 'https://www.data.go.kr/ugs/selectPortalPolicyView.do' in card
+    assert '비공식 프로젝트입니다.' in card and 'not affiliated with or endorsed by HRDK' in card
+    assert sha256(market.readme_bytes(*args)).hexdigest() == 'f47fc7486e0cb1c9b0c05d9254cdfe09205b8c0ca22f072eb32739a19bbbdd58'
+    assert sha256(market.readme_bytes(*args, legacy_license=True)).hexdigest() == '5a383514ad8c6ce7f464e4f467c507c16ab68ec9603ad230fc3f32ae2a237144'
+    original = market.readme(*args, namespace='pacappkor', legacy_license=True).replace('\n', '\r\n')
     assert sha256(original.encode()).hexdigest() == '409eaff2182a1485a1824f289bc20db5582ea0b4423542710825a1dd92c484dd'
 
 
@@ -75,6 +80,10 @@ def test_rone_edition_card_golden():
     args = tables, '202649-c14302f9c13896924d27', window('202649'), 'parquet', '3367094df62f291dda0cbdf717e7343d1c0621cb'
     card = rone.card(*args)
     assert 'pacappkor/' not in card
-    assert sha256(card.encode()).hexdigest() == '3a2c128dad83f31b4f0db1a15dcbc9bc40e67f176d909816186ba0596203f5dd'
-    original = rone.card(*args, namespace='pacappkor')
+    assert DatasetCard(card).data.license == 'agpl-3.0'
+    assert 'R-ONE 서비스이용약관 및 출처 표시' in card
+    assert '비공식 프로젝트입니다.' in card and 'not affiliated with or endorsed by HRDK' in card
+    assert sha256(card.encode()).hexdigest() == 'f8b5934d7fb72b5f275fee427bf37b75e0a5445503b63a9ee94de88a15d255bd'
+    assert sha256(rone.card(*args, legacy_license=True).encode()).hexdigest() == '3a2c128dad83f31b4f0db1a15dcbc9bc40e67f176d909816186ba0596203f5dd'
+    original = rone.card(*args, namespace='pacappkor', legacy_license=True)
     assert sha256(original.encode()).hexdigest() == '4ee1c2ea64b13153a7598b0e938ca6774bff769edbc1a5c3d5002dbf9465d8a9'

@@ -11,7 +11,7 @@ import io
 
 from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone
-from .common import full_sha
+from .common import CARD_EDITIONS, full_sha
 from .rone_collect import TABLES, json_bytes, json_doc, window
 
 
@@ -36,15 +36,19 @@ def _rone_cards(read, sha):
     if weeks[0] != entries['README.md']['period_start']:
         raise ValueError('invalid_window')
     args = tables, manifest['release_id'], weeks, manifest['format']
-    # Reproduce the original template exactly, including pre-rename links.
+    # Select only a known template with the original namespace and manifest digest.
+    # The caller also checks the complete card bytes at the pinned first commit.
     original_namespace = manifest['dataset'].split('/')[0]
-    before, after = (rone.card(*args, rev, namespace=original_namespace).encode('utf-8')
-                     for rev in (None, sha))
     entry = entries['README.md']
-    if entry['sha256'] != sha256(before).hexdigest():
-        raise ValueError('card_digest_mismatch')
-    entry['sha256'] = sha256(after).hexdigest()
-    return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
+    for namespace, legacy in CARD_EDITIONS:
+        if namespace != original_namespace:
+            continue
+        before = rone.card(*args, namespace=namespace, legacy_license=legacy).encode('utf-8')
+        if entry['sha256'] == sha256(before).hexdigest():
+            after = rone.card(*args, sha, namespace=namespace, legacy_license=legacy).encode('utf-8')
+            entry['sha256'] = sha256(after).hexdigest()
+            return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
+    raise ValueError('card_digest_mismatch')
 
 
 def _market_cards(read, sha):
@@ -62,12 +66,9 @@ def _market_cards(read, sha):
     original = read('README.md')
     # Market's provenance has no original target ID. Select a known template
     # only by matching the complete bytes of the card at the data commit.
-    def render(revision, namespace):
-        return market.readme(*args, revision, namespace=namespace).replace('\n', '\r\n').encode('utf-8')
-
-    for namespace in (MARKET.split('/')[0], 'pacappkor'):
-        if render(None, namespace) == original:
-            return {'README.md': render(sha, namespace)}
+    for namespace, legacy in CARD_EDITIONS:
+        if market.readme_bytes(*args, namespace=namespace, legacy_license=legacy) == original:
+            return {'README.md': market.readme_bytes(*args, sha, namespace=namespace, legacy_license=legacy)}
     raise ValueError('not_the_expected_first_commit_card')
 
 

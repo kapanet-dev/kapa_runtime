@@ -28,7 +28,7 @@ def publication(setup, monkeypatch, request):
     parent = a.p._read_manifest(settings.active_manifest)
     payloads = {f['path']: (settings.snapshots_dir / 'A' / f['path']).read_bytes()
                 for part in parent['selected_partitions'] for f in part['files']}
-    payloads['README.md'] = b'fixture bootstrap'
+    payloads['README.md'] = b'---\nlicense: other\nlicense_name: data-go-kr-terms\n---\n# Legacy fixture\n'
     parent['files'] = [dict(path='README.md', sha256=hashlib.sha256(payloads['README.md']).hexdigest(), rows=0)]
     (settings.snapshots_dir / 'A' / 'README.md').write_bytes(payloads['README.md'])
     for repo in api.repos:
@@ -65,9 +65,15 @@ def test_frozen_batch_publication(publication):
     assert result['staging']['ops'] == 6
     assert result['public']['ops'] == 6
     assert len(api.commits) == 2
+    repo = f'{settings.hf_namespace}/data'
+    prev_revision = api.repos[repo]['sha']
+    prev_card = api.history[(repo, prev_revision)]['README.md']
+    assert prev_card.startswith(b'---\nlicense: other\n')
     result = publish_batch(settings, job_id='B', api=api)
     assert result['state'] == 'published'
     assert len(api.commits) == 4
+    assert api.repos[repo]['files']['README.md'].startswith(b'---\nlicense: agpl-3.0\n')
+    assert api.history[(repo, prev_revision)]['README.md'] == prev_card
     with StateStore(settings.state_db) as store:
         assert store.get_release('B')['state'] == 'published'
         assert store._connection.execute("SELECT state FROM collection_jobs WHERE job_id='B'").fetchone()[0] == 'published'

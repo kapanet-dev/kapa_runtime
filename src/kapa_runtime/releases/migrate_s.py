@@ -20,6 +20,7 @@ from .manifest_v2 import resolve_snapshot, key, KEY
 from .publish_s import (_baseline, _migration_history, _require_migration_origin,
                         _require_migration_targets, publish_s)
 from .snapshot import _install_directory, materialize, check_parent, published_digest
+from ..dataset_card import public_market_repo_id
 from ..storage.parquet import schema_for, _safe_path
 from ..storage.state import StateStore, _dump
 
@@ -150,7 +151,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     template.update(release_kind='migration', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, output = s.build(template, selected, resolved['coverage']['declared'], packs, pack_bytes, withdrawn=withdrawn)
-    notice = s.card(m, output.__getitem__, market_repo_id=a._public_market_repo_id(settings))
+    notice = s.card(m, output.__getitem__, market_repo_id=public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     output['README.md'] = notice
     # Exact logical equality includes row identity, multiplicity, requested month and provenance.

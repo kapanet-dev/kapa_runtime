@@ -20,6 +20,7 @@ from .s_accumulation import (admission_inputs, admitted_evidence, check_admissio
 from .snapshot import check_parent, materialize, published_digest
 from . import file_payload as fp
 from .spool import Spool, inventory_digest
+from ..dataset_card import public_market_repo_id
 from ..storage.parquet import _safe_path
 from ..storage.state import StateStore, _dump
 
@@ -383,7 +384,7 @@ def prepare(settings, store, parent, *, release_id, queue=None):
     m, payloads = s.build(template, selected, resolved['coverage']['declared'], refs,
         pack_bytes, routing=parent['routing'], withdrawn=recorded | set(parent['withdrawn_observations']),
         preserve=(keep_current, keep_selection))
-    notice = s.card(m, payloads.__getitem__, market_repo_id=a._public_market_repo_id(settings))
+    notice = s.card(m, payloads.__getitem__, market_repo_id=public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
     return m, payloads

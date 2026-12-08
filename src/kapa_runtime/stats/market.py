@@ -19,7 +19,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import pyarrow.parquet as pq
 
-from .common import UnsupportedReleaseSchema, checked_path, full_sha, verify_tree
+from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO
+from .common import CARD_EDITIONS, UnsupportedReleaseSchema, checked_path, full_sha, read_existing_card, verify_tree
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
@@ -293,6 +294,10 @@ def write_csv(path, header, rows):
 
 
 def build(sha, output, workers, card_data_revision=None):
+    return _build(sha, output, workers, card_data_revision)
+
+
+def _build(sha, output, workers, card_data_revision, *, original_card=None):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
@@ -331,10 +336,16 @@ def build(sha, output, workers, card_data_revision=None):
             "monthly_gu_rent.csv": write_csv(ready / "monthly_gu_rent.csv", RENT, rent_rows),
             "coverage.csv": write_csv(ready / "coverage.csv", COV_COLS, coverage_rows(cov)),
         }
-        with (ready / "README.md").open("w", encoding="utf-8", newline="\r\n") as card:
-            last = max(m for m, d, k in cov["declared"])
-            card.write(readme(sha, release, selected, sale_rows, table_counts,
-                             f"{last[:4]}-{last[4:]}", card_data_revision))
+        last = max(m for m, d, k in cov["declared"])
+        args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
+        card = readme_bytes(*args, card_data_revision)
+        if original_card is not None and card != original_card:
+            for namespace, legacy in CARD_EDITIONS[1:]:
+                candidate = readme_bytes(*args, card_data_revision, namespace=namespace, legacy_license=legacy)
+                if candidate == original_card:
+                    card = candidate
+                    break
+        (ready / "README.md").write_bytes(card)
         report = {"source_revision": sha, "source_release": release, "output_csv_rows": table_counts,
                   "coverage_service_cells": {**{n: len(cov[n]) for n in COVERAGE},
                       "not_in_manifest": table_counts["coverage.csv"] * 2 - len(cov["declared"])},
@@ -418,7 +429,7 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
-           card_data_revision=None, *, namespace="kapanet-dev"):
+           card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -437,9 +448,12 @@ def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
     sale_count, rent_count, coverage_count = (table_counts[f] for f in
         ("monthly_gu_sale.csv", "monthly_gu_rent.csv", "coverage.csv"))
     example = market_example(sha, revision, citation, selected, sale_rows, namespace=namespace)
+    license_field = "" if legacy_license else f"{LICENSE_METADATA}\n"
+    notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
+    license_section = "" if legacy_license else f"## 라이선스\n\n{LICENSE_SCOPE}\n{MOLIT_TERMS}\n\n"
     return f"""---
 language: [ko]
-configs:
+{license_field}configs:
 - config_name: sale
   data_files: monthly_gu_sale.csv
 - config_name: rent
@@ -449,7 +463,7 @@ configs:
 ---
 # 서울 아파트 매매·전월세 월별 실거래 요약
 
-데이터셋 ID: `{namespace}/kapa-market-stats`
+{notice}데이터셋 ID: `{namespace}/kapa-market-stats`
 
 이 판의 실제 관측 범위: 계약 연월 {scope}. `monthly_gu_sale.csv` {sale_count:,}행, `monthly_gu_rent.csv` {rent_count:,}행, `coverage.csv` {coverage_count:,}행(2006-01~{coverage_end} × {len(DISTRICTS)}개 구).
 
@@ -476,7 +490,7 @@ configs:
 {example}>
 > 다른 구·월은 해당 관측의 수집일을 확인한다. 집계일은 `provenance.json`에 없으므로 수집일·조회일로 대신 쓰지 않는다. 이 자료는 시장 동향을 설명하는 참고 통계다. 법적 검증을 대신하지 않으며, 이것만으로 개별 물건의 가액을 결론 내리지 않는다.
 
-## 출처
+{license_section}## 출처
 
 - 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/) · 공공데이터포털 [아파트 매매 실거래가 자료 (15126469)](https://www.data.go.kr/data/15126469/openapi.do) · [아파트 전월세 실거래가 자료 (15126474)](https://www.data.go.kr/data/15126474/openapi.do)
 - [원 데이터셋 {namespace}/kapa-market-data](https://huggingface.co/datasets/{namespace}/kapa-market-data/tree/{sha}), HF 커밋 `{sha}`, 릴리스 `{release}`.
@@ -518,12 +532,16 @@ configs:
 """
 
 
+def readme_bytes(*args, **kwargs):
+    return readme(*args, **kwargs).replace("\n", "\r\n").encode("utf-8")
+
+
 def verify(sha, output, workers=1, card_data_revision=None):
     """Rebuild from the same pinned inputs; never modify the supplied tree."""
     output = checked_path(output)
     require(output.is_dir(), "Expected an existing output directory")
     with tempfile.TemporaryDirectory(prefix=".market-verify-", dir=output.parent) as temp:
         expected = Path(temp) / "complete"
-        report = build(sha, expected, workers, card_data_revision)
+        report = _build(sha, expected, workers, card_data_revision, original_card=read_existing_card(output))
         verify_tree(expected, output)
     return report

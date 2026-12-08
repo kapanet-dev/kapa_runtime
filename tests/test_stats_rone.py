@@ -411,15 +411,30 @@ class TestRone(unittest.TestCase):
         sha = 'd' * 40
         b.build(self.raw, plain)
         b.build(self.raw, pinned, card_data_revision=sha)
-        self.raw.rename(self.work / 'private-offline')
+        release_id, _, weeks, tables, _ = b.load_snapshot(self.raw)
         name = 'manifests/release.json'
         old = 'pacappkor/rone-stats'
         repo = card_commit.RONE
-        # Independently reconstruct the pre-rename template spelling.
-        readme = (plain / 'README.md').read_bytes().replace(b'kapanet-dev/', b'pacappkor/')
+
+        def legacy_card(revision=None, namespace='pacappkor'):
+            return b.card(tables, release_id, weeks, 'parquet', revision,
+                          namespace=namespace, legacy_license=True).encode('utf-8')
+
+        readme = legacy_card()
         manifest = json.loads((plain / name).read_bytes())
-        manifest['dataset'] = old
-        next(f for f in manifest['files'] if f['path'] == 'README.md')['sha256'] = sha256(readme).hexdigest()
+        readme_entry = next(f for f in manifest['files'] if f['path'] == 'README.md')
+        for namespace in ('kapanet-dev', 'pacappkor'):
+            with self.subTest(namespace=namespace):
+                original = legacy_card(namespace=namespace)
+                manifest['dataset'] = f'{namespace}/rone-stats'
+                readme_entry['sha256'] = sha256(original).hexdigest()
+                (plain / 'README.md').write_bytes(original)
+                (plain / name).write_bytes(c.json_bytes(manifest))
+                b.build(self.raw, plain, verify=True)
+                (plain / 'README.md').write_bytes(original + b' ')
+                with self.assertRaisesRegex(ValueError, 'Public file digest/bytes differ'):
+                    b.build(self.raw, plain, verify=True)
+        self.raw.rename(self.work / 'private-offline')
         calls = []
 
         def read_at(target, revision, path):
@@ -432,7 +447,7 @@ class TestRone(unittest.TestCase):
 
         def commit(target, files, *, parent_commit):
             self.assertEqual((target, parent_commit), (repo, sha))
-            pinned_readme = (pinned / 'README.md').read_bytes().replace(b'kapanet-dev/', b'pacappkor/')
+            pinned_readme = legacy_card(sha)
             self.assertEqual(files['README.md'], pinned_readme)
             expected = json.loads((pinned / name).read_bytes()) | {'dataset': old}
             next(f for f in expected['files'] if f['path'] == 'README.md')['sha256'] = sha256(pinned_readme).hexdigest()
@@ -444,6 +459,9 @@ class TestRone(unittest.TestCase):
             self.assertEqual(card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit), 'e' * 40)
             readme += b'\n'
             with self.assertRaisesRegex(ValueError, 'not_the_expected_first_commit_card'):
+                card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit)
+            readme_entry['sha256'] = sha256(readme).hexdigest()
+            with self.assertRaisesRegex(ValueError, 'card_digest_mismatch'):
                 card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit)
         self.assertEqual(calls, [sha])
 

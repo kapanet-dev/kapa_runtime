@@ -6,6 +6,15 @@ import re
 from kapa_runtime.storage.parquet import _safe_path
 
 
+# (namespace, legacy license). No other template is eligible for recovery.
+CARD_EDITIONS = (("kapanet-dev", False), ("kapanet-dev", True), ("pacappkor", True))
+
+
+def read_existing_card(root: Path) -> bytes | None:
+    path = checked_path(root / "README.md")
+    return path.read_bytes() if path.is_file() else None
+
+
 class UnsupportedReleaseSchema(ValueError):
     """The release layout must be supported before interpreting any entries."""
 
