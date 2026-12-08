@@ -17,6 +17,8 @@ import httpx
 
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
+                           market_card_link, public_market_repo_id)
 from .normalization.rtms import normalize
 from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
@@ -589,7 +591,7 @@ def _card_review_date(evidence):
     return '검토일 미기록'
 
 
-def _dataset_card(manifest, load_shard, market_repo_id=None):
+def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
     revision = p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime") or "미기록"
@@ -610,22 +612,19 @@ def _dataset_card(manifest, load_shard, market_repo_id=None):
     title = ('서울 ' if seoul_only else '') + '아파트 매매·전월세 실거래 관측'
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
-    lines = ['---', 'license: agpl-3.0',
+    lines = ['---', LICENSE_METADATA,
              'language: [ko]', 'configs:', '- config_name: default', '  data_files:',
              '  - split: train', '    path:',
              *('    - ' + json.dumps(path) for path in paths), '---',
              f'# {title}', '',
-             '> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.', '',
-             '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*', '',
+             UNOFFICIAL_KO, '',
+             UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
              'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
-             '', '## 라이선스', '',
-             'KAPA 데이터셋의 편집·가공된 콘텐츠, 스키마, 매니페스트 및 카드는 AGPL-3.0-only로 제공됩니다.',
-             '원본 국토교통부 실거래가 공공데이터는 원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)을 따릅니다.',
-             '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.',
-             '', '## 출처', '']
-    if market_repo_id:
-        lines.append(f'Dataset: [{market_repo_id}](https://huggingface.co/datasets/{market_repo_id})')
+             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
+             '', '## 출처와 이용조건', '',
+             '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():
@@ -746,11 +745,8 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
                               shard_payloads=shard_payloads, enabled=True)
     # Freeze a manifest-aware default config; archive observations are never
     # included by a wildcard in the public dataset's default view.
-    configured_market = settings.hf_repos.get('market')
-    market_repo_id = (f'{settings.hf_namespace}/{configured_market}'
-                      if settings.hf_namespace and configured_market else None)
-    card_payload = _dataset_card(
-        manifest, lambda name: shard_payloads.get(name) or load_origin(name), market_repo_id).encode('utf-8')
+    card_payload = _dataset_card(manifest, lambda name: shard_payloads.get(name) or load_origin(name),
+                                 market_repo_id=public_market_repo_id(settings)).encode('utf-8')
     scan_secret_payload(card_payload, 'README.md', secrets)
     manifest['files'].append(dict(path='README.md', sha256=hashlib.sha256(card_payload).hexdigest(), rows=0))
     manifest['files'].sort(key=lambda f: f['path'])

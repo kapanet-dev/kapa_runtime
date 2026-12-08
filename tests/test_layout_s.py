@@ -80,9 +80,10 @@ class SApi(MultiRepoApi):
 
 
 @pytest.fixture
-def migration(setup, monkeypatch):
+def migration(setup, monkeypatch, request):
+    namespace = getattr(request, 'param', 'owner')
     monkeypatch.setattr(a, '_require_s_layout_for_new_job', REAL_LAYOUT_GUARD)
-    settings = replace(setup, hf_namespace='owner', hf_repos={'market': 'data'}, hf_visibilities={'market': 'public'})
+    settings = replace(setup, hf_namespace=namespace, hf_repos={'market': 'data'}, hf_visibilities={'market': 'public'})
     api = SApi()
     parent = a.p._read_manifest(settings.active_manifest)
     payloads = {f['path']: (settings.snapshots_dir / 'A' / f['path']).read_bytes()
@@ -90,12 +91,12 @@ def migration(setup, monkeypatch):
     payloads['README.md'] = b'fixture v2'
     parent['files'] = [dict(path='README.md', sha256=hashlib.sha256(payloads['README.md']).hexdigest(), rows=0)]
     (settings.snapshots_dir / 'A' / 'README.md').write_bytes(payloads['README.md'])
-    for repo, private in [('owner/data', False), ('owner/data-staging', True)]:
+    for repo, private in [(f'{namespace}/data', False), (f'{namespace}/data-staging', True)]:
         api.create_repo(repo, private=private)
         api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b) for n, b in payloads.items()])
     parent.update(state='published', github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'a' * 40},
-        hugging_face_revisions=[dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])],
-        staging_revision=dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha']))
+        hugging_face_revisions=[dict(repo_id=f'{namespace}/data', commit_sha=api.repos[f'{namespace}/data']['sha'])],
+        staging_revision=dict(repo_id=f'{namespace}/data-staging', commit_sha=api.repos[f'{namespace}/data-staging']['sha']))
     dump_manifest(parent, settings.active_manifest)
     dump_manifest(parent, settings.manifests_dir / 'A.json')
     with StateStore(settings.state_db) as store:
@@ -105,7 +106,7 @@ def migration(setup, monkeypatch):
         store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
-        return _HubWriter(api, 'owner', 'data-staging' if staging else 'data', role='market',
+        return _HubWriter(api, settings.hf_namespace, a.p._market_repo_name(settings, staging=staging), role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -157,7 +158,10 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     selection = {ref['path']: payloads[ref['path']] for ref in m['selection_files']}
     rendered = s.card(m, selection.__getitem__).decode('utf-8')
     card = DatasetCard(rendered)
-    assert card.data.license == 'other'
+    assert card.data.license == 'agpl-3.0'
+    assert set(card.data.to_dict()) == {'license', 'language', 'configs'}
+    if github_org == GITHUB_ORG:
+        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'ab70332d9cc7c43dc2a0ce10bbc5eb97d7c9a51e7f00463468aba280ff5a376e'
     assert card.data.language == ['ko']
     assert card.data.to_dict()['configs'] == [{'config_name': 'default', 'data_files': [
         {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},
@@ -176,7 +180,10 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
                   'current_files[].path', 'manifests/selection/sido=NN.parquet', 'data/**/*.parquet',
                   'data/releases/YYYY/<release_id>.parquet', 'get_data_coverage', 'legal_verified=false',
                   'aptDong', 'roadnmbubun', 'JSON 문자열 `{}`', '해제(취소)',
-                  'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역'):
+                  'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역',
+                  '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
+                  'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK'):
         assert token in card.text
     for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
         assert token not in rendered
@@ -248,6 +255,51 @@ def test_migration_preview_and_apply(migration):
     assert '총 **0행**' in card.decode('utf-8')
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
     assert a.p.query(settings, filters={'lawd_code': '11110'})['total'] == 0
+
+
+@pytest.mark.parametrize('migration', ['pacappkor'], indirect=True)
+def test_migrate_layout_s_after_namespace_cutover(migration):
+    settings, api = migration
+    for repo in tuple(api.repos):
+        current = repo.replace('pacappkor/', 'kapanet-dev/', 1)
+        api.repos[current] = api.repos.pop(repo)
+        for (rid, sha), tree in list(api.history.items()):
+            if rid == repo:
+                api.history[(current, sha)] = tree
+    settings = replace(settings, hf_namespace='kapanet-dev')
+    assert migrate_layout_s(settings, release_id='to-s', apply=True, api=api)['state'] == 'published'
+    assert a.p.activate(settings, release_id='to-s', cumulative=True, api=api)['state'] == 'active'
+    assert a.p._read_manifest(settings.active_manifest)['hugging_face_revisions'][0]['repo_id'] == 'kapanet-dev/data'
+    card = api.repos['kapanet-dev/data']['files']['README.md']
+    assert b'[kapanet-dev/data](https://huggingface.co/datasets/kapanet-dev/data)' in card
+
+
+@pytest.mark.parametrize('migration', ['pacappkor'], indirect=True)
+@pytest.mark.parametrize('apply', [False, True])
+@pytest.mark.parametrize('wrong_role', ['public', 'staging'])
+def test_migration_rejects_wrong_role_even_when_other_role_matches(migration, apply, wrong_role):
+    settings, api = migration
+    api.create_repo('kapanet-dev/wrong-public', private=False)
+    api.create_repo('kapanet-dev/wrong-staging', private=True)
+    # Keep the other role's configured repo equivalent to its old ledger ID.
+    market_name = 'wrong-public' if wrong_role == 'public' else 'data'
+    stage_name = 'wrong-staging' if wrong_role == 'staging' else 'data-staging'
+    settings = replace(settings, hf_namespace='kapanet-dev', hf_repos={'market': market_name},
+                       hf_staging_names={'market': stage_name})
+    for name in ('data', 'data-staging'):
+        old, new = f'pacappkor/{name}', f'kapanet-dev/{name}'
+        api.repos[new] = api.repos.pop(old)
+        for (repo, sha), tree in list(api.history.items()):
+            if repo == old:
+                api.history[new, sha] = api.history.pop((repo, sha))
+    before_downloads = list(api.downloads)
+    with pytest.raises(a.p.PipelineError, match=f'layout_s_migration_{wrong_role}_target_mismatch'):
+        migrate_layout_s(settings, release_id='to-s', apply=apply, api=api)
+    assert len(api.commits) == 2 and not api.tags
+    assert api.downloads == before_downloads  # No baseline adoption or read on either role.
+    assert not (settings.manifests_dir / 'to-s.json').exists()
+    with StateStore(settings.state_db) as store:
+        assert not store._connection.execute("SELECT 1 FROM collection_jobs WHERE job_id='to-s'").fetchone()
 
 
 @pytest.mark.parametrize('flags,apply', [([], False), (['--dry-run'], False), (['--apply'], True)])

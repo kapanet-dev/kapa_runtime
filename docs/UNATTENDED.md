@@ -58,13 +58,13 @@ heads are verified and reused, never moved. See RUNBOOK for tag receipt semantic
    policy/source revision. Keep a verified offline backup. Confirm ACTIVE v2,
    reviewed service terms, `accumulation_smoke_verified: true`, and approved bounded
    `accumulation_scope`. Never migrate a live writer or unfinished pre-migration job.
-2. Create the **private HF dataset** `pacappkor/kapa-runtime-state`. Initialize it
+2. Create the **private HF dataset** `kapanet-dev/kapa-runtime-state`. Initialize it
    with a README so the default branch has a commit. State contains private raw
    evidence and journals; never make it public. Runtime refuses configured or actual
    public visibility and never auto-flips it.
 3. Give a scoped HF token read/write access to state, private
    `kapa-market-data-staging`, and public `kapa-market-data`. In the local runtime
-   config retain `hf_namespace: "pacappkor"` and add to `hf_repos`:
+   config set `hf_namespace: "kapanet-dev"` and add to `hf_repos`:
    `"state": {"name":"kapa-runtime-state","visibility":"private"}`.
    Use the existing credential configuration. Set `KAPA_STATE_AUTH_KEY` in the
    supervised transfer environment to an independent, securely generated
@@ -83,7 +83,7 @@ heads are verified and reused, never moved. See RUNBOOK for tag receipt semantic
 4. Create GitHub environment **collector**, with secrets `KAPA_DATA_GO_KR_KEY` and
    `KAPA_HF_TOKEN`, and `KAPA_STATE_AUTH_KEY`. Do not put values in variables, config or workflow inputs.
    Optional environment variable `KAPA_STATE_REPO` changes the bare state repo
-   name (namespace remains pacappkor). Initially require environment reviewers.
+   name (namespace remains `kapanet-dev`). Initially require environment reviewers.
    **Required:** restrict the environment's deployment branches to **main only**
    (selected branches, not all protected branches), and protect main with required
    reviews/checks and restricted bypass. Do this before enabling any secret-bearing

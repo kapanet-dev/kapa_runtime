@@ -17,6 +17,7 @@ from .manifest import GITHUB_ORG, manifest_digest, dumps_manifest, relative_path
 from .manifest_v2 import key, KEY
 from .migrate_s import legacy_rows
 from .snapshot import materialize, published_digest, check_parent
+from ..dataset_card import public_market_repo_id
 from ..storage.parquet import _safe_path
 from ..storage.state import _dump
 
@@ -301,7 +302,7 @@ def _candidate(settings, store, job, data, parent, resolved, parent_root, secret
             refresh_sla_shortfall=max(0, missed))
     m, payloads = s.build(template, list(selected.values()), list(declared.values()), packs,
         payloads, routing=parent['routing'], withdrawn=parent['withdrawn_observations'])
-    notice = s.card(m, payloads.__getitem__)
+    notice = s.card(m, payloads.__getitem__, market_repo_id=public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
     # Exact local-baseline delta before freezing. Remote repair/control differences

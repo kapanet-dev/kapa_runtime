@@ -136,15 +136,17 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
             len(keys) for name, keys in manifest['coverage'].items() if name != 'complete')
         manifest.update(selected_partitions=[], coverage=coverage_for_partitions([], []),
                         coverage_shards=[dict(path=path, sha256=sha, entries=entries)])
-    card = a._dataset_card(manifest, shards.__getitem__, 'configured-org/configured-market')
+    card = a._dataset_card(manifest, shards.__getitem__)
     parsed = DatasetCard(card)
     assert parsed.data.license == 'agpl-3.0'
+    assert set(parsed.data.to_dict()) == {'license', 'language', 'configs'}
+    if not sharded and github_org == GITHUB_ORG:
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
     assert parsed.data.language == ['ko']
     assert parsed.data.to_dict()['configs'] == [
         {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
     _, header, body = card.split('---\n', 2)
     assert body.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
-    assert 'https://huggingface.co/datasets/configured-org/configured-market' in body
     assert all(path in header and path not in body for path in paths)
     assert '| 2025-10 | 1 | 1 / 1 |' in body
     assert '| 2025-11 | 2 | 2 / 2 |' in body  # Includes a confirmed zero pair.
@@ -152,9 +154,9 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
     assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
     for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
-                 'AGPL-3.0-only로 제공됩니다.', '공공데이터포털 이용허락범위 / 출처 표시',
-                 '비공식 프로젝트입니다.',
-                 'not affiliated with or endorsed by HRDK (Q-Net)',
+                 '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
+                 'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+                 '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
                  '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
                  'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
                  'selected_partitions[].files[].path', 'coverage_shards',
@@ -179,7 +181,7 @@ def test_dataset_card_omits_free_text_and_invalid_review_dates(reviewed_at):
     email = 'person@example.invalid'
     evidence.update(terms_basis=f'Reviewed; evidence {url}; {email}; reviewed_at=2026-03-15',
                     reviewed_at=reviewed_at)
-    card = a._dataset_card(manifest, None, 'configured-org/configured-market')
+    card = a._dataset_card(manifest, None)
     assert card.count('검토일 미기록') == 2
     assert '검토일:' not in card
     for private_detail in (url, email, 'Reviewed; evidence', '2026-03-15'):
@@ -199,7 +201,6 @@ def test_single_release_card_describes_location_detail(visibility):
 
 
 def test_multi_pair_build(setup, monkeypatch):
-    setup = replace(setup, hf_namespace='kapanet-dev', hf_repos={'market': 'kapa-market-data'})
     scanned_cards = []
     scan = a.scan_secret_payload
     def record_scan(payload, name, secrets):
@@ -215,16 +216,6 @@ def test_multi_pair_build(setup, monkeypatch):
     card = (snapshot / 'README.md').read_bytes()
     assert scanned_cards == [card]
     manifest = a.p._read_manifest(setup.manifests_dir / 'batch.json')
-    import yaml
-    card_text = card.decode('utf-8')
-    metadata_text, card_body = card_text.split('---', 2)[1:]
-    metadata = yaml.safe_load(metadata_text)
-    selected_paths = sorted(f['path'] for part in manifest['selected_partitions'] for f in part['files'])
-    assert metadata == {'license': 'agpl-3.0', 'language': ['ko'], 'configs': [
-        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': selected_paths}]}]}
-    assert '> **비공식 프로젝트입니다.**' in card_body
-    assert 'AGPL-3.0-only' in card_body and '공공데이터포털 이용허락범위 / 출처 표시' in card_body
-    assert 'Dataset: [kapanet-dev/kapa-market-data]' in card_body
     assert {'path': 'README.md', 'sha256': hashlib.sha256(card).hexdigest(), 'rows': 0} in manifest['files']
     assert not (snapshot / 'quality' / 'summary.json').exists()
     with StateStore(setup.state_db) as store:

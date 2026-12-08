@@ -18,19 +18,26 @@ def candidate(state="draft"):
                           files=[{"path": "data.json", "sha256": hashlib.sha256(b"{}").hexdigest(), "rows": 0}])
 
 
-@pytest.mark.parametrize('stored, configured, expected', [
-    ('pacappkor/data', 'kapanet-dev/data', True),
-    ('kapanet-dev/data', 'pacappkor/data', True),
-    ('kapanet-dev/data', 'kapanet-dev/data', True),
-    ('pacappkor/other', 'kapanet-dev/data', False),
-    ('pacappkor/data', 'kapanet-dev/other', False),
-    ('pacappkor/data/extra', 'kapanet-dev/data/extra', False),
-    ('pacappkor/data name', 'kapanet-dev/data name', False),
-    (3, 3, True),
-    (3, '3', False),
-])
-def test_historical_hf_alias_is_exact_and_well_formed(stored, configured, expected):
-    assert same_historical_hf_repo_id(stored, configured) is expected
+@pytest.mark.parametrize("repo_name", ["kapa-market-data", "kapa-market-data-staging", "kapa-runtime-state"])
+def test_historical_hf_namespace_alias_is_narrow(repo_name):
+    assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"kapanet-dev/{repo_name}")
+    assert not same_historical_hf_repo_id("pacappkor/other", f"kapanet-dev/{repo_name}")
+    assert same_historical_hf_repo_id(f"pacappkor/{repo_name}", f"kapanet-dev/{repo_name}")
+    assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"pacappkor/{repo_name}")
+    assert not same_historical_hf_repo_id(f"pacappkor/{repo_name}", "kapanet-dev/other")
+    assert not same_historical_hf_repo_id("other/" + repo_name, f"kapanet-dev/{repo_name}")
+
+
+@pytest.mark.parametrize("name", ["", "a/b", "a b", "a\tb", " a", "a\n", ".", "..", "a\\b", "a:b", "a\0b"])
+def test_historical_hf_alias_rejects_malformed_names(name):
+    assert not same_historical_hf_repo_id(f"pacappkor/{name}", f"kapanet-dev/{name}")
+
+
+def test_historical_hf_alias_preserves_exact_equality():
+    assert same_historical_hf_repo_id(None, None)
+    assert same_historical_hf_repo_id(42, 42)
+    assert same_historical_hf_repo_id("malformed", "malformed")
+    assert not same_historical_hf_repo_id(None, "kapanet-dev/example")
 
 
 @pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])

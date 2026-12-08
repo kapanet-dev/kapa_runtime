@@ -11,7 +11,7 @@ def main():
     config = {
         'workspace': str(workspace), 'data_root': str(temp / 'kapa-state'),
         'credential_env': {'data_go_kr': 'KAPA_DATA_GO_KR_KEY', 'hugging_face': 'KAPA_HF_TOKEN'},
-        'hf_namespace': 'pacappkor',
+        'hf_namespace': 'kapanet-dev',
         'hf_repos': {
             'state': {'name': os.environ.get('KAPA_STATE_REPO') or 'kapa-runtime-state', 'visibility': 'private'},
             'market': {'name': 'kapa-market-data', 'visibility': 'public',

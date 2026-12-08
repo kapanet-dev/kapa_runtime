@@ -35,6 +35,23 @@ def _selected_paths(manifest, root):
         r['path'] for r in manifest.get('coverage_shards', [])}
 
 
+def _complete_report(manifest, verified, snapshot_root):
+    from .hf import VerificationReport
+
+    if (not isinstance(verified, VerificationReport) or not verified.passed
+            or verified.manifest_sha256 != manifest_digest(manifest)):
+        return False
+    refs = {(r['repo_id'], r['commit_sha']) for r in manifest['hugging_face_revisions']}
+    try:
+        if set(verified.revisions) != refs:
+            return False
+        checked = set(verified.checked_files)
+    except TypeError:
+        # Runtime annotations do not prevent unhashable entries in a report.
+        return False
+    return checked == _selected_paths(manifest, snapshot_root)
+
+
 def activate(manifest_path: Path, active_path: Path, verified: VerificationReport, *, snapshot_root=None) -> None:
     """Activate the exact verified published manifest, not a mutable candidate.
 
@@ -42,15 +59,9 @@ def activate(manifest_path: Path, active_path: Path, verified: VerificationRepor
     and its published state so the report remains bound to the active content.
     Callers serialize writers (as for the runtime state database).
     """
-    from .hf import VerificationReport
-
     manifest = load_manifest(manifest_path)
-    refs = {(r["repo_id"], r["commit_sha"]) for r in manifest["hugging_face_revisions"]}
-    paths = _selected_paths(manifest, snapshot_root or Path(manifest_path).parent.parent)
-    if (not isinstance(verified, VerificationReport) or not verified.passed
-            or manifest["state"] != "published"
-            or verified.manifest_sha256 != manifest_digest(manifest)
-            or set(verified.revisions) != refs or set(verified.checked_files) != paths):
+    root = snapshot_root or Path(manifest_path).parent.parent
+    if manifest["state"] != "published" or not _complete_report(manifest, verified, root):
         raise ActivationError("Complete verification of this published manifest is required")
     active_path = Path(active_path)
     previous = active_path.with_name("previous.json")
@@ -70,17 +81,12 @@ def activate(manifest_path: Path, active_path: Path, verified: VerificationRepor
 
 def rollback(active_path: Path, verified: VerificationReport, *, snapshot_root=None) -> None:
     """Restore the prior reference; retain previous.json and every data file."""
-    from .hf import VerificationReport
-
     active_path = Path(active_path)
     previous = active_path.with_name("previous.json")
     if active_path == previous:
         raise ActivationError("Active and previous paths must differ")
     old = load_manifest(previous)
     if (old["state"] not in ("published", "active")
-            or not isinstance(verified, VerificationReport) or not verified.passed
-            or verified.manifest_sha256 != manifest_digest(old)
-            or set(verified.revisions) != {(r["repo_id"], r["commit_sha"]) for r in old["hugging_face_revisions"]}
-            or set(verified.checked_files) != _selected_paths(old, snapshot_root or previous.parent)):
+            or not _complete_report(old, verified, snapshot_root or previous.parent)):
         raise ActivationError("Complete verification of the previous release is required")
     _atomic_write(active_path, dumps_manifest(old).encode("utf-8"))

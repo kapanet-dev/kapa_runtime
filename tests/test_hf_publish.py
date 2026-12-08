@@ -293,22 +293,6 @@ def test_revision_pinned_hash_check(tmp_path):
         publisher.verify("main", m, tmp_path)
 
 
-def test_historical_repo_verification_is_opt_in_and_preserves_binding(tmp_path):
-    api = FakeHfApi()
-    api.files = {'data.json': b'{}'}
-    manifest = manifest_for(api.files)
-    manifest['hugging_face_revisions'][0]['repo_id'] = 'pacappkor/data'
-    writer = _HubWriter(api, 'kapanet-dev', 'data', role='market', secret_values=lambda: [FakeSecret()])
-    with pytest.raises(PublishError, match='Revision is not bound'):
-        writer.verify('b' * 40, manifest, tmp_path / 'strict')
-    report = writer.verify('b' * 40, manifest, tmp_path / 'historical', allow_historical_repo_id=True)
-    assert report.passed
-    assert report.revisions == (('pacappkor/data', 'b' * 40),)
-    other = _HubWriter(api, 'kapanet-dev', 'other', role='market', secret_values=lambda: [FakeSecret()])
-    with pytest.raises(PublishError, match='Revision is not bound'):
-        other.verify('b' * 40, manifest, tmp_path / 'wrong', allow_historical_repo_id=True)
-
-
 def test_parquet_row_count(tmp_path):
     source = tmp_path / "part.parquet"
     from kapa_runtime.storage.parquet import SCHEMA
@@ -535,3 +519,25 @@ def test_hf_read_write_tokens_never_cross_roles(tmp_path):
     manifest = manifest_for(api.files)
     assert publisher.verify(sha, manifest, tmp_path / "cache").passed
     publisher._verify_inventory(sha, api.files, tmp_path / "inventory")
+
+
+def test_only_historical_verification_uses_rename_and_preserves_manifest_tuple(tmp_path):
+    api = FakeHfApi()
+    api.files = {'data.json': b'{}'}
+    m = manifest_for(api.files)
+    m['hugging_face_revisions'][0]['repo_id'] = 'pacappkor/data'
+    writer = _HubWriter(api, 'kapanet-dev', 'data', role='market', secret_values=lambda: [FakeSecret()])
+    with pytest.raises(PublishError, match='not bound'):
+        writer.verify('b' * 40, m, tmp_path)
+    with pytest.raises(PublishError, match='not bound'):
+        writer.verify('c' * 40, m, tmp_path, historical=True)
+    assert not api.downloads
+    report = writer.verify('b' * 40, m, tmp_path, historical=True)
+    assert report.passed
+    assert report.revisions == (('pacappkor/data', 'b' * 40),)
+    m['hugging_face_revisions'].append({'repo_id': 'kapanet-dev/data', 'commit_sha': 'b' * 40})
+    # Exact binding wins even when the alias with the same SHA occurs first.
+    assert writer.verify('b' * 40, m, tmp_path, historical=True).revisions == (('kapanet-dev/data', 'b' * 40),)
+    m['hugging_face_revisions'] = [{'repo_id': 'pacappkor/other', 'commit_sha': 'b' * 40}]
+    with pytest.raises(PublishError, match='not bound'):
+        writer.verify('b' * 40, m, tmp_path, historical=True)

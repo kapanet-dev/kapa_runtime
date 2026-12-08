@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Offline cases for the output definitions and missing-vs-zero semantics."""
+import csv
 from datetime import date
 from decimal import Decimal
 import hashlib
@@ -136,7 +137,7 @@ class Definitions(unittest.TestCase):
             self.assertIn('rows.year_month == "2030-01"', code)
             self.assertIn('rows.lawd_code == "11680"', code)
             self.assertIn('rev = "' + (rev or 'main') + '"', code)
-            self.assertIn('https://huggingface.co/datasets/pacappkor/', code)
+            self.assertIn('https://huggingface.co/datasets/kapanet-dev/', code)
             self.assertNotRegex(code.lower(), r'token|login|credential|authorization')
             self.assertEqual(set(re.findall(r'kapa-market-stats/(?:tree|resolve)/([\w-]+)', card)),
                              {rev or 'main'})
@@ -206,6 +207,18 @@ def test_market_build_verify_and_resume_with_pinned_fake_hub():
         assert card_commit.finish_card_commit(card_commit.MARKET, data_sha, read_at=read_at, commit=commit) == 'c'*40
         commit.assert_called_once_with(card_commit.MARKET, {'README.md': (pinned / 'README.md').read_bytes()},
                                        parent_commit=data_sha)
+        historical_release, historical_selected, _ = stats.load_selection(sha)
+        counts = json.loads((out / 'provenance.json').read_bytes())['output_csv_rows']
+        sale_rows = list(csv.reader(io.StringIO((out / 'monthly_gu_sale.csv').read_bytes().decode('utf-8'))))[1:]
+        card_args = sha, historical_release, historical_selected, sale_rows, counts, '2006-01'
+        for namespace in ('kapanet-dev', 'pacappkor'):
+            historical = stats.readme_bytes(*card_args, namespace=namespace, legacy_license=True)
+            (out / 'README.md').write_bytes(historical)
+            assert main(['stats', 'market-verify', *args]) == 0
+            assert (out / 'README.md').read_bytes() == historical
+        (out / 'README.md').write_bytes(historical + b' ')
+        assert main(['stats', 'market-verify', *args]) == 1
+        (out / 'README.md').write_bytes(historical)
         (out / 'monthly_gu_sale.csv').write_bytes(b'changed')
         assert main(['stats', 'market-verify', *args]) == 1
         (out / 'unexpected').touch()

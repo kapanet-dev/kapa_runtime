@@ -14,11 +14,13 @@ import pyarrow.parquet as pq
 
 from . import layout_s as s
 from .activate import _atomic_write
-from .manifest import (GITHUB_ORG, build_manifest, manifest_digest, dumps_manifest,
-                       relative_path, same_historical_hf_repo_id)
+from .manifest import (GITHUB_ORG, build_manifest, dumps_manifest, historical_hf_revision,
+                       manifest_digest, relative_path)
 from .manifest_v2 import resolve_snapshot, key, KEY
-from .publish_s import _baseline, publish_s
+from .publish_s import (_baseline, _migration_history, _require_migration_origin,
+                        _require_migration_targets, publish_s)
 from .snapshot import _install_directory, materialize, check_parent, published_digest
+from ..dataset_card import public_market_repo_id
 from ..storage.parquet import schema_for, _safe_path
 from ..storage.state import StateStore, _dump
 
@@ -54,6 +56,8 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     p._require(parent['schema_version'] == 'kapa-runtime-release/2', 'layout_s_v2_active_required')
     p._verify_local(settings.snapshots_dir / parent['release_id'], parent)
     stage, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
+    _require_migration_targets(parent, stage, public)
+    history = {m['release_id']: m for m in _migration_history(settings, store, stage, public)}
     stage.verification_session = public.verification_session
     stage_bytes, _, _ = _baseline(settings, store, stage)
     public_bytes, _, _ = _baseline(settings, store, public)
@@ -63,38 +67,28 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
                    'immutable_path_conflict')
         payloads[name] = body
     # Resolve all trusted roots, including retained/reobserved observations, not just ACTIVE.
-    observations, producers, bindings = {}, {}, {}
+    observations, bindings = {}, {}
     tombstones = set()
     for repo in (stage.repo_id, public.repo_id):
         p._retained_owners(settings, store, repo, tombstones=tombstones)
-    for row in store.list_releases():
-        if row['state'] not in ('published', 'active'):
-            continue
-        m = p._trusted_published_manifest(settings, store, row['release_id'])
-        refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-        if not any(same_historical_hf_repo_id(r['repo_id'], candidate)
-                   for r in refs for candidate in (stage.repo_id, public.repo_id)):
-            continue
-        if m['schema_version'] == 'kapa-runtime-release/1':
-            continue  # Original producer evidence is recovered only from its trusted v2 imports.
-        p._require(m['schema_version'] == 'kapa-runtime-release/2', 'layout_s_mixed_migration')
+    for m in history.values():
         def load(name):
             local = settings.snapshots_dir / m['release_id'] / relative_path(name)
             _safe_path(local)
             if local.is_file():
                 return local.read_bytes()
             from .hf import download_bytes
-            ref = next(r for r in m['hugging_face_revisions']
-                      if same_historical_hf_repo_id(r['repo_id'], public.repo_id))
+            ref = historical_hf_revision(m['hugging_face_revisions'], public.repo_id)
+            p._require(ref is not None, 'layout_s_origin_untrusted')
             return download_bytes(public.api, public.repo_id, name, revision=ref['commit_sha'],
                                   cache_dir=settings.cache_dir / 'layout-s-origins', token=public._read_token)
         resolved = resolve_snapshot(m, load)
         for part in resolved['selected_partitions']:
             producer = part['producer_release_id']
-            if producer not in producers:
-                producers[producer] = p._trusted_published_manifest(settings, store, producer)
+            if producer not in bindings:
+                if producer not in history:
+                    _require_migration_origin(settings, store, producer, stage, public)
                 bindings[producer] = published_digest(store, producer)
-            origin = producers[producer]
             bound = bindings[producer]
             p._require(part['origin_digest'] in (None, bound) and
                        (part['origin_digest'] is not None or part['producer_release_id'] == m['release_id']),
@@ -103,7 +97,6 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             oid = part['observation_id']
             p._require(oid not in observations or observations[oid] == normalized, 'immutable_path_conflict')
             observations[oid] = normalized
-            producers[part['producer_release_id']] = origin
     # Every legacy data descendant must map to exactly one authenticated observation.
     mapped = {}
     withdrawn = set()
@@ -158,7 +151,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     template.update(release_kind='migration', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, output = s.build(template, selected, resolved['coverage']['declared'], packs, pack_bytes, withdrawn=withdrawn)
-    notice = s.card(m, output.__getitem__)
+    notice = s.card(m, output.__getitem__, market_repo_id=public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     output['README.md'] = notice
     # Exact logical equality includes row identity, multiplicity, requested month and provenance.
@@ -328,8 +321,10 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
         if blocked:
             return blocked
         parent = p._read_manifest(settings.active_manifest)
-        from .batch import _load
+        from .batch import _check_replay_targets, _load
         journal = _load(store, release_id)
+        if journal is not None:
+            _check_replay_targets(settings, journal)
         p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
         if journal and journal.get('rollback_requested'):
             p._require(not dry_run, 'recovery_required')
@@ -343,7 +338,8 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
             writer = p._publisher(settings, api, read_only=True)
             sha = final['hugging_face_revisions'][0]['commit_sha']
             p._require(writer.verify(sha, final, settings.cache_dir / 'layout-s-finalize',
-                                     evidence_store=store).passed, 'layout_s_finalization_unverified')
+                                     evidence_store=store, historical=journal is None).passed,
+                       'layout_s_finalization_unverified')
             writer._require_head(sha)
             if journal:
                 p._require(not dry_run, 'layout_s_migration_resume_required')

@@ -26,15 +26,17 @@ from huggingface_hub import HfApi, hf_hub_download
 
 from .adapters import molit_rtms
 from .credentials import load_secret, redact
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
+                           market_card_link, public_market_repo_id)
 from .models import ObservationStatus
 from .normalization.rtms import normalize
 from .registry import ServiceRegistry
 from .releases.activate import activate as replace_active, rollback as restore_previous
 from .releases.hf import _HubWriter, download_bytes
 from .releases import workspace as workspace_guard
-from .releases.manifest import (GITHUB_ORG, build_manifest, dump_manifest,
-                                load_manifest as _decode_manifest, relative_path,
-                                manifest_digest, same_historical_hf_repo_id)
+from .releases.manifest import (GITHUB_ORG, build_manifest, dump_manifest, historical_hf_revision,
+                                load_manifest as _decode_manifest, manifest_digest, relative_path,
+                                same_historical_hf_repo_id)
 from .storage.parquet import SCHEMA, schema_for, _safe_path, read_partition, write_partition
 from .storage.metadata import read_json, read_metadata
 from .storage.query import TransactionQuery
@@ -436,23 +438,17 @@ def dataset_card(settings, meta, manifest):
                 '전월세 도로명·건물번호가 포함될 수 있다. 익명성을 보장하지 않으며 취소 거래를 보존한다. '
                 '법적 검증 아님 (legal_verified=false).\n')
     registry = ServiceRegistry.load()
-    namespace = getattr(settings, 'hf_namespace', None)
-    configured_repos = getattr(settings, 'hf_repos', {})
-    market_name = configured_repos.get('market') if isinstance(configured_repos, dict) else None
-    market_repo_id = f'{namespace}/{market_name}' if namespace and market_name else None
-    lines = ['---', 'license: agpl-3.0',
+    lines = ['---', LICENSE_METADATA,
              'language: [ko]', 'pretty_name: "KAPA 아파트 실거래가"',
              'tags: [real-estate, transactions, korea]', '---',
              '# KAPA 아파트 실거래가', '',
-             '> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.', '',
-             '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*', '',
-             '## 라이선스',
-             'KAPA의 수집·처리·스키마·매니페스트·카드는 AGPL-3.0-only입니다.',
-             '원본 국토교통부 실거래가 공공데이터는 원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)을 따릅니다.', '',
+             UNOFFICIAL_KO, '',
+             UNOFFICIAL_EN, '',
+             '## 라이선스', LICENSE_SCOPE, MOLIT_TERMS, '',
+             *market_card_link(public_market_repo_id(settings)),
              '## 출처',
              '국토교통부 아파트 매매/전월세 실거래가 자료 (공공데이터포털).',
-             '이용허락범위 제한 없음. 아래 서비스별 이용조건 검토 근거를 함께 확인한다.',
-             f'HF dataset: [{market_repo_id}](https://huggingface.co/datasets/{market_repo_id})']
+             '이용허락범위 제한 없음. 아래 서비스별 이용조건 검토 근거를 함께 확인한다.']
     for service in meta['services']:
         spec = registry.get(service)
         dataset = spec.dataset_id
@@ -592,14 +588,17 @@ class _HubApi:
         return hf_hub_download(*args, **kwargs)
 
 
+def _market_repo_name(settings, *, staging=False):
+    name = settings.hf_repos.get('market')
+    return settings.hf_staging_names.get('market', name + '-staging') if staging and name else name
+
+
 def _publisher(settings, api=None, *, staging=False, restoration=None, read_only=False):
     secrets = _loaded_secrets(settings, hf=True, read_only=read_only)
     _require(bool(secrets), "secret_scan_set_required")
     hf_secret = load_secret("hugging_face_read" if read_only else "hugging_face_write", settings)
     read_secret = load_secret("hugging_face_read", settings)
-    name = settings.hf_repos.get("market")
-    if staging:
-        name = settings.hf_staging_names.get("market", name + "-staging")
+    name = _market_repo_name(settings, staging=staging)
     from .releases.verification import VerificationSession
     try:
         session = VerificationSession(settings.cache_dir / 'verified-content')
@@ -802,7 +801,9 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
     # publication-bound mapping prevents historical v2 owners reviving old paths.
     if (getattr(store, '_connection', None) is not None and
             store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'").fetchone()):
-        for retired in store._connection.execute('SELECT path,release_id FROM layout_s_retirements WHERE repo_id=?', (repo_id,)):
+        for retired in store._connection.execute('SELECT path,release_id,repo_id FROM layout_s_retirements'):
+            if not same_historical_hf_repo_id(retired[2], repo_id):
+                continue
             migration = _trusted_published_manifest(settings, store, retired[1])
             _require(migration.get('release_kind') == 'migration', 'layout_s_retirement_untrusted')
             # An as-of v2 audit still sees its historical tree.
@@ -892,8 +893,8 @@ def _retained_repair(settings, store, repo_id, warnings):
     return repair
 
 
-def _check_batch_restore(store, rid, pending, target):
-    from .releases.batch import _load
+def _check_batch_restore(settings, store, rid, pending, target):
+    from .releases.batch import _check_replay_targets, _load
     con = store._connection
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' "
                                          "AND name IN ('batch_publications','collection_jobs')")}
@@ -910,6 +911,7 @@ def _check_batch_restore(store, rid, pending, target):
              manifest_digest(frozen) == json.loads(job[1]).get('snapshot_digest') and public.get('repo') == target and
              journal.get('restore') == pending['restore_inventory'] and
              journal.get('restore_digest') == pending.get('restore_digest'), 'public_restore_journal_mismatch')
+    _check_replay_targets(settings, journal)
     # Pre-deployment journals could overwrite the candidate receipt with a restore
     # SHA. This cannot be distinguished from a conflicting SHA by ledger inspection.
     if ('restored_from_sha' not in pending and isinstance(public.get('sha'), str) and
@@ -937,7 +939,7 @@ def _restore_public(settings, store, release_id, api, *, failure_code='public_pr
     expected = pending.get("public_commit_sha")
     _require(isinstance(expected, str) and re.fullmatch(r"[0-9a-fA-F]{40}", expected),
              "public_recovery_expected_head_required")
-    _check_batch_restore(store, release_id, pending, target)
+    _check_batch_restore(settings, store, release_id, pending, target)
     authority = store._restoration_authority(release_id, target)
     publisher = _publisher(settings, api, restoration=authority)
     if 'restore_inventory' in pending:
@@ -968,32 +970,13 @@ def _restore_public(settings, store, release_id, api, *, failure_code='public_pr
     raise PipelineError(failure_code)
 
 
-def _bind_public_repository_attributes(store, repo_id, digest, historical_repo_ids=()):
-    stored = store.repository_evidence_items()
-    historical = {rid for rid in historical_repo_ids
-                  if rid != repo_id and same_historical_hf_repo_id(rid, repo_id)}
-    history_rows = [(rid, value) for rid, value in stored if rid in historical]
-    if historical and not history_rows:
-        raise PipelineError('repository_attributes_baseline_missing')
-    candidates = [(rid, value) for rid, value in stored
-                  if rid == repo_id or rid in historical]
-    if candidates:
-        values = {value.get('gitattributes_sha256') for _, value in candidates}
-        if len(values) != 1 or values != {digest}:
-            raise PipelineError('repository_attributes_changed')
-        return
-    store.bind_repository_attributes(repo_id, digest)
-
-
 def _public_restore_inventory(settings, store, publisher):
     payloads = {}
-    historical_repo_ids = set()
     if settings.active_manifest.exists():
         pointer = _read_manifest(settings.active_manifest)
         old = _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
-        ref = next((r for r in old["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
+        ref = historical_hf_revision(old["hugging_face_revisions"], publisher.repo_id)
         _require(ref is not None, "public_restore_target_missing")
-        historical_repo_ids.add(ref['repo_id'])
         # Current-branch verification below checks all owners together. Older
         # pinned active commits cannot contain later published partitions.
     # Preserve only scanned, baseline-bound attributes from the current branch.
@@ -1006,20 +989,16 @@ def _public_restore_inventory(settings, store, publisher):
             current = _trusted_published_manifest(settings, store, row['release_id'])
         except PipelineError:
             continue
-        matching_refs = [ref for ref in current['hugging_face_revisions']
-                         if same_historical_hf_repo_id(ref['repo_id'], publisher.repo_id)]
-        if matching_refs:
-            historical_repo_ids.add(matching_refs[0]['repo_id'])
-            trusted.append((current, matching_refs[0]['repo_id']))
+        if any(same_historical_hf_repo_id(ref['repo_id'], publisher.repo_id) for ref in current['hugging_face_revisions']):
+            trusted.append(current)
     if not settings.active_manifest.exists() and not trusted:
         _require(set(remote) <= {".gitattributes"}, "public_repo_not_empty_no_restore_target")
     else:
         report = None
-        for current, historical_repo_id in trusted:
-            current['hugging_face_revisions'] = [{'repo_id': historical_repo_id, 'commit_sha': revision}]
+        for current in trusted:
+            current['hugging_face_revisions'] = [{'repo_id': publisher.repo_id, 'commit_sha': revision}]
             candidate = publisher.verify(revision, current, settings.cache_dir / 'restore-current',
-                previous_files=_previous_repo_files(settings, store, publisher.repo_id), evidence_store=store,
-                allow_historical_repo_id=True)
+                previous_files=_previous_repo_files(settings, store, publisher.repo_id), evidence_store=store)
             if candidate.passed:
                 report = candidate
                 break
@@ -1035,11 +1014,10 @@ def _public_restore_inventory(settings, store, publisher):
                          token=publisher._read_token)
         from .releases.hf import scan_secret_payload
         scan_secret_payload(payload, ".gitattributes", publisher.secret_values())
-        _bind_public_repository_attributes(store, publisher.repo_id,
-                                           hashlib.sha256(payload).hexdigest(), historical_repo_ids)
+        store.bind_repository_attributes(publisher.repo_id, hashlib.sha256(payload).hexdigest())
         payloads[".gitattributes"] = payload
     else:
-        _bind_public_repository_attributes(store, publisher.repo_id, None, historical_repo_ids)
+        store.bind_repository_attributes(publisher.repo_id, None)
     return payloads, revision
 
 
@@ -1068,15 +1046,6 @@ def publish(settings, *, release_id, dry_run=False, api=None):
         allowlist = _allowlist(root, m)
         candidate_manifest_hash = _hash(root / "manifests/release.json")
         _require(settings.hf_namespace and settings.hf_repos.get("market"), "hf_target_required")
-        has_batch_journal = store._connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'").fetchone()
-        journal_row = (store._connection.execute(
-            'SELECT data FROM batch_publications WHERE job_id=?', (release_id,)).fetchone()
-            if has_batch_journal else None)
-        if journal_row is not None:
-            configured_target = settings.hf_namespace + '/' + settings.hf_repos['market']
-            _require(json.loads(journal_row[0])['public']['repo'] == configured_target,
-                     'publication_target_changed')
         visibility = settings.hf_visibilities.get("market", "private")
         policy = _policy(settings)
         terms_evidence = {s: policy.get("services", {}).get(s, {}) for s in SERVICES}
@@ -1229,7 +1198,7 @@ def attest_legacy(settings, *, release_id, api=None):
         repo_id, sha = refs.pop()
         _require(isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha), "legacy_ledger_revision_required")
         publisher = _publisher(settings, api, read_only=True)
-        _require(repo_id == publisher.repo_id, "legacy_target_mismatch")
+        _require(same_historical_hf_repo_id(repo_id, publisher.repo_id), "legacy_target_mismatch")
         publisher._private()
         local = _read_manifest(_manifest_path(settings, release_id))
         schema_for(local["data_schema_version"])
@@ -1237,7 +1206,8 @@ def attest_legacy(settings, *, release_id, api=None):
                  [{"repo_id": repo_id, "commit_sha": sha}], "legacy_manifest_revision_mismatch")
         def download(name):
             publisher._scan_path(name)
-            return download_bytes(publisher.api, repo_id, name, revision=sha,
+            # Use the configured endpoint, but keep the ledger ID in the reconstructed manifest.
+            return download_bytes(publisher.api, publisher.repo_id, name, revision=sha,
                 cache_dir=settings.cache_dir / (release_id + "-attestation"), token=publisher._read_token)
         remote_payload = download("manifests/release.json")
         scan_secret_payload(remote_payload, "manifests/release.json", publisher.secret_values())
@@ -1309,7 +1279,8 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     from .releases.snapshot import inventory, materialize
     root = settings.snapshots_dir / manifest['release_id']
     publisher = _publisher(settings, api, read_only=True)
-    ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+    ref = historical_hf_revision(manifest['hugging_face_revisions'], publisher.repo_id)
+    _require(ref is not None, 'activation_revision_missing')
     def load(name):
         return download_bytes(publisher.api, publisher.repo_id, name, revision=ref['commit_sha'],
             cache_dir=settings.cache_dir / manifest['release_id'], token=publisher._read_token)
@@ -1319,7 +1290,7 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     removed = {e['evidence'].get('removed_path') for row in store.list_releases()
                for e in row['guard_evidence']
                if e['evidence'].get('reason') == 'retained_partition_removed'
-               and e['evidence'].get('repo_id') == publisher.repo_id}
+               and same_historical_hf_repo_id(e['evidence'].get('repo_id'), publisher.repo_id)}
     _require(not paths.intersection(removed), 'tombstone_resurrection')
 
 
@@ -1350,11 +1321,11 @@ def activate(settings, *, release_id, api=None, cumulative=False):
             _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
         _verify_local(settings.snapshots_dir / release_id, m)
         publisher = _publisher(settings, api, read_only=True)
-        ref = next(r for r in m["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id))
+        ref = historical_hf_revision(m["hugging_face_revisions"], publisher.repo_id)
+        _require(ref is not None, 'activation_revision_missing')
         report = publisher.verify(ref["commit_sha"], m, settings.cache_dir / release_id,
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
-                                                                      as_of=release_id), evidence_store=store,
-                                  allow_historical_repo_id=True)
+                                                                      as_of=release_id), evidence_store=store, historical=True)
         _require_target_served_at_head(settings, store, publisher, m)
         _verify_workspace(settings, m)
         if supersedes is not None:
@@ -1396,12 +1367,11 @@ def rollback(settings, *, api=None, cumulative=False):
         row = store.get_release(previous["release_id"])
         _require(row is not None and row["state"] in ("published", "active"), "rollback_state_mismatch")
         publisher = _publisher(settings, api, read_only=True)
-        ref = next((r for r in previous["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
+        ref = historical_hf_revision(previous["hugging_face_revisions"], publisher.repo_id)
         _require(ref is not None, "rollback_revision_missing")
         report = publisher.verify(ref["commit_sha"], previous, settings.cache_dir / previous["release_id"],
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
-                                                                      as_of=previous['release_id']), evidence_store=store,
-                                  allow_historical_repo_id=True)
+                                                                      as_of=previous['release_id']), evidence_store=store, historical=True)
         _require(report.passed, "rollback_remote_verification_failed")
         _require_target_served_at_head(settings, store, publisher, previous)
         _verify_workspace(settings, previous)

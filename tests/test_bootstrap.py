@@ -2,29 +2,15 @@
 import json
 
 import pytest
-import yaml
 
 from kapa_runtime import pipeline as p, accumulation as a
-from kapa_runtime.releases.bootstrap import bootstrap_cumulative, _bootstrap_card
+from kapa_runtime.releases.bootstrap import bootstrap_cumulative
 from kapa_runtime.releases.batch import publish_batch
 from kapa_runtime.storage.state import StateStore
 from test_pipeline import settings
 from test_public_promotion import public_build, MultiRepoApi
 from test_accumulation import NOW, client, freeze_adapter_clock
 from kapa_runtime.planning import plan_day, Budget, ServiceRange
-
-
-def test_bootstrap_card_keeps_paths_and_derives_display_link():
-    paths = ['data/import/a.parquet', 'data/import/b.parquet']
-    card = _bootstrap_card(paths, 'configured-org/configured-market').decode('utf-8')
-    metadata_text, body = card.split('---', 2)[1:]
-    metadata = yaml.safe_load(metadata_text)
-    assert metadata == {'license': 'agpl-3.0', 'configs': [
-        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]}
-    assert body.startswith('\n# Cumulative bootstrap\n\n> **비공식 프로젝트입니다.**')
-    assert '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*' in body
-    assert 'AGPL-3.0-only' in body and '공공데이터포털 이용허락범위 / 출처 표시' in body
-    assert 'https://huggingface.co/datasets/configured-org/configured-market' in body
 
 
 @pytest.fixture

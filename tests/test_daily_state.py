@@ -543,35 +543,6 @@ def test_authenticated_state_roundtrip_and_wrong_key_rejected(state, monkeypatch
     assert not refused.data_root.exists()
 
 
-def test_historical_state_hmac_reads_old_repo_and_rewrites_new_binding(state, monkeypatch):
-    settings, api = state
-    monkeypatch.setenv(b.state_auth.ENV, 'ab' * 32)
-    old_id, new_id = 'pacappkor/state', 'kapanet-dev/state'
-    repo = api.repos.pop('owner/state')
-    api.repos[old_id] = repo
-    for (rid, sha), files in list(api.history.items()):
-        if rid == 'owner/state':
-            api.history.pop((rid, sha))
-            api.history[(old_id, sha)] = files
-    old_settings = replace(settings, hf_namespace='pacappkor')
-    b.push(old_settings, initial=True, api=api)
-    api.repos[new_id] = api.repos.pop(old_id)
-    for (rid, sha), files in list(api.history.items()):
-        if rid == old_id:
-            api.history.pop((rid, sha))
-            api.history[(new_id, sha)] = files
-    new_settings = replace(old_settings, hf_namespace='kapanet-dev',
-                           data_root=settings.data_root.parent / 'renamed-state')
-    assert b.pull(new_settings, api=api)['state'] == 'restored'
-    b.push(new_settings, api=api)
-    head = api.repos[new_id]['sha']
-    payload = api.history[(new_id, head)][b.INDEX]
-    key = bytes.fromhex('ab' * 32)
-    assert b.state_auth.verify(payload, key, new_id, b.StateBundleError)
-    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
-        b.state_auth.verify(payload, key, old_id, b.StateBundleError)
-
-
 def test_authenticated_reader_refuses_unsigned_state(state, monkeypatch):
     settings, api = state
     monkeypatch.delenv(b.state_auth.ENV, raising=False)
@@ -589,3 +560,103 @@ def test_state_authentication_binds_index_and_repository():
                           (signed, 'other/state')):
         with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
             b.state_auth.verify(payload, key, repo, b.StateBundleError)
+
+
+@pytest.fixture
+def renamed_signed_state(state, monkeypatch):
+    settings, api = state
+    key = bytes.fromhex('2b' * 32)
+    monkeypatch.setenv(b.state_auth.ENV, key.hex())
+    old = replace(settings, hf_namespace='pacappkor')
+    api.create_repo('pacappkor/state', private=True)
+    b.push(old, initial=True, api=api)
+    api.repos['kapanet-dev/state'] = api.repos.pop('pacappkor/state')
+    for (repo, sha), tree in list(api.history.items()):
+        if repo == 'pacappkor/state':
+            api.history[('kapanet-dev/state', sha)] = tree
+    return replace(old, hf_namespace='kapanet-dev'), api, key
+
+
+@pytest.mark.parametrize('operation,pull_first', [('push', False), ('gc', False), ('gc', True)])
+def test_authenticated_namespace_migration_resigns_unchanged_index(renamed_signed_state, operation, pull_first):
+    settings, api, key = renamed_signed_state
+    repo = 'kapanet-dev/state'
+    old_signed = api.repos[repo]['files'][b.INDEX]
+    body = b.state_auth.verify(old_signed, key, 'pacappkor/state', b.StateBundleError)
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.state_auth.verify(old_signed, key, repo, b.StateBundleError)
+    if pull_first:
+        settings = copy_settings(settings, 'switched')
+        assert b.pull(settings, api=api)['state'] == 'restored'
+    commits = len(api.commits)
+    getattr(b, operation)(settings, api=api)
+    assert len(api.commits) == commits + 1
+    signed = api.repos[repo]['files'][b.INDEX]
+    assert b.state_auth.verify(signed, key, repo, b.StateBundleError) == body
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.state_auth.verify(signed, key, 'pacappkor/state', b.StateBundleError)
+    assert json.loads((settings.data_root / b.RECEIPT).read_bytes())['repo'] == repo
+    getattr(b, operation)(settings, api=api)
+    assert len(api.commits) == commits + 1
+
+
+@pytest.mark.parametrize('damage', ['tampered', 'unsigned', 'different_repo'])
+def test_authenticated_namespace_migration_refuses_untrusted_index(renamed_signed_state, damage):
+    settings, api, key = renamed_signed_state
+    repo = 'kapanet-dev/state'
+    signed = api.repos[repo]['files'][b.INDEX]
+    body = b.state_auth.verify(signed, key, 'pacappkor/state', b.StateBundleError)
+    bad = {'tampered': signed.replace(b'kapa-state/2', b'kapa-state/1'),
+           'unsigned': body, 'different_repo': b.state_auth.sign(body, key, 'pacappkor/other')}[damage]
+    head = api.repos[repo]['sha']
+    api.history[(repo, head)][b.INDEX] = bad
+    commits = len(api.commits)
+    target = copy_settings(settings, 'bad-migration')
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.pull(target, api=api)
+    assert not target.data_root.exists()
+    for method in (b.push, b.gc):
+        with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+            method(settings, api=api)
+    assert len(api.commits) == commits
+    assert not (settings.data_root / b.CHECKPOINT).exists()
+
+
+@pytest.mark.parametrize('name', ['', 'extra/path', 'a b', '..', 'a\\b'])
+def test_authenticated_namespace_migration_rejects_malformed_alias(name):
+    old, new = f'pacappkor/{name}', f'kapanet-dev/{name}'
+    key = bytes.fromhex('3c' * 32)
+    signed = b.state_auth.sign(b'{"format":"fixture"}', key, old)
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.state_auth.verify_migrating(signed, key, new, b.StateBundleError)
+
+
+def test_state_namespace_migration_does_not_alias_in_flight_checkpoint(renamed_signed_state):
+    settings, api, _ = renamed_signed_state
+    repo = 'kapanet-dev/state'
+    head = api.repos[repo]['sha']
+    checkpoint = settings.data_root / b.CHECKPOINT
+    original = b.encoded({'repo': 'pacappkor/state', 'head': head, 'mode': 'push'})
+    checkpoint.write_bytes(original)
+    commits = len(api.commits)
+    with pytest.raises(b.StateBundleError, match='state_parent_changed'):
+        b.push(settings, api=api)
+    assert checkpoint.read_bytes() == original
+    assert len(api.commits) == commits
+
+
+def test_state_malformed_rename_target_refuses_before_hub_calls(state, monkeypatch):
+    settings, _ = state
+    monkeypatch.setenv(b.state_auth.ENV, '2b' * 32)
+    settings = replace(settings, hf_namespace='kapanet-dev', hf_repos={'state': 'invalid..name'})
+    with pytest.raises(b.StateBundleError, match='state_repository_id_invalid'):
+        b.push(settings, initial=True, api=object())
+
+
+def test_state_namespace_cutover_requires_auth_key(renamed_signed_state, monkeypatch):
+    settings, _, _ = renamed_signed_state
+    monkeypatch.delenv(b.state_auth.ENV)
+    target = copy_settings(settings, 'missing-auth')
+    for method, config in ((b.pull, target), (b.push, settings), (b.gc, settings)):
+        with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
+            method(config, api=object())

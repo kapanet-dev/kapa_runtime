@@ -21,7 +21,8 @@ from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import manifest_digest, relative_path, same_historical_hf_repo_id
+from .releases.manifest import (historical_hf_repo_alias, historical_hf_revision,
+                                manifest_digest, relative_path)
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import _install_directory, materialize
 from .storage.parquet import _safe_path
@@ -41,15 +42,6 @@ PACK_PATH = re.compile(r'blobs/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})\.pack'
 ROOTS = {'state', 'accumulation', 'staging', 'manifests', 'daily'}
 INDEX = 'state-index.json'
 RECEIPT = '.state-parent.json'
-
-
-def _historical_state_repo_ids(repo_id):
-    if not isinstance(repo_id, str) or '/' not in repo_id:
-        return ()
-    owner, name = repo_id.split('/', 1)
-    other = {'pacappkor': 'kapanet-dev', 'kapanet-dev': 'pacappkor'}.get(owner)
-    candidate = f'{other}/{name}' if other else None
-    return (candidate,) if candidate and same_historical_hf_repo_id(candidate, repo_id) else ()
 
 
 class StateBundleError(p.PipelineError):
@@ -145,10 +137,13 @@ def exclusive(settings):
 def _writer(settings, api):
     if settings.hf_visibilities.get('state', 'private') != 'private':
         raise StateBundleError('state_must_be_private')
+    namespace, name = settings.hf_namespace, settings.hf_repos['state']
+    if namespace in ('pacappkor', 'kapanet-dev') and historical_hf_repo_alias(f'{namespace}/{name}') is None:
+        raise StateBundleError('state_repository_id_invalid')
     secret = load_secret('hugging_face_write', settings)
     token = secret.reveal()
-    return _HubWriter(api if api is not None else p._HubApi(secret), settings.hf_namespace,
-                      settings.hf_repos['state'], role='state', write_token=token,
+    return _HubWriter(api if api is not None else p._HubApi(secret), namespace,
+                      name, role='state', write_token=token,
                       read_token=token, secret_values=lambda: p._loaded_secrets(settings, hf=True))
 
 
@@ -495,7 +490,8 @@ def _reconstruct(settings, api):
                 return rebuilt[rid]
             manifest = p._trusted_published_manifest(settings, store, rid)
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
+            ref = historical_hf_revision(manifest['hugging_face_revisions'], publisher.repo_id)
+            p._require(ref is not None, 'state_market_revision_missing')
             cache = settings.cache_dir / rid
             def load(name):
                 return download_bytes(publisher.api, publisher.repo_id, name,
@@ -600,7 +596,8 @@ def _reconstruct(settings, api):
             if not refs:
                 continue
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
+            ref = historical_hf_revision(manifest['hugging_face_revisions'], publisher.repo_id)
+            p._require(ref is not None, 'state_market_revision_missing')
             cache = settings.cache_dir / rid
             target = settings.snapshots_dir / rid
             hashes = {entry['path']: entry['sha256'] for entry in refs}
@@ -628,7 +625,7 @@ def pull(settings, *, api=None):
         # Never overwrite a working ledger or allow a partial restore to be saved.
         if root.exists() and any(root.iterdir()):
             raise StateBundleError('state_pull_requires_empty_root')
-        auth = state_auth.key(StateBundleError)
+        auth = state_auth.key(StateBundleError, required=settings.hf_namespace == 'kapanet-dev')
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
@@ -639,9 +636,8 @@ def pull(settings, *, api=None):
         staged = replace(settings, data_root=temp)
         try:
             index_payload = _read(writer, staged, head, INDEX)
-            index = validate_index(state_auth.verify(
-                index_payload, auth, writer.repo_id, StateBundleError,
-                historical_repos=_historical_state_repo_ids(writer.repo_id)))
+            body, _ = state_auth.verify_migrating(index_payload, auth, writer.repo_id, StateBundleError)
+            index = validate_index(body)
             if not _referenced(index) <= set(tree):
                 raise StateBundleError('state_pack_missing')
             _contents(writer, staged, head, index, destination=temp)
@@ -702,7 +698,7 @@ def _checkpoint(settings, writer, head, mode):
     _atomic_write(path, encoded({'repo': writer.repo_id, 'head': head, 'mode': mode}))
 
 
-def _write_head(settings, writer, mode):
+def _write_head(settings, writer, mode, *, auth=None):
     # Configuration may omit the market roles. Historical repo evidence and
     # the pinned remote tree are independent fences, including on initial push.
     market = settings.hf_repos.get('market')
@@ -713,18 +709,21 @@ def _write_head(settings, writer, mode):
     if 'manifests/release.json' in tree or any(n.startswith(('data/', 'manifests/coverage/',
                                                              'manifests/selection/')) for n in tree):
         raise StateBundleError('state_market_destination_refused')
-    _start_transfer(settings, writer, head, tree, mode)
+    legacy_repo = state_auth.legacy_signing_repo(writer.repo_id)
+    _start_transfer(settings, writer, head, tree, mode,
+                    legacy_repo=legacy_repo if auth is not None and INDEX in tree else None)
     _safe_path(settings.state_db)
     if not settings.state_db.is_file():
         raise StateBundleError('state_local_ledger_required')
     with StateStore(settings.state_db) as store:
         if store.s_bound(writer.repo_id) or store._connection.execute(
-                'SELECT 1 FROM repository_evidence WHERE repo_id=?', (writer.repo_id,)).fetchone():
+                'SELECT 1 FROM repository_evidence WHERE repo_id IN (?,?)',
+                (writer.repo_id, historical_hf_repo_alias(writer.repo_id))).fetchone():
             raise StateBundleError('state_market_destination_refused')
     return head, tree
 
 
-def _start_transfer(settings, writer, head, tree, mode):
+def _start_transfer(settings, writer, head, tree, mode, *, legacy_repo=None):
     receipt, checkpoint = (settings.data_root / name for name in (RECEIPT, CHECKPOINT))
     _safe_path(receipt)
     _safe_path(checkpoint)
@@ -739,7 +738,8 @@ def _start_transfer(settings, writer, head, tree, mode):
         bound = json.loads(receipt.read_bytes()) if receipt.exists() else {}
         if (not isinstance(bound, dict) or set(bound) not in (
                 {'repo', 'head'}, {'repo', 'head', 'index_digest'})
-                or bound.get('repo') != writer.repo_id or bound.get('head') != head):
+                or (bound['repo'] != writer.repo_id and (legacy_repo is None or bound['repo'] != legacy_repo))
+                or bound['head'] != head):
             raise StateBundleError('state_parent_changed')
     # Do not create a checkpoint until all local and remote preflights pass.
 
@@ -952,16 +952,17 @@ def _snapshot_sources(settings, directory, secrets):
 
 def push(settings, *, initial=False, repack=False, api=None):
     with exclusive(settings):
-        auth = state_auth.key(StateBundleError)
+        auth = state_auth.key(StateBundleError, required=settings.hf_namespace == 'kapanet-dev')
         writer = _writer(settings, api)
         if initial and repack:
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
-        head, tree = _write_head(settings, writer, mode)
-        previous = (validate_index(state_auth.verify(
-            _read(writer, settings, head, INDEX), auth, writer.repo_id, StateBundleError,
-            historical_repos=_historical_state_repo_ids(writer.repo_id)))
-                    if INDEX in tree else None)
+        head, tree = _write_head(settings, writer, mode, auth=auth)
+        previous, resign = None, False
+        if INDEX in tree:
+            body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
+                                                       auth, writer.repo_id, StateBundleError)
+            previous = validate_index(body)
         secrets = tuple(writer.secret_values())
         if auth is not None:
             secrets += (Secret(auth.hex()),)
@@ -1005,14 +1006,17 @@ def push(settings, *, initial=False, repack=False, api=None):
                     with _remote_stream(writer, settings, head, operation.path_in_repo,
                                         index['packs'][operation.path_in_repo]):
                         pass
-            if previous != index or (INDEX in tree and _read(writer, settings, head, INDEX) != encoded_index):
-                head = _commit(settings, writer, head, [CommitOperationAdd(
-                    path_in_repo=INDEX, path_or_fileobj=encoded_index)], mode)
-                _checked(_read(writer, settings, head, INDEX),
-                         {'sha256': digest(encoded_index), 'size': len(encoded_index)})
+            if resign or previous != index:
+                head = _commit_index(settings, writer, head, encoded_index, mode)
             _finish_transfer(settings, writer, head, index)
             return {'state': 'saved', 'commit_sha': head, 'files': len(files),
                     'packs': len(index['packs']), 'warnings': _warnings(index)}
+
+
+def _commit_index(settings, writer, head, payload, mode):
+    head = _commit(settings, writer, head, [CommitOperationAdd(path_in_repo=INDEX, path_or_fileobj=payload)], mode)
+    _checked(_read(writer, settings, head, INDEX), {'sha256': digest(payload), 'size': len(payload)})
+    return head
 
 
 def _referenced(index):
@@ -1031,18 +1035,21 @@ def _managed_object(name):
 def gc(settings, *, api=None):
     """Explicit current-tree GC only; never delete an index-referenced object."""
     with exclusive(settings):
-        auth = state_auth.key(StateBundleError)
+        auth = state_auth.key(StateBundleError, required=settings.hf_namespace == 'kapanet-dev')
         writer = _writer(settings, api)
-        head, tree = _write_head(settings, writer, 'gc')
+        head, tree = _write_head(settings, writer, 'gc', auth=auth)
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
-        index = validate_index(state_auth.verify(
-            _read(writer, settings, head, INDEX), auth, writer.repo_id, StateBundleError,
-            historical_repos=_historical_state_repo_ids(writer.repo_id)))
+        body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
+                                                   auth, writer.repo_id, StateBundleError)
+        index = validate_index(body)
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.
         _contents(writer, settings, head, index)
+        if resign:
+            # Preserve the exact authenticated body; only replace its repo-bound MAC.
+            head = _commit_index(settings, writer, head, state_auth.sign(body, auth, writer.repo_id), 'gc')
         referenced = _referenced(index)
         operations = [CommitOperationDelete(path_in_repo=name) for name in sorted(tree)
                       if _managed_object(name) and name not in referenced]

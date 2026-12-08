@@ -15,7 +15,7 @@
 
 ## 사전 조건
 
-Python 3.12와 `uv sync --locked --extra test`가 필요하다. 실제 호출은 운영자만 수행한다. Git 작업 트리가 깨끗한 커밋에서 테스트한 뒤 build한다. 자격증명은 설정의 상대 경로 또는 환경변수로 제공하고 출력·커밋하지 않는다. **HF 기본값은 private이다. 사용자 정책(2026-11-10)에 따라 market 역할만 명시적 public 설정이 가능하다.** GitHub 코드는 공개 대상이며 운영 데이터·자격증명은 저장소 밖의 로컬 `data_root` 및 자격증명 경로에 둔다. HF `pacappkor/kapa-market-data`는 public, `pacappkor/kapa-market-data-staging`은 private 검증용이다(2026-11-11 정책). knowledge-index, evals, property, matters는 private을 유지하고 raw·로그는 업로드하지 않는다. 실제 가시성과 설정이 다르면 어느 방향으로도 자동 변경하지 않고 거부한다.
+Python 3.12와 `uv sync --locked --extra test`가 필요하다. 실제 호출은 운영자만 수행한다. Git 작업 트리가 깨끗한 커밋에서 테스트한 뒤 build한다. 자격증명은 설정의 상대 경로 또는 환경변수로 제공하고 출력·커밋하지 않는다. **HF 기본값은 private이다. 사용자 정책(2026-11-10)에 따라 market 역할만 명시적 public 설정이 가능하다.** GitHub 코드는 공개 대상이며 운영 데이터·자격증명은 저장소 밖의 로컬 `data_root` 및 자격증명 경로에 둔다. HF `kapanet-dev/kapa-market-data`는 public, `kapanet-dev/kapa-market-data-staging`은 private 검증용이다(2026-11-11 정책). knowledge-index, evals, property, matters는 private을 유지하고 raw·로그는 업로드하지 않는다. 실제 가시성과 설정이 다르면 어느 방향으로도 자동 변경하지 않고 거부한다.
 
 설정 예시 (`../_kapa_data/runtime.config.json`, 경로는 이 파일 기준)
 
@@ -275,19 +275,42 @@ Public promotion applies destination-public tombstones after merging staging/pub
 ### GitHub 조직 전환 배포 관문
 
 2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
-2026-12-08 Hugging Face 조직도 `pacappkor`에서 `kapanet-dev`로 이름이 바뀌었다.
-카드의 데이터셋 링크는 설정된 HF namespace와 저장소 이름을 따른다. 운영 환경은
-main 전환 전까지 `pacappkor` 설정과 HF의 307 리디렉션을 임시로 사용한다. 전환 후에는
-`kapanet-dev/<dataset>`을 사용하며, 과거 manifest·ledger 증거는 기록된
-`pacappkor/<dataset>` ID 그대로 보존한다.
 
-- HF namespace 설정을 전환하기 전에 게시 스케줄러를 멈추고, 실행 중인 수집·게시와
-  이미 build된 작업을 모두 완료하거나 안전한 terminal 상태로 정리한다. `batch_publications`,
-  promotions, state transfer 체크포인트/journal에 미해결 replay가 없어야 한다. 설정을
-  작업 도중 바꾸지 않는다. 이후 현재 및 두 레거시 소유자의 매니페스트를 모두 읽는
-  바이너리를 배포 대상으로 확보한다. 별도 테스트 환경에서 과거 `pacappkor` manifest만
-  남은 상태의 조회·활성화·롤백과 새 `kapanet-dev` 게시를 검증한 뒤 namespace를 전환하고
-  스케줄러를 재개한다.
+### Hugging Face 네임스페이스 전환 (`pacappkor` → `kapanet-dev`)
+
+운영은 호환 런타임을 배포하고 아래 관문을 통과하기 전까지 `pacappkor` 설정과
+HF의 HTTP 307 리디렉션을 사용한다. 저장소 이름과 가시성은 변경하지 않는다.
+
+1. 스케줄러와 새 작업 접수를 중지한다. 기존 설정으로 실행 중·일시 정지·빌드 완료 작업을
+   게시·활성화까지 마치거나, 검토된 절차로 안전하게 종료한다. 운영 원장과 상태 번들을 백업한다.
+2. 모든 쓰기 프로세스가 종료됐고 `daily/pending-job.txt` 및 운영 래퍼의
+   pending 마커(`pending-job.txt`, `pending-stage.txt`)가 없으며,
+   원장의 `batch_publications`·`public_promotions`에 미처리 행이 없는지 확인한다(없는 테이블은 제외).
+   검증·업로드·활성화 대기 릴리스와 `preparing`·`operator-review` 등 미해결 유지보수 작업도 없어야 한다.
+   상태 전송 체크포인트(`.state-transfer.json`)가 남았으면 원래 설정으로 복구한다.
+   하나라도 남으면 전환하지 않으며, 마커·저널·원장을 직접 고쳐 통과하지 않는다.
+3. 검증된 main 런타임에서 `hugging_face.namespace`만 `kapanet-dev`로 바꾼다
+   (설정에 `hf_namespace`가 있으면 그 값이 우선한다). 새 ID에서 각 대상의 기존 HEAD와
+   가시성이 일치하는지 확인한다. 과거 게시 매니페스트·원장에는 기록된 ID와 SHA를 보존한다.
+   private 상태 번들은 전환 전에 서명돼 있어야 한다. 같은 인증 키로 확인하고,
+   다음 `state push`에서 새 ID로 재서명한다. 새 네임스페이스에서는 인증 키가 필수다.
+   인증 실패 시 작업을 중지하고 키·정확한 저장소·고정 리비전을 확인한다. 인증을 끄지 않는다.
+4. 새 설정에서 조회와 고정 리비전을 확인하되 스케줄러는 계속 중지한다. 운영 `ACTIVE`가 v2이면
+   새 `daily-run` 작업은 `layout_s_migration_required`로 중단된다. [S 레이아웃 전환](#s-layout-cutover-adr-0012)
+   절차에 따라 먼저 배포한 런타임의 정확한 커밋으로 정책의 fixture revision을 갱신한다.
+   그다음 새 설정으로 S 마이그레이션을 미리 검토하고, **별도 실행 승인**을 받은 뒤에만 적용한다.
+   검증된 S 릴리스를 명시적으로 활성화하여 `ACTIVE`가 `kapa-runtime-release/3`임을 확인하고,
+   해당 절차의 상태 전송 및 감독하 다음 작업 검증까지 마친 뒤 스케줄러를 재개한다.
+   승인이 없거나 검증이 실패하면 중지 상태를 유지한다. 전환 뒤 문제가 나면 작성자를 다시 멈추고
+   게시가 발생했는지 확인한다. 새 ID로 작성한 저널과 재서명한 상태 인덱스는 구 설정에서 복구하지
+   않는다. 네임스페이스를 되돌리거나 근거를 변경하지 말고 새 설정에서 복구한다.
+
+### 런타임 복귀 관문
+
+- 첫 `kapanet-dev` 게시 전에 게시 스케줄러를 멈추고, 현재 및 두 레거시 소유자의
+  매니페스트를 모두 읽는 바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서
+  레거시 매니페스트만 있는 상태와 새 소유자 키를 기록한 매니페스트가 활성화된 상태의
+  조회·활성화·롤백을 검증한 뒤 게시를 재개한다.
 - 첫 `kapanet-dev` 게시 이후에는 그 키를 읽지 못하는 구 리비전으로 복귀하지 않는다.
   `previous.json`이 구 형식이어도 롤백 중 현재 활성 매니페스트를 읽을 수 있어야 한다.
   확보한 호환 바이너리로만 복귀한다. 기존 매니페스트·공개 리비전·원장 근거를 고쳐
@@ -295,7 +318,10 @@ main 전환 전까지 `pacappkor` 설정과 HF의 307 리디렉션을 임시로 
 
 ## Explicit legacy publication attestation
 
-Never runs automatically. For a pre-digest published/active release, an operator may run:
+Never runs automatically. After the HF namespace cutover, a `pacappkor` ledger ID
+can be attested through its same-named `kapanet-dev` target at the original ledger
+SHA. The original ID remains part of the reconstructed manifest; a different
+dataset is rejected. For a pre-digest published/active release, an operator may run:
 
 ```sh
 kapa-runtime attest-legacy --config runtime.config.json --release-id release-11110-202510-2
@@ -459,7 +485,7 @@ and the configured `kapanet-dev/<sibling>` repositories. Every recorded revision
 a full 40-hex commit SHA; only the five supported workspace sibling repositories
 may record `null` when unavailable. Required-sibling presence and checkout/lock
 compatibility are administrative activation checks, not query-time checks.
-Legacy manifests with `kapanet/<name>` or `pacappkor/<name>` GitHub IDs remain
+Legacy manifests with `kapanet/<name>` or `kapanet-dev/<name>` GitHub IDs remain
 readable and eligible for activation and rollback with the same checkout and
 lock checks. Recorded keys and digests are not rewritten. All managed IDs in a
 manifest (runtime and siblings, including siblings recorded as `null`) must use

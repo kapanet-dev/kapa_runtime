@@ -18,19 +18,6 @@ from .snapshot import check_parent, materialize, published_digest
 from .spool import Spool
 
 
-def _bootstrap_card(paths, market_repo_id):
-    return ('---\nlicense: agpl-3.0\nconfigs:\n- config_name: default\n  data_files:\n  - split: train\n    path:\n'
-            + ''.join('    - ' + json.dumps(name) + '\n' for name in paths)
-            + '---\n# Cumulative bootstrap\n\n'
-            '> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.\n\n'
-            '> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*\n\n'
-            '## 라이선스\n\nKAPA 데이터셋의 편집·가공된 콘텐츠, 스키마, 매니페스트 및 카드는 AGPL-3.0-only로 제공됩니다. 원본 국토교통부 실거래가 공공데이터는 원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)을 따릅니다.\n\n'
-            '## 출처\n\n국토교통부 아파트 매매/전월세 실거래가 자료 (공공데이터포털).\n\n'
-            f'Dataset: [{market_repo_id}](https://huggingface.co/datasets/{market_repo_id})\n\n'
-            'Original observations, not new collection. Partial addresses; legal_verified=false. '
-            'See manifest for exact coverage.\n').encode()
-
-
 def _frozen_inputs(settings, data):
     if 'inputs_blob' not in data:  # Resume pre-spool, URL-free jobs too.
         return data
@@ -196,9 +183,8 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
             parts, sources = [], {}
             for rid in origins:
                 origin, selected = legacy_partitions(settings, store, rid)
-                p._require(p.same_historical_hf_repo_id(
-                    origin['hugging_face_revisions'][0]['repo_id'],
-                    parent['hugging_face_revisions'][0]['repo_id']), 'legacy_target_mismatch')
+                p._require(p.same_historical_hf_repo_id(origin['hugging_face_revisions'][0]['repo_id'],
+                           parent['hugging_face_revisions'][0]['repo_id']), 'legacy_target_mismatch')
                 parts.extend(selected)
                 for part in selected:
                     for entry in part['files']:
@@ -225,8 +211,10 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
                 coverage=coverage_for_partitions(parts, [{k: part[k] for k in
                     ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]))
             # No wildcard: the default viewer selects only the proven import inventory.
-            market_repo_id = f"{settings.hf_namespace}/{settings.hf_repos['market']}"
-            card = _bootstrap_card(sorted(sources), market_repo_id)
+            card = ('---\nconfigs:\n- config_name: default\n  data_files:\n  - split: train\n    path:\n'
+                    + ''.join('    - ' + json.dumps(name) + '\n' for name in sorted(sources))
+                    + '---\n# Cumulative bootstrap\n\nOriginal observations, not new collection. '
+                    'Partial addresses; legal_verified=false. See manifest for exact coverage.\n').encode()
             m['files'] = [dict(path='README.md', sha256=hashlib.sha256(card).hexdigest(), rows=0)]
             m = validate_manifest(m)
             data = dict(kind='bootstrap', explicit_imports=imports, imports=origins,
