@@ -9,6 +9,7 @@ import csv
 from hashlib import sha256
 import io
 
+from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone
 from .common import full_sha
 from .rone_collect import TABLES, json_bytes, json_doc, window
@@ -20,7 +21,8 @@ RONE = 'kapanet-dev/rone-stats'
 
 def _rone_cards(read, sha):
     manifest = json_doc(read('manifests/release.json').decode('utf-8'))
-    if manifest['dataset'] != RONE or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet':
+    if (not same_historical_hf_repo_id(manifest['dataset'], RONE)
+            or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet'):
         raise ValueError('unexpected_rone_release')
     entries = {entry['path']: entry for entry in manifest['files']}
     expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in TABLES)}
@@ -34,7 +36,10 @@ def _rone_cards(read, sha):
     if weeks[0] != entries['README.md']['period_start']:
         raise ValueError('invalid_window')
     args = tables, manifest['release_id'], weeks, manifest['format']
-    before, after = (rone.card(*args, rev).encode('utf-8') for rev in (None, sha))
+    # Reproduce the original template exactly, including pre-rename links.
+    original_namespace = manifest['dataset'].split('/')[0]
+    before, after = (rone.card(*args, rev, namespace=original_namespace).encode('utf-8')
+                     for rev in (None, sha))
     entry = entries['README.md']
     if entry['sha256'] != sha256(before).hexdigest():
         raise ValueError('card_digest_mismatch')
@@ -61,13 +66,14 @@ def _market_cards(read, sha):
 def finish_card_commit(repo, data_revision, *, read_at, commit):
     """Complete phase two only. A conflict/ambiguous result propagates; never rebase."""
     sha = full_sha(data_revision)
-    if repo not in (MARKET, RONE):
+    rone_recovery = same_historical_hf_repo_id(repo, RONE)
+    if repo != MARKET and not rone_recovery:
         raise ValueError('unexpected_stats_dataset')
 
     def read(path):
         return read_at(repo, sha, path)
 
-    render = _rone_cards if repo == RONE else _market_cards
+    render = _rone_cards if rone_recovery else _market_cards
     before, patch = render(read, sha)
     if read('README.md') != before:
         raise ValueError('not_the_expected_first_commit_card')

@@ -183,8 +183,8 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
             parts, sources = [], {}
             for rid in origins:
                 origin, selected = legacy_partitions(settings, store, rid)
-                p._require(origin['hugging_face_revisions'][0]['repo_id'] ==
-                           parent['hugging_face_revisions'][0]['repo_id'], 'legacy_target_mismatch')
+                p._require(p.same_historical_hf_repo_id(origin['hugging_face_revisions'][0]['repo_id'],
+                           parent['hugging_face_revisions'][0]['repo_id']), 'legacy_target_mismatch')
                 parts.extend(selected)
                 for part in selected:
                     for entry in part['files']:

@@ -18,11 +18,12 @@ from test_public_promotion import MultiRepoApi
 
 
 @pytest.fixture
-def publication(setup, monkeypatch):
-    settings = replace(setup, hf_namespace='owner', hf_repos={'market': 'data'},
+def publication(setup, monkeypatch, request):
+    namespace = getattr(request, 'param', 'owner')
+    settings = replace(setup, hf_namespace=namespace, hf_repos={'market': 'data'},
                        hf_visibilities={'market': 'public'})
     api = MultiRepoApi()
-    for repo, private in [('owner/data', False), ('owner/data-staging', True)]:
+    for repo, private in [(f'{namespace}/data', False), (f'{namespace}/data-staging', True)]:
         api.create_repo(repo, private=private)
     parent = a.p._read_manifest(settings.active_manifest)
     payloads = {f['path']: (settings.snapshots_dir / 'A' / f['path']).read_bytes()
@@ -35,8 +36,8 @@ def publication(setup, monkeypatch):
                                            for n, b in payloads.items()])
     parent['state'] = 'published'
     parent['github_revisions'] = {'kapanet-dev/kapa_runtime': 'a' * 40}
-    parent['hugging_face_revisions'] = [dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])]
-    parent['staging_revision'] = dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha'])
+    parent['hugging_face_revisions'] = [dict(repo_id=f'{namespace}/data', commit_sha=api.repos[f'{namespace}/data']['sha'])]
+    parent['staging_revision'] = dict(repo_id=f'{namespace}/data-staging', commit_sha=api.repos[f'{namespace}/data-staging']['sha'])
     dump_manifest(parent, settings.active_manifest)
     dump_manifest(parent, settings.manifests_dir / 'A.json')
     with StateStore(settings.state_db) as store:
@@ -47,7 +48,7 @@ def publication(setup, monkeypatch):
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
         name = settings.hf_repos['market']
-        return _HubWriter(api, 'owner', settings.hf_staging_names.get('market', name + '-staging') if staging else name, role='market',
+        return _HubWriter(api, settings.hf_namespace, settings.hf_staging_names.get('market', name + '-staging') if staging else name, role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -506,3 +507,67 @@ def test_remote_head_race(publication):
     with pytest.raises(PublishError):
         publish_batch(settings, job_id='B', api=api)
     assert len(api.commits) == 2
+
+
+@pytest.mark.parametrize('publication', ['pacappkor'], indirect=True)
+def test_pending_batch_journal_refuses_namespace_switch_before_hub_calls(publication, monkeypatch):
+    settings, api = publication
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as fault:
+        fault.setattr(api, 'create_commit', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            publish_batch(settings, job_id='B', api=api)
+    switched = replace(settings, hf_namespace='kapanet-dev')
+    def unexpected(*args, **kwargs):
+        pytest.fail('target refusal must precede all Hub calls')
+    with monkeypatch.context() as fault:
+        forbid_hub_writes(api, fault)
+        fault.setattr(api, 'repo_info', unexpected)
+        with pytest.raises(a.p.PipelineError, match='^publication_target_changed$'):
+            publish_batch(switched, job_id='B', api=api)
+    assert publish_batch(settings, job_id='B', api=api)['state'] == 'published'
+
+
+@pytest.mark.parametrize('publication', ['pacappkor', 'kapanet-dev'], indirect=True)
+def test_frozen_batch_card_uses_configured_namespace(publication):
+    settings, api = publication
+    assert publish_batch(settings, job_id='B', api=api)['state'] == 'published'
+    repo_id = f'{settings.hf_namespace}/data'
+    readme = api.repos[repo_id]['files']['README.md']
+    assert f'[{repo_id}](https://huggingface.co/datasets/{repo_id})'.encode() in readme
+    published = a.p._read_manifest(settings.manifests_dir / 'B.json')
+    assert next(entry['sha256'] for entry in published['files'] if entry['path'] == 'README.md') == hashlib.sha256(readme).hexdigest()
+
+
+@pytest.mark.parametrize('publication', ['pacappkor'], indirect=True)
+def test_after_cutover_baselines_activation_publication_and_rollback(publication, monkeypatch):
+    from kapa_runtime.releases.publish_s import _baseline
+
+    settings, api = publication
+    monkeypatch.setattr(a.p, '_verify_workspace', lambda *args: None)
+    published = publish_batch(settings, job_id='B', api=api)
+    before = (settings.manifests_dir / 'B.json').read_bytes()
+    for repo in tuple(api.repos):
+        new_repo = repo.replace('pacappkor/', 'kapanet-dev/', 1)
+        api.repos[new_repo] = api.repos.pop(repo)
+        for (rid, sha), tree in list(api.history.items()):
+            if rid == repo:
+                api.history[(new_repo, sha)] = tree
+    settings = replace(settings, hf_namespace='kapanet-dev')
+    assert publish_batch(settings, job_id='B', api=api) == published  # completed read, not replay
+    assert a.p.activate(settings, release_id='B', api=api, cumulative=True)['state'] == 'active'
+    assert settings.active_manifest.read_bytes() == before
+    with StateStore(settings.state_db) as store:
+        for staging in (False, True):
+            writer = a.p._publisher(settings, api, staging=staging)
+            tree, head, _ = _baseline(settings, store, writer)
+            assert tree == api.repos[writer.repo_id]['files']
+            assert head == api.repos[writer.repo_id]['sha']
+    with client() as http:
+        assert a.collect_batch(settings, job_id='C', client=http, clock=lambda: NOW)['state'] == 'validated'
+    assert publish_batch(settings, job_id='C', api=api)['state'] == 'published'
+    assert a.p.activate(settings, release_id='C', api=api, cumulative=True)['state'] == 'active'
+    assert a.p._read_manifest(settings.active_manifest)['hugging_face_revisions'][0]['repo_id'] == 'kapanet-dev/data'
+    assert a.p.rollback(settings, api=api, cumulative=True)['release_id'] == 'B'
+    assert settings.active_manifest.read_bytes() == before

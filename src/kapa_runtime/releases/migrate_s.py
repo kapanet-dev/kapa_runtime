@@ -14,7 +14,8 @@ import pyarrow.parquet as pq
 
 from . import layout_s as s
 from .activate import _atomic_write
-from .manifest import GITHUB_ORG, build_manifest, manifest_digest, dumps_manifest, relative_path
+from .manifest import (GITHUB_ORG, build_manifest, dumps_manifest, historical_hf_revision,
+                       manifest_digest, relative_path, same_historical_hf_repo_id)
 from .manifest_v2 import resolve_snapshot, key, KEY
 from .publish_s import _baseline, publish_s
 from .snapshot import _install_directory, materialize, check_parent, published_digest
@@ -71,7 +72,8 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             continue
         m = p._trusted_published_manifest(settings, store, row['release_id'])
         refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-        if not any(r['repo_id'] in (stage.repo_id, public.repo_id) for r in refs):
+        if not any(same_historical_hf_repo_id(r['repo_id'], target)
+                   for r in refs for target in (stage.repo_id, public.repo_id)):
             continue
         if m['schema_version'] == 'kapa-runtime-release/1':
             continue  # Original producer evidence is recovered only from its trusted v2 imports.
@@ -82,7 +84,8 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             if local.is_file():
                 return local.read_bytes()
             from .hf import download_bytes
-            ref = next(r for r in m['hugging_face_revisions'] if r['repo_id'] == public.repo_id)
+            ref = historical_hf_revision(m['hugging_face_revisions'], public.repo_id)
+            p._require(ref is not None, 'layout_s_origin_untrusted')
             return download_bytes(public.api, public.repo_id, name, revision=ref['commit_sha'],
                                   cache_dir=settings.cache_dir / 'layout-s-origins', token=public._read_token)
         resolved = resolve_snapshot(m, load)
@@ -155,7 +158,7 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
     template.update(release_kind='migration', parent_snapshot=dict(release_id=parent['release_id'],
         digest=manifest_digest(parent)), batch_scope={'declared_pairs': []})
     m, output = s.build(template, selected, resolved['coverage']['declared'], packs, pack_bytes, withdrawn=withdrawn)
-    notice = s.card(m, output.__getitem__)
+    notice = s.card(m, output.__getitem__, market_repo_id=a._public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     output['README.md'] = notice
     # Exact logical equality includes row identity, multiplicity, requested month and provenance.
@@ -325,8 +328,10 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
         if blocked:
             return blocked
         parent = p._read_manifest(settings.active_manifest)
-        from .batch import _load
+        from .batch import _check_replay_targets, _load
         journal = _load(store, release_id)
+        if journal is not None:
+            _check_replay_targets(settings, journal)
         p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
         if journal and journal.get('rollback_requested'):
             p._require(not dry_run, 'recovery_required')
@@ -340,7 +345,8 @@ def migrate_layout_s(settings, *, release_id, dry_run=True, apply=False, api=Non
             writer = p._publisher(settings, api, read_only=True)
             sha = final['hugging_face_revisions'][0]['commit_sha']
             p._require(writer.verify(sha, final, settings.cache_dir / 'layout-s-finalize',
-                                     evidence_store=store).passed, 'layout_s_finalization_unverified')
+                                     evidence_store=store, historical=journal is None).passed,
+                       'layout_s_finalization_unverified')
             writer._require_head(sha)
             if journal:
                 p._require(not dry_run, 'layout_s_migration_resume_required')

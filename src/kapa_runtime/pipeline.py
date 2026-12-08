@@ -32,7 +32,9 @@ from .registry import ServiceRegistry
 from .releases.activate import activate as replace_active, rollback as restore_previous
 from .releases.hf import _HubWriter, download_bytes
 from .releases import workspace as workspace_guard
-from .releases.manifest import GITHUB_ORG, build_manifest, dump_manifest, load_manifest as _decode_manifest, relative_path, manifest_digest, same_historical_hf_repo_id
+from .releases.manifest import (GITHUB_ORG, build_manifest, dump_manifest, historical_hf_revision,
+                                load_manifest as _decode_manifest, manifest_digest, relative_path,
+                                same_historical_hf_repo_id)
 from .storage.parquet import SCHEMA, schema_for, _safe_path, read_partition, write_partition
 from .storage.metadata import read_json, read_metadata
 from .storage.query import TransactionQuery
@@ -584,14 +586,17 @@ class _HubApi:
         return hf_hub_download(*args, **kwargs)
 
 
+def _market_repo_name(settings, *, staging=False):
+    name = settings.hf_repos.get('market')
+    return settings.hf_staging_names.get('market', name + '-staging') if staging and name else name
+
+
 def _publisher(settings, api=None, *, staging=False, restoration=None, read_only=False):
     secrets = _loaded_secrets(settings, hf=True, read_only=read_only)
     _require(bool(secrets), "secret_scan_set_required")
     hf_secret = load_secret("hugging_face_read" if read_only else "hugging_face_write", settings)
     read_secret = load_secret("hugging_face_read", settings)
-    name = settings.hf_repos.get("market")
-    if staging:
-        name = settings.hf_staging_names.get("market", name + "-staging")
+    name = _market_repo_name(settings, staging=staging)
     from .releases.verification import VerificationSession
     try:
         session = VerificationSession(settings.cache_dir / 'verified-content')
@@ -886,8 +891,8 @@ def _retained_repair(settings, store, repo_id, warnings):
     return repair
 
 
-def _check_batch_restore(store, rid, pending, target):
-    from .releases.batch import _load
+def _check_batch_restore(settings, store, rid, pending, target):
+    from .releases.batch import _check_replay_targets, _load
     con = store._connection
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' "
                                          "AND name IN ('batch_publications','collection_jobs')")}
@@ -904,6 +909,7 @@ def _check_batch_restore(store, rid, pending, target):
              manifest_digest(frozen) == json.loads(job[1]).get('snapshot_digest') and public.get('repo') == target and
              journal.get('restore') == pending['restore_inventory'] and
              journal.get('restore_digest') == pending.get('restore_digest'), 'public_restore_journal_mismatch')
+    _check_replay_targets(settings, journal)
     # Pre-deployment journals could overwrite the candidate receipt with a restore
     # SHA. This cannot be distinguished from a conflicting SHA by ledger inspection.
     if ('restored_from_sha' not in pending and isinstance(public.get('sha'), str) and
@@ -931,7 +937,7 @@ def _restore_public(settings, store, release_id, api, *, failure_code='public_pr
     expected = pending.get("public_commit_sha")
     _require(isinstance(expected, str) and re.fullmatch(r"[0-9a-fA-F]{40}", expected),
              "public_recovery_expected_head_required")
-    _check_batch_restore(store, release_id, pending, target)
+    _check_batch_restore(settings, store, release_id, pending, target)
     authority = store._restoration_authority(release_id, target)
     publisher = _publisher(settings, api, restoration=authority)
     if 'restore_inventory' in pending:
@@ -967,7 +973,7 @@ def _public_restore_inventory(settings, store, publisher):
     if settings.active_manifest.exists():
         pointer = _read_manifest(settings.active_manifest)
         old = _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
-        ref = next((r for r in old["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
+        ref = historical_hf_revision(old["hugging_face_revisions"], publisher.repo_id)
         _require(ref is not None, "public_restore_target_missing")
         # Current-branch verification below checks all owners together. Older
         # pinned active commits cannot contain later published partitions.
@@ -1270,7 +1276,8 @@ def _prepare_cumulative(settings, store, manifest, api, enabled):
     from .releases.snapshot import inventory, materialize
     root = settings.snapshots_dir / manifest['release_id']
     publisher = _publisher(settings, api, read_only=True)
-    ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
+    ref = historical_hf_revision(manifest['hugging_face_revisions'], publisher.repo_id)
+    _require(ref is not None, 'activation_revision_missing')
     def load(name):
         return download_bytes(publisher.api, publisher.repo_id, name, revision=ref['commit_sha'],
             cache_dir=settings.cache_dir / manifest['release_id'], token=publisher._read_token)
@@ -1311,10 +1318,11 @@ def activate(settings, *, release_id, api=None, cumulative=False):
             _trusted_published_manifest(settings, store, pointer["release_id"], path=settings.active_manifest)
         _verify_local(settings.snapshots_dir / release_id, m)
         publisher = _publisher(settings, api, read_only=True)
-        ref = next(r for r in m["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id))
+        ref = historical_hf_revision(m["hugging_face_revisions"], publisher.repo_id)
+        _require(ref is not None, 'activation_revision_missing')
         report = publisher.verify(ref["commit_sha"], m, settings.cache_dir / release_id,
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
-                                                                      as_of=release_id), evidence_store=store)
+                                                                      as_of=release_id), evidence_store=store, historical=True)
         _require_target_served_at_head(settings, store, publisher, m)
         _verify_workspace(settings, m)
         if supersedes is not None:
@@ -1356,11 +1364,11 @@ def rollback(settings, *, api=None, cumulative=False):
         row = store.get_release(previous["release_id"])
         _require(row is not None and row["state"] in ("published", "active"), "rollback_state_mismatch")
         publisher = _publisher(settings, api, read_only=True)
-        ref = next((r for r in previous["hugging_face_revisions"] if same_historical_hf_repo_id(r["repo_id"], publisher.repo_id)), None)
+        ref = historical_hf_revision(previous["hugging_face_revisions"], publisher.repo_id)
         _require(ref is not None, "rollback_revision_missing")
         report = publisher.verify(ref["commit_sha"], previous, settings.cache_dir / previous["release_id"],
                                   previous_files=_previous_repo_files(settings, store, publisher.repo_id,
-                                                                      as_of=previous['release_id']), evidence_store=store)
+                                                                      as_of=previous['release_id']), evidence_store=store, historical=True)
         _require(report.passed, "rollback_remote_verification_failed")
         _require_target_served_at_head(settings, store, publisher, previous)
         _verify_workspace(settings, previous)

@@ -28,7 +28,7 @@ def test_historical_hf_namespace_alias_is_narrow(repo_name):
     assert not same_historical_hf_repo_id("other/" + repo_name, f"kapanet-dev/{repo_name}")
 
 
-@pytest.mark.parametrize("name", ["", "a/b", "a b", "a\tb", " a", "a\n"])
+@pytest.mark.parametrize("name", ["", "a/b", "a b", "a\tb", " a", "a\n", ".", "..", "a\\b", "a:b", "a\0b"])
 def test_historical_hf_alias_rejects_malformed_names(name):
     assert not same_historical_hf_repo_id(f"pacappkor/{name}", f"kapanet-dev/{name}")
 

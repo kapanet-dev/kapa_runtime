@@ -80,9 +80,10 @@ class SApi(MultiRepoApi):
 
 
 @pytest.fixture
-def migration(setup, monkeypatch):
+def migration(setup, monkeypatch, request):
+    namespace = getattr(request, 'param', 'owner')
     monkeypatch.setattr(a, '_require_s_layout_for_new_job', REAL_LAYOUT_GUARD)
-    settings = replace(setup, hf_namespace='owner', hf_repos={'market': 'data'}, hf_visibilities={'market': 'public'})
+    settings = replace(setup, hf_namespace=namespace, hf_repos={'market': 'data'}, hf_visibilities={'market': 'public'})
     api = SApi()
     parent = a.p._read_manifest(settings.active_manifest)
     payloads = {f['path']: (settings.snapshots_dir / 'A' / f['path']).read_bytes()
@@ -90,12 +91,12 @@ def migration(setup, monkeypatch):
     payloads['README.md'] = b'fixture v2'
     parent['files'] = [dict(path='README.md', sha256=hashlib.sha256(payloads['README.md']).hexdigest(), rows=0)]
     (settings.snapshots_dir / 'A' / 'README.md').write_bytes(payloads['README.md'])
-    for repo, private in [('owner/data', False), ('owner/data-staging', True)]:
+    for repo, private in [(f'{namespace}/data', False), (f'{namespace}/data-staging', True)]:
         api.create_repo(repo, private=private)
         api.create_commit(repo, operations=[CommitOperationAdd(path_in_repo=n, path_or_fileobj=b) for n, b in payloads.items()])
     parent.update(state='published', github_revisions={f'{GITHUB_ORG}/kapa_runtime': 'a' * 40},
-        hugging_face_revisions=[dict(repo_id='owner/data', commit_sha=api.repos['owner/data']['sha'])],
-        staging_revision=dict(repo_id='owner/data-staging', commit_sha=api.repos['owner/data-staging']['sha']))
+        hugging_face_revisions=[dict(repo_id=f'{namespace}/data', commit_sha=api.repos[f'{namespace}/data']['sha'])],
+        staging_revision=dict(repo_id=f'{namespace}/data-staging', commit_sha=api.repos[f'{namespace}/data-staging']['sha']))
     dump_manifest(parent, settings.active_manifest)
     dump_manifest(parent, settings.manifests_dir / 'A.json')
     with StateStore(settings.state_db) as store:
@@ -105,7 +106,7 @@ def migration(setup, monkeypatch):
         store._connection.execute('UPDATE releases SET guard_evidence=? WHERE release_id=?',
                                   (json.dumps(row['guard_evidence']), 'A'))
     def writer(settings, api=None, *, staging=False, **kwargs):
-        return _HubWriter(api, 'owner', 'data-staging' if staging else 'data', role='market',
+        return _HubWriter(api, settings.hf_namespace, 'data-staging' if staging else 'data', role='market',
             expected_visibility='private' if staging else 'public',
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
@@ -248,6 +249,23 @@ def test_migration_preview_and_apply(migration):
     assert '총 **0행**' in card.decode('utf-8')
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
     assert a.p.query(settings, filters={'lawd_code': '11110'})['total'] == 0
+
+
+@pytest.mark.parametrize('migration', ['pacappkor'], indirect=True)
+def test_migrate_layout_s_after_namespace_cutover(migration):
+    settings, api = migration
+    for repo in tuple(api.repos):
+        current = repo.replace('pacappkor/', 'kapanet-dev/', 1)
+        api.repos[current] = api.repos.pop(repo)
+        for (rid, sha), tree in list(api.history.items()):
+            if rid == repo:
+                api.history[(current, sha)] = tree
+    settings = replace(settings, hf_namespace='kapanet-dev')
+    assert migrate_layout_s(settings, release_id='to-s', apply=True, api=api)['state'] == 'published'
+    assert a.p.activate(settings, release_id='to-s', cumulative=True, api=api)['state'] == 'active'
+    assert a.p._read_manifest(settings.active_manifest)['hugging_face_revisions'][0]['repo_id'] == 'kapanet-dev/data'
+    card = api.repos['kapanet-dev/data']['files']['README.md']
+    assert b'[kapanet-dev/data](https://huggingface.co/datasets/kapanet-dev/data)' in card
 
 
 @pytest.mark.parametrize('flags,apply', [([], False), (['--dry-run'], False), (['--apply'], True)])

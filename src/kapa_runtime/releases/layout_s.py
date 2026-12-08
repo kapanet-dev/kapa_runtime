@@ -777,9 +777,9 @@ def _card_date(value):
     return None
 
 
-def card(m, loader):
+def card(m, loader, *, market_repo_id=None):
     """Render the S card from validated selection metadata, without opening data files."""
-    from ..accumulation import lawd_reference
+    from ..accumulation import _market_card_link, lawd_reference
     from ..registry import ServiceRegistry
     from .workspace import _pinned_revision
 
@@ -814,6 +814,7 @@ def card(m, loader):
              '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
              '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다. '
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    lines.extend(_market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():

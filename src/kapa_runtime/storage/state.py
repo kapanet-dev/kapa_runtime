@@ -14,6 +14,7 @@ import re
 import sqlite3
 
 from kapa_runtime.models import Observation, ReleaseState
+from kapa_runtime.releases.manifest import historical_hf_repo_alias
 from .parquet import _safe_path
 
 # Terminal branches deliberately require a new release rather than skipping checks on retry.
@@ -234,9 +235,13 @@ class StateStore:
         return json.loads(row[0]) if row else None
 
     def bind_repository_attributes(self, repo_id, digest):
-        existing = self.repository_evidence(repo_id)
-        if existing is not None and existing["gitattributes_sha256"] != digest:
-            raise ValueError("repository_attributes_changed")
+        # An exact miss is not new trust when the same Hub repo has a durable
+        # pre-rename baseline. A stored null means confirmed absence, not a miss.
+        alias = historical_hf_repo_alias(repo_id)
+        for identifier in (repo_id,) if alias is None else (repo_id, alias):
+            existing = self.repository_evidence(identifier)
+            if existing is not None and existing["gitattributes_sha256"] != digest:
+                raise ValueError("repository_attributes_changed")
         self._connection.execute("INSERT OR IGNORE INTO repository_evidence VALUES (?,?)",
                                  (repo_id, _dump({"gitattributes_sha256": digest})))
 
@@ -290,7 +295,8 @@ class StateStore:
     def s_bound(self, repo):
         for table in ('layout_s_destinations', 'layout_s_retirements'):
             if (self._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-                    and self._connection.execute(f'SELECT 1 FROM {table} WHERE repo_id=? LIMIT 1', (repo,)).fetchone()):
+                    and self._connection.execute(f'SELECT 1 FROM {table} WHERE repo_id IN (?,?) LIMIT 1',
+                                                 (repo, historical_hf_repo_alias(repo))).fetchone()):
                 return True
         return False
 
