@@ -22,6 +22,20 @@ _OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
                         for name in WORKSPACE_SIBLINGS}
 
 
+def same_historical_hf_repo_id(stored, configured) -> bool:
+    if stored == configured:
+        return True
+    if not isinstance(stored, str) or not isinstance(configured, str):
+        return False
+    if (not re.fullmatch(r"[^/\s]+/[^/\s]+", stored)
+            or not re.fullmatch(r"[^/\s]+/[^/\s]+", configured)):
+        return False
+    old_owner, old_name = stored.split("/", 1)
+    new_owner, new_name = configured.split("/", 1)
+    return old_name == new_name and (old_owner, new_owner) in (
+        ("pacappkor", "kapanet-dev"), ("kapanet-dev", "pacappkor"))
+
+
 class ManifestError(ValueError):
     """Invalid release contract."""
 

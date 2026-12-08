@@ -29,11 +29,13 @@ def sign(payload, secret, repo):
     return payload[:-1] + b',"state_hmac":"' + _mac(payload, secret, repo) + b'"}'
 
 
-def verify(payload, secret, repo, error):
+def verify(payload, secret, repo, error, *, historical_repos=()):
     match = _TRAILER.search(payload)
     if secret is not None and match is not None:
         body = payload[:match.start()] + b'}'
-        if hmac.compare_digest(match[1], _mac(body, secret, repo)):
+        if any(isinstance(candidate, str)
+               and hmac.compare_digest(match[1], _mac(body, secret, candidate))
+               for candidate in (repo, *historical_repos)):
             return body
     if secret is None and match is None:
         return payload

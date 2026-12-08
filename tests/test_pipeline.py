@@ -255,7 +255,7 @@ def test_public_market_explicit_and_mismatch(settings):
     from huggingface_hub import DatasetCard
     metadata = DatasetCard(card).data.to_dict()
     assert metadata['license'] == 'agpl-3.0'
-    assert 'license_name' not in metadata and 'license_link' not in metadata
+    assert set(metadata) == {'license', 'language', 'pretty_name', 'tags'}
     assert metadata['language'] == ['ko']
     assert metadata['tags'] == ['real-estate', 'transactions', 'korea']
     assert '이용허락범위 제한 없음' in card.split('## 출처', 1)[1]
@@ -263,7 +263,7 @@ def test_public_market_explicit_and_mismatch(settings):
     assert '원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)' in card
     assert '비공식 프로젝트입니다.' in card
     assert 'not affiliated with or endorsed by HRDK' in card
-    assert 'https://huggingface.co/datasets/kapanet-dev/kapa-market-data' in card
+    assert 'https://huggingface.co/datasets/owner/data' in card
     assert 'pacappkor' not in card
     assert "Private" not in card
     for expected in ("## 출처", "15126469/openapi.do", "15126474/openapi.do", "## 수집 범위",
@@ -277,6 +277,22 @@ def test_public_market_explicit_and_mismatch(settings):
     assert p.publish(settings, release_id="r1", api=api)["state"] == "published"
     p.activate(settings, release_id="r1", api=api)
     assert p.query(settings, filters={})["total"] == 2
+
+
+def test_repository_attribute_baseline_uses_historical_identity(settings):
+    from kapa_runtime.pipeline import _bind_public_repository_attributes, PipelineError
+    old_id, new_id = 'pacappkor/kapa-market-data', 'kapanet-dev/kapa-market-data'
+    with StateStore(settings.state_db) as store:
+        store.bind_repository_attributes(old_id, 'a' * 64)
+        _bind_public_repository_attributes(store, new_id, 'a' * 64, {old_id})
+        assert store.repository_evidence(new_id) is None
+        with pytest.raises(PipelineError, match='repository_attributes_changed'):
+            _bind_public_repository_attributes(store, new_id, None, {old_id})
+
+    with StateStore(settings.state_db.parent / 'missing.sqlite3') as missing:
+        with pytest.raises(PipelineError, match='repository_attributes_baseline_missing'):
+            _bind_public_repository_attributes(missing, new_id, 'a' * 64, {old_id})
+        assert missing.repository_evidence(new_id) is None
 
 
 def test_public_terms_rechecked_before_upload(settings):

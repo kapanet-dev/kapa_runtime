@@ -21,7 +21,7 @@ from .credentials import Secret, load_secret
 from .releases.activate import _atomic_write
 from .releases import hf as hub
 from .releases.hf import _HubWriter, download_bytes, scan_secret_payload
-from .releases.manifest import manifest_digest, relative_path
+from .releases.manifest import manifest_digest, relative_path, same_historical_hf_repo_id
 from .releases.manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .releases.snapshot import _install_directory, materialize
 from .storage.parquet import _safe_path
@@ -41,6 +41,15 @@ PACK_PATH = re.compile(r'blobs/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})\.pack'
 ROOTS = {'state', 'accumulation', 'staging', 'manifests', 'daily'}
 INDEX = 'state-index.json'
 RECEIPT = '.state-parent.json'
+
+
+def _historical_state_repo_ids(repo_id):
+    if not isinstance(repo_id, str) or '/' not in repo_id:
+        return ()
+    owner, name = repo_id.split('/', 1)
+    other = {'pacappkor': 'kapanet-dev', 'kapanet-dev': 'pacappkor'}.get(owner)
+    candidate = f'{other}/{name}' if other else None
+    return (candidate,) if candidate and same_historical_hf_repo_id(candidate, repo_id) else ()
 
 
 class StateBundleError(p.PipelineError):
@@ -486,7 +495,7 @@ def _reconstruct(settings, api):
                 return rebuilt[rid]
             manifest = p._trusted_published_manifest(settings, store, rid)
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
             cache = settings.cache_dir / rid
             def load(name):
                 return download_bytes(publisher.api, publisher.repo_id, name,
@@ -591,7 +600,7 @@ def _reconstruct(settings, api):
             if not refs:
                 continue
             publisher = p._publisher(settings, api, read_only=True)
-            ref = next(r for r in manifest['hugging_face_revisions'] if r['repo_id'] == publisher.repo_id)
+            ref = next(r for r in manifest['hugging_face_revisions'] if same_historical_hf_repo_id(r['repo_id'], publisher.repo_id))
             cache = settings.cache_dir / rid
             target = settings.snapshots_dir / rid
             hashes = {entry['path']: entry['sha256'] for entry in refs}
@@ -630,7 +639,9 @@ def pull(settings, *, api=None):
         staged = replace(settings, data_root=temp)
         try:
             index_payload = _read(writer, staged, head, INDEX)
-            index = validate_index(state_auth.verify(index_payload, auth, writer.repo_id, StateBundleError))
+            index = validate_index(state_auth.verify(
+                index_payload, auth, writer.repo_id, StateBundleError,
+                historical_repos=_historical_state_repo_ids(writer.repo_id)))
             if not _referenced(index) <= set(tree):
                 raise StateBundleError('state_pack_missing')
             _contents(writer, staged, head, index, destination=temp)
@@ -947,8 +958,9 @@ def push(settings, *, initial=False, repack=False, api=None):
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
         head, tree = _write_head(settings, writer, mode)
-        previous = (validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
-                                                     auth, writer.repo_id, StateBundleError))
+        previous = (validate_index(state_auth.verify(
+            _read(writer, settings, head, INDEX), auth, writer.repo_id, StateBundleError,
+            historical_repos=_historical_state_repo_ids(writer.repo_id)))
                     if INDEX in tree else None)
         secrets = tuple(writer.secret_values())
         if auth is not None:
@@ -993,7 +1005,7 @@ def push(settings, *, initial=False, repack=False, api=None):
                     with _remote_stream(writer, settings, head, operation.path_in_repo,
                                         index['packs'][operation.path_in_repo]):
                         pass
-            if previous != index:
+            if previous != index or (INDEX in tree and _read(writer, settings, head, INDEX) != encoded_index):
                 head = _commit(settings, writer, head, [CommitOperationAdd(
                     path_in_repo=INDEX, path_or_fileobj=encoded_index)], mode)
                 _checked(_read(writer, settings, head, INDEX),
@@ -1024,8 +1036,9 @@ def gc(settings, *, api=None):
         head, tree = _write_head(settings, writer, 'gc')
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
-        index = validate_index(state_auth.verify(_read(writer, settings, head, INDEX),
-                                                 auth, writer.repo_id, StateBundleError))
+        index = validate_index(state_auth.verify(
+            _read(writer, settings, head, INDEX), auth, writer.repo_id, StateBundleError,
+            historical_repos=_historical_state_repo_ids(writer.repo_id)))
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.

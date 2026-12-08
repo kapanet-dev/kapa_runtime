@@ -379,6 +379,12 @@ class TestRone(unittest.TestCase):
         sha = 'd' * 40
         b.build(self.raw, plain)
         b.build(self.raw, pinned, card_data_revision=sha)
+        # Simulate the immutable first commit made before the HF org rename.
+        for directory in (plain, pinned):
+            manifest_path = directory / 'manifests/release.json'
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest['dataset'] = 'pacappkor/rone-stats'
+            manifest_path.write_bytes(card_commit.json_bytes(manifest))
         self.raw.rename(self.work / 'private-offline')
         calls = []
         head = 'c' * 40  # Another writer advanced between phases.

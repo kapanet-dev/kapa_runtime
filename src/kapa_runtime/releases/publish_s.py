@@ -30,20 +30,25 @@ def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
     manifests = []
     if pinned is not None:
         manifest, ref = pinned
-        p._require(ref == dict(repo_id=writer.repo_id, commit_sha=head), 'layout_s_parent_head_changed')
+        p._require(isinstance(ref, dict) and ref.get('commit_sha') == head
+                       and p.same_historical_hf_repo_id(ref.get('repo_id'), writer.repo_id),
+                       'layout_s_parent_head_changed')
         manifests.append(manifest)
     else:
         for row in store.list_releases():
             if row['state'] in ('published', 'active'):
                 m = p._trusted_published_manifest(settings, store, row['release_id'])
                 refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-                if any(r['repo_id'] == writer.repo_id for r in refs):
+                if any(p.same_historical_hf_repo_id(r['repo_id'], writer.repo_id) for r in refs):
                     manifests.append(m)
     cache = settings.cache_dir / 'layout-s-baseline'
     for m in reversed(manifests):
         candidate = copy.deepcopy(m)
-        candidate['hugging_face_revisions'] = [dict(repo_id=writer.repo_id, commit_sha=head)]
-        report = writer.verify(head, candidate, cache, previous_files=retained, evidence_store=store)
+        historical_ref = next(r for r in candidate['hugging_face_revisions']
+                              if p.same_historical_hf_repo_id(r['repo_id'], writer.repo_id))
+        candidate['hugging_face_revisions'] = [dict(repo_id=historical_ref['repo_id'], commit_sha=head)]
+        report = writer.verify(head, candidate, cache, previous_files=retained, evidence_store=store,
+                               allow_historical_repo_id=True)
         if report.passed:
             payloads = {}
             for name, sha, version in report.verified_inventory:

@@ -11,6 +11,7 @@ import io
 
 from . import market, rone
 from .common import full_sha
+from ..releases.manifest import same_historical_hf_repo_id
 from .rone_collect import TABLES, json_bytes, json_doc, window
 
 
@@ -20,7 +21,8 @@ RONE = 'pacappkor/rone-stats'
 
 def _rone_cards(read, sha):
     manifest = json_doc(read('manifests/release.json').decode('utf-8'))
-    if manifest['dataset'] != RONE or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet':
+    if (not same_historical_hf_repo_id(manifest['dataset'], RONE)
+            or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet'):
         raise ValueError('unexpected_rone_release')
     entries = {entry['path']: entry for entry in manifest['files']}
     expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in TABLES)}

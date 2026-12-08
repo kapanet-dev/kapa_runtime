@@ -543,6 +543,35 @@ def test_authenticated_state_roundtrip_and_wrong_key_rejected(state, monkeypatch
     assert not refused.data_root.exists()
 
 
+def test_historical_state_hmac_reads_old_repo_and_rewrites_new_binding(state, monkeypatch):
+    settings, api = state
+    monkeypatch.setenv(b.state_auth.ENV, 'ab' * 32)
+    old_id, new_id = 'pacappkor/state', 'kapanet-dev/state'
+    repo = api.repos.pop('owner/state')
+    api.repos[old_id] = repo
+    for (rid, sha), files in list(api.history.items()):
+        if rid == 'owner/state':
+            api.history.pop((rid, sha))
+            api.history[(old_id, sha)] = files
+    old_settings = replace(settings, hf_namespace='pacappkor')
+    b.push(old_settings, initial=True, api=api)
+    api.repos[new_id] = api.repos.pop(old_id)
+    for (rid, sha), files in list(api.history.items()):
+        if rid == old_id:
+            api.history.pop((rid, sha))
+            api.history[(new_id, sha)] = files
+    new_settings = replace(old_settings, hf_namespace='kapanet-dev',
+                           data_root=settings.data_root.parent / 'renamed-state')
+    assert b.pull(new_settings, api=api)['state'] == 'restored'
+    b.push(new_settings, api=api)
+    head = api.repos[new_id]['sha']
+    payload = api.history[(new_id, head)][b.INDEX]
+    key = bytes.fromhex('ab' * 32)
+    assert b.state_auth.verify(payload, key, new_id, b.StateBundleError)
+    with pytest.raises(b.StateBundleError, match='state_index_authentication_failed'):
+        b.state_auth.verify(payload, key, old_id, b.StateBundleError)
+
+
 def test_authenticated_reader_refuses_unsigned_state(state, monkeypatch):
     settings, api = state
     monkeypatch.delenv(b.state_auth.ENV, raising=False)

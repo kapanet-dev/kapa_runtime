@@ -14,7 +14,8 @@ import pyarrow.parquet as pq
 
 from . import layout_s as s
 from .activate import _atomic_write
-from .manifest import GITHUB_ORG, build_manifest, manifest_digest, dumps_manifest, relative_path
+from .manifest import (GITHUB_ORG, build_manifest, manifest_digest, dumps_manifest,
+                       relative_path, same_historical_hf_repo_id)
 from .manifest_v2 import resolve_snapshot, key, KEY
 from .publish_s import _baseline, publish_s
 from .snapshot import _install_directory, materialize, check_parent, published_digest
@@ -71,7 +72,8 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             continue
         m = p._trusted_published_manifest(settings, store, row['release_id'])
         refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-        if not any(r['repo_id'] in (stage.repo_id, public.repo_id) for r in refs):
+        if not any(same_historical_hf_repo_id(r['repo_id'], candidate)
+                   for r in refs for candidate in (stage.repo_id, public.repo_id)):
             continue
         if m['schema_version'] == 'kapa-runtime-release/1':
             continue  # Original producer evidence is recovered only from its trusted v2 imports.
@@ -82,7 +84,8 @@ def prepare(settings, store, parent, root, *, release_id, api, created_at=None):
             if local.is_file():
                 return local.read_bytes()
             from .hf import download_bytes
-            ref = next(r for r in m['hugging_face_revisions'] if r['repo_id'] == public.repo_id)
+            ref = next(r for r in m['hugging_face_revisions']
+                      if same_historical_hf_repo_id(r['repo_id'], public.repo_id))
             return download_bytes(public.api, public.repo_id, name, revision=ref['commit_sha'],
                                   cache_dir=settings.cache_dir / 'layout-s-origins', token=public._read_token)
         resolved = resolve_snapshot(m, load)

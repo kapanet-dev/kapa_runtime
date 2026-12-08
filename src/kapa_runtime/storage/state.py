@@ -233,6 +233,10 @@ class StateStore:
         row = self._connection.execute("SELECT data FROM repository_evidence WHERE repo_id=?", (repo_id,)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def repository_evidence_items(self):
+        return [(repo_id, json.loads(data)) for repo_id, data in
+                self._connection.execute('SELECT repo_id,data FROM repository_evidence ORDER BY repo_id')]
+
     def bind_repository_attributes(self, repo_id, digest):
         existing = self.repository_evidence(repo_id)
         if existing is not None and existing["gitattributes_sha256"] != digest:

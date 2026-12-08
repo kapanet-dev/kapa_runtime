@@ -275,12 +275,17 @@ Public promotion applies destination-public tombstones after merging staging/pub
 ### GitHub 조직 전환 배포 관문
 
 2026-12-07 GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
-Hugging Face의 `pacappkor` 경로는 변경하지 않는다.
+2026-12-08 Hugging Face 조직도 `pacappkor`에서 `kapanet-dev`로 이름이 바뀌었다.
+새 카드와 링크는 `kapanet-dev/<dataset>`을 표시하고, 과거 manifest·ledger 증거는
+기록된 `pacappkor/<dataset>` ID 그대로 보존한다.
 
-- 첫 `kapanet-dev` 게시 전에 게시 스케줄러를 멈추고, 현재 및 두 레거시 소유자의
-  매니페스트를 모두 읽는 바이너리를 복귀 대상으로 확보한다. 별도 테스트 환경에서
-  레거시 매니페스트만 있는 상태와 새 소유자 키를 기록한 매니페스트가 활성화된 상태의
-  조회·활성화·롤백을 검증한 뒤 게시를 재개한다.
+- HF namespace 설정을 전환하기 전에 게시 스케줄러를 멈추고, 실행 중인 수집·게시와
+  이미 build된 작업을 모두 완료하거나 안전한 terminal 상태로 정리한다. `batch_publications`,
+  promotions, state transfer 체크포인트/journal에 미해결 replay가 없어야 한다. 설정을
+  작업 도중 바꾸지 않는다. 이후 현재 및 두 레거시 소유자의 매니페스트를 모두 읽는
+  바이너리를 배포 대상으로 확보한다. 별도 테스트 환경에서 과거 `pacappkor` manifest만
+  남은 상태의 조회·활성화·롤백과 새 `kapanet-dev` 게시를 검증한 뒤 namespace를 전환하고
+  스케줄러를 재개한다.
 - 첫 `kapanet-dev` 게시 이후에는 그 키를 읽지 못하는 구 리비전으로 복귀하지 않는다.
   `previous.json`이 구 형식이어도 롤백 중 현재 활성 매니페스트를 읽을 수 있어야 한다.
   확보한 호환 바이너리로만 복귀한다. 기존 매니페스트·공개 리비전·원장 근거를 고쳐

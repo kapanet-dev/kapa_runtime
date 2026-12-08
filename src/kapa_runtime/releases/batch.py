@@ -297,6 +297,11 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         p._require(a.digest(data['plan']) == data['plan_digest'], 'frozen_plan_changed')
         journal = _load(store, job_id)
         release = store.get_release(job_id)
+        public_target = settings.hf_namespace + '/' + settings.hf_repos['market']
+        if not dry_run and journal is None and release and release['state'] in ('published', 'active'):
+            prior = p._trusted_published_manifest(settings, store, job_id)
+            p._require(any(p.same_historical_hf_repo_id(ref['repo_id'], public_target)
+                           for ref in prior['hugging_face_revisions']), 'publication_target_changed')
         if journal and release and release['state'] in ('published', 'active'):
             final = p._trusted_published_manifest(settings, store, job_id)
             p._require(final == journal.get('final_manifest'), 'publication_ledger_conflict')

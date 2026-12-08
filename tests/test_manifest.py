@@ -7,7 +7,7 @@ import pytest
 
 from kapa_runtime.releases.manifest import (
     ManifestError, build_manifest, dump_manifest, dumps_manifest, load_manifest,
-    loads_manifest, manifest_digest, validate_manifest,
+    loads_manifest, manifest_digest, same_historical_hf_repo_id, validate_manifest,
 )
 
 
@@ -16,6 +16,21 @@ def candidate(state="draft"):
                           github_revisions={"owner/code": "a" * 40},
                           hugging_face_revisions=[{"repo_id": "owner/data", "commit_sha": "b" * 40}],
                           files=[{"path": "data.json", "sha256": hashlib.sha256(b"{}").hexdigest(), "rows": 0}])
+
+
+@pytest.mark.parametrize('stored, configured, expected', [
+    ('pacappkor/data', 'kapanet-dev/data', True),
+    ('kapanet-dev/data', 'pacappkor/data', True),
+    ('kapanet-dev/data', 'kapanet-dev/data', True),
+    ('pacappkor/other', 'kapanet-dev/data', False),
+    ('pacappkor/data', 'kapanet-dev/other', False),
+    ('pacappkor/data/extra', 'kapanet-dev/data/extra', False),
+    ('pacappkor/data name', 'kapanet-dev/data name', False),
+    (3, 3, True),
+    (3, '3', False),
+])
+def test_historical_hf_alias_is_exact_and_well_formed(stored, configured, expected):
+    assert same_historical_hf_repo_id(stored, configured) is expected
 
 
 @pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])

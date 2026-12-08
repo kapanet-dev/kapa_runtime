@@ -21,7 +21,8 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from huggingface_hub.errors import RepositoryNotFoundError
 
 from . import file_payload as fp
-from .manifest import SHA, _parse_manifest_json, manifest_digest, relative_path, validate_manifest
+from .manifest import (SHA, _parse_manifest_json, manifest_digest, relative_path,
+                      same_historical_hf_repo_id, validate_manifest)
 
 
 class PublishError(ValueError):
@@ -984,15 +985,19 @@ class _HubWriter:
                 self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
-               previous_files=(), evidence_store=None) -> VerificationReport:
+               previous_files=(), evidence_store=None, allow_historical_repo_id=False) -> VerificationReport:
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
         schema_for(m["data_schema_version"])
         if not isinstance(commit_sha, str) or not SHA.fullmatch(commit_sha):
             raise PublishError("Verification requires a full commit SHA")
         refs = {(r["repo_id"], r["commit_sha"]) for r in m["hugging_face_revisions"]}
-        if (self.repo_id, commit_sha) not in refs:
+        bound_refs = [ref for ref in refs if ref == (self.repo_id, commit_sha)
+                      or (allow_historical_repo_id and ref[1] == commit_sha
+                          and same_historical_hf_repo_id(ref[0], self.repo_id))]
+        if len(bound_refs) != 1:
             raise PublishError("Revision is not bound to this manifest")
+        verified_repo_id = bound_refs[0][0]
         checked, errors = [], []
         inventory = {}
         is_s = m['schema_version'] == 'kapa-runtime-release/3'
@@ -1066,7 +1071,13 @@ class _HubWriter:
                 if digest is not None:
                     raise PublishError("Durable repository evidence required")
             else:
-                evidence_store.bind_repository_attributes(self.repo_id, digest)
+                if verified_repo_id == self.repo_id:
+                    evidence_store.bind_repository_attributes(self.repo_id, digest)
+                else:
+                    historical = evidence_store.repository_evidence(verified_repo_id)
+                    if (historical is None
+                            or historical.get('gitattributes_sha256') != digest):
+                        raise PublishError('Historical repository baseline is missing or changed')
         except Exception:
             errors.append("gitattributes_verification_failed")
         sample_candidates = {entry['path'] for entry in selected
@@ -1125,6 +1136,6 @@ class _HubWriter:
                     errors.append('layout_s_logical_verification_failed')
         if not errors and set(inventory) != set(remote):
             errors.append("incomplete_verified_inventory")
-        return VerificationReport(manifest_digest(m), ((self.repo_id, commit_sha),),
+        return VerificationReport(manifest_digest(m), ((verified_repo_id, commit_sha),),
                                   tuple(checked), tuple(errors),
                                   tuple((name, digest, version) for name, (digest, version) in sorted(inventory.items())))

@@ -214,7 +214,7 @@ def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch):
     monkeypatch.setattr('kapa_runtime.pipeline._loaded_secrets', lambda *a, **k: [])
     a = root()
     a.update(state='published', github_revisions={'test/runtime': 'a' * 40},
-             hugging_face_revisions=[{'repo_id': 'test/repo', 'commit_sha': 'b' * 40}])
+             hugging_face_revisions=[{'repo_id': 'pacappkor/market', 'commit_sha': 'b' * 40}])
     b = assemble(a, 'B', partitions('B', '26110'), {'A': a})
     b.update(state='published', github_revisions=a['github_revisions'],
              hugging_face_revisions=a['hugging_face_revisions'])
@@ -231,20 +231,20 @@ def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch):
                 store.transition_release(m['release_id'], state, evidence)
             dump_manifest(m, settings.manifests_dir / (m['release_id'] + '.json'))
         dump_manifest(c, settings.active_manifest)
-        owners, _ = _retained_owners(settings, store, 'test/repo')
+        owners, _ = _retained_owners(settings, store, 'kapanet-dev/market')
         old = a['selected_partitions'][0]['files'][0]['path']
         assert owners[old][0] == 'A'
         assert owners[old][2] == a['selected_partitions'][0]['files'][0]
         from kapa_runtime.pipeline import _retained_repair
         from kapa_runtime.releases.hf import PublishError
         with pytest.raises(PublishError, match='immutable_retained'):
-            _retained_repair(settings, store, 'test/repo', [])(old, [owners[old][2]])
-        store._record_serving_removal('A', old, 'test/repo')
+            _retained_repair(settings, store, 'kapanet-dev/market', [])(old, [owners[old][2]])
+        store._record_serving_removal('A', old, 'pacappkor/market')
         tombstones = set()
-        owners, _ = _retained_owners(settings, store, 'test/repo', tombstones=tombstones)
+        owners, _ = _retained_owners(settings, store, 'kapanet-dev/market', tombstones=tombstones)
         assert old not in owners and old in tombstones
         assert old not in {f['path'] for f in _promotion_retained_files(
-            settings, store, 'test/staging', 'test/repo')}
+            settings, store, 'test/staging', 'kapanet-dev/market')}
 
 
 @pytest.mark.parametrize('withdrawn', [False, True])

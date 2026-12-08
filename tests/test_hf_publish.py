@@ -293,6 +293,22 @@ def test_revision_pinned_hash_check(tmp_path):
         publisher.verify("main", m, tmp_path)
 
 
+def test_historical_repo_verification_is_opt_in_and_preserves_binding(tmp_path):
+    api = FakeHfApi()
+    api.files = {'data.json': b'{}'}
+    manifest = manifest_for(api.files)
+    manifest['hugging_face_revisions'][0]['repo_id'] = 'pacappkor/data'
+    writer = _HubWriter(api, 'kapanet-dev', 'data', role='market', secret_values=lambda: [FakeSecret()])
+    with pytest.raises(PublishError, match='Revision is not bound'):
+        writer.verify('b' * 40, manifest, tmp_path / 'strict')
+    report = writer.verify('b' * 40, manifest, tmp_path / 'historical', allow_historical_repo_id=True)
+    assert report.passed
+    assert report.revisions == (('pacappkor/data', 'b' * 40),)
+    other = _HubWriter(api, 'kapanet-dev', 'other', role='market', secret_values=lambda: [FakeSecret()])
+    with pytest.raises(PublishError, match='Revision is not bound'):
+        other.verify('b' * 40, manifest, tmp_path / 'wrong', allow_historical_repo_id=True)
+
+
 def test_parquet_row_count(tmp_path):
     source = tmp_path / "part.parquet"
     from kapa_runtime.storage.parquet import SCHEMA
