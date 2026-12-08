@@ -21,7 +21,7 @@ def candidate(state="draft"):
 @pytest.mark.parametrize("repo_name", ["kapa-market-data", "kapa-market-data-staging", "kapa-runtime-state"])
 def test_historical_hf_namespace_alias_is_narrow(repo_name):
     assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"kapanet-dev/{repo_name}")
-    assert not same_historical_hf_repo_id("pacappkor/other", "kapanet-dev/other")
+    assert not same_historical_hf_repo_id("pacappkor/other", f"kapanet-dev/{repo_name}")
     assert same_historical_hf_repo_id(f"pacappkor/{repo_name}", f"kapanet-dev/{repo_name}")
     assert same_historical_hf_repo_id(f"kapanet-dev/{repo_name}", f"pacappkor/{repo_name}")
     assert not same_historical_hf_repo_id(f"pacappkor/{repo_name}", "kapanet-dev/other")
