@@ -543,3 +543,67 @@ def test_retained_v2_child_rejects_v1_producer(tmp_path, monkeypatch):
     with pytest.raises(PipelineError, match='^retained_origin_untrusted$') as exc:
         _retained_owners(settings, store, 'test/repo')
     assert exc.value.error_code == 'retained_origin_untrusted'
+
+
+def test_retained_v1_observation_without_selections_raises_keyerror(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from kapa_runtime.pipeline import _retained_owners
+    from kapa_runtime.releases.manifest import build_manifest
+
+    entry = partitions('legacy')[0]['files'][0]
+    manifest = build_manifest(release_id='legacy', files=[entry], parser_version='parser/1')
+    manifest['hugging_face_revisions'] = [{'repo_id': 'test/repo', 'commit_sha': 'a' * 40}]
+    row = {'release_id': 'legacy', 'state': 'published', 'guard_evidence': [
+        {'state': 'published', 'at': '1', 'evidence': {'commit_reread': True,
+         'published_manifest_sha256': manifest_digest(manifest)}}]}
+    store = SimpleNamespace(list_releases=lambda: [row], get_release=lambda rid: row)
+    settings = SimpleNamespace(active_manifest=tmp_path / 'absent', snapshots_dir=tmp_path)
+    monkeypatch.setattr('kapa_runtime.pipeline._trusted_published_manifest',
+                        lambda settings, store, rid: manifest)
+    with pytest.raises(KeyError, match='^\u0027selected_partitions\u0027$'):
+        _retained_owners(settings, store, 'test/repo')
+
+
+@pytest.mark.parametrize('malformed', [False, True])
+def test_retained_v1_producer_selection_semantics(tmp_path, monkeypatch, malformed):
+    from types import SimpleNamespace
+    from kapa_runtime.pipeline import _retained_owners, PipelineError
+    from kapa_runtime.releases.manifest import build_manifest, validate_manifest
+    from kapa_runtime.releases import manifest_v2
+    from test_manifest_v2 import keys
+
+    child = root()
+    child['release_id'] = 'child'
+    child['hugging_face_revisions'] = [{'repo_id': 'test/repo', 'commit_sha': 'a' * 40}]
+    inherited = list(child['selected_partitions'])
+    for part in inherited:
+        part['producer_release_id'] = 'legacy'
+    producer = build_manifest(release_id='legacy', files=[], parser_version='parser/1')
+    producer['hugging_face_revisions'] = [{'repo_id': 'other/repo', 'commit_sha': 'a' * 40}]
+    conflicting = copy.deepcopy(inherited[0])
+    conflicting['run_id'] = 'different-run'
+    producer['selected_partitions'] = ([{}] if malformed else [conflicting] + copy.deepcopy(inherited))
+    bound = manifest_digest(producer)
+    for part in inherited:
+        part['origin_digest'] = 'f' * 64 if malformed else bound
+    child['selected_partitions'].extend(partitions('child', '26110'))
+    child['coverage'] = manifest_v2.coverage_for_partitions(
+        child['selected_partitions'], keys(child['selected_partitions']))
+    child['batch_scope'] = {'declared_pairs': [{'lawd_code': '26110', 'deal_ymd': '202510'}]}
+    validate_manifest(child)
+    manifests = {'legacy': producer, 'child': child}
+    rows = [{'release_id': rid, 'state': 'published', 'guard_evidence': [
+        {'state': 'published', 'at': str(index), 'evidence': {'commit_reread': True,
+         'published_manifest_sha256': manifest_digest(manifest)}}]}
+        for index, (rid, manifest) in enumerate(manifests.items())]
+    store = SimpleNamespace(list_releases=lambda: rows,
+                            get_release=lambda rid: next(r for r in rows if r['release_id'] == rid))
+    settings = SimpleNamespace(active_manifest=tmp_path / 'absent', snapshots_dir=tmp_path)
+    monkeypatch.setattr('kapa_runtime.pipeline._trusted_published_manifest',
+                        lambda settings, store, rid: manifests[rid])
+    if malformed:
+        with pytest.raises(PipelineError, match='^retained_origin_untrusted$'):
+            _retained_owners(settings, store, 'test/repo')
+    else:
+        owners, _ = _retained_owners(settings, store, 'test/repo')
+        assert all(owners[p['files'][0]['path']][0] == 'legacy' for p in inherited)

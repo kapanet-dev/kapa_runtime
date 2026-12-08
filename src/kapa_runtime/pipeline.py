@@ -620,12 +620,13 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
             from .releases.manifest_v2 import resolve_snapshot
             resolved = resolve_snapshot(manifest, lambda name: read_metadata(
                 settings.snapshots_dir / rid / relative_path(name), as_bytes=True))
-            paths = {}
-            for part in resolved.get('selected_partitions', []):
-                for entry in part['files']:
-                    paths.setdefault(entry['path'], part)
+            if resolved['schema_version'] == 'kapa-runtime-release/2':
+                paths = {}
+                for part in resolved['selected_partitions']:
+                    for entry in part['files']:
+                        paths.setdefault(entry['path'], part)
+                partition_paths[rid] = paths
             resolved_origins[rid] = resolved
-            partition_paths[rid] = paths
         return resolved_origins[rid]
 
     def origin_binding(rid):
@@ -671,22 +672,31 @@ def _retained_owners(settings, store, repo_id, *, as_of=None, tombstones=None,
                              for r in manifest.get('coverage_shards', [])]
         for entry in entries:
             if entry['path'].startswith('data/observations/'):
-                resolved_origin(release_id, manifest)
-                partition = partition_paths[release_id].get(entry['path'])
-                if partition is None or entry not in partition['files']:
-                    raise StopIteration
+                resolved = resolved_origin(release_id, manifest)
+                if resolved['schema_version'] == 'kapa-runtime-release/2':
+                    partition = partition_paths[release_id].get(entry['path'])
+                    if partition is None or entry not in partition['files']:
+                        raise StopIteration
+                else:
+                    partition = next(p for p in resolved['selected_partitions'] if entry in p['files'])
                 producer = partition['producer_release_id']
                 if producer != release_id:
                     if producer not in trusted_origins:
                         trusted_origins[producer] = _trusted_published_manifest(settings, store, producer)
                     origin = trusted_origins[producer]
                     bound = origin_binding(producer)
-                    resolved_origin(producer, origin)
-                    original = partition_paths[producer].get(entry['path'])
-                    _require(partition['origin_digest'] == bound
-                             and original is not None
-                             and {**original, 'origin_digest': bound} == partition,
-                             'retained_origin_untrusted')
+                    original = resolved_origin(producer, origin)
+                    if original['schema_version'] == 'kapa-runtime-release/2':
+                        source = partition_paths[producer].get(entry['path'])
+                        _require(partition['origin_digest'] == bound
+                                 and source is not None
+                                 and {**source, 'origin_digest': bound} == partition,
+                                 'retained_origin_untrusted')
+                    else:
+                        _require(partition['origin_digest'] == bound
+                                 and any({**p, 'origin_digest': bound} == partition
+                                         for p in original.get('selected_partitions', [])),
+                                 'retained_origin_untrusted')
                 else:
                     origin = manifest
                 # Keep evidence even after withdrawal: removal must not erase a conflict.
