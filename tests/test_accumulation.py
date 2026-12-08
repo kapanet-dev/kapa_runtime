@@ -274,7 +274,7 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     assert replayed == payloads
     card = replayed['README.md'].decode('utf-8')
     assert email not in card
-    assert 'demo-owner/demo-market' not in card
+    assert '[demo-owner/demo-market](https://huggingface.co/datasets/demo-owner/demo-market)' in card
     assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
     assert card.count('검토일 미기록') == 2
 
