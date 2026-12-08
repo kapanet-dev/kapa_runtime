@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import json
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,45 @@ def test_explicit_legacy_attestation(settings, damage):
         with StateStore(settings.state_db) as store:
             guard = next(e['evidence'] for e in store.get_release('r1')['guard_evidence'] if e['state'] == 'published')
             assert 'published_manifest_sha256' not in guard
+
+
+@pytest.mark.parametrize('target_owner,target_name', [
+    ('kapanet-dev', 'data'),
+    ('kapanet-dev', 'other-data'),
+    ('unrelated-owner', 'data'),
+])
+def test_legacy_attestation_after_namespace_cutover(settings, target_owner, target_name):
+    settings = replace(settings, hf_namespace='pacappkor')
+    api = legacy(settings)
+    path = p._manifest_path(settings, 'r1')
+    original = path.read_bytes()
+    local = load_manifest(path)
+    ledger_ref, = local['hugging_face_revisions']
+    old_repo, sha = ledger_ref['repo_id'], ledger_ref['commit_sha']
+    assert old_repo == 'pacappkor/data'
+    new_repo = f'{target_owner}/{target_name}'
+    # Even a different target with matching bytes and SHA must not be trusted.
+    api.repos[new_repo] = api.repos.pop(old_repo)
+    for (repo, revision), tree in list(api.history.items()):
+        assert repo == old_repo
+        api.history[new_repo, revision] = api.history.pop((repo, revision))
+    api.downloads.clear()
+    before_commits = list(api.commits)
+    settings = replace(settings, hf_namespace=target_owner, hf_repos={'market': target_name})
+    if new_repo == 'kapanet-dev/data':
+        assert p.attest_legacy(settings, release_id='r1', api=api)['attested'] is True
+        assert set(api.downloads) == {(new_repo, sha, f['path']) for f in local['files']}
+        with StateStore(settings.state_db) as store:
+            assert p._trusted_published_manifest(settings, store, 'r1') == local
+    else:
+        with pytest.raises(p.PipelineError, match='legacy_target_mismatch'):
+            p.attest_legacy(settings, release_id='r1', api=api)
+        assert api.downloads == []
+        with StateStore(settings.state_db) as store:
+            guard = next(e['evidence'] for e in store.get_release('r1')['guard_evidence'] if e['state'] == 'published')
+            assert 'published_manifest_sha256' not in guard
+    assert path.read_bytes() == original
+    assert api.commits == before_commits
 
 
 @pytest.mark.parametrize('damage', ['staging', 'raw'])

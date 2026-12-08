@@ -202,7 +202,11 @@ def test_rollback_after_reobservation(tmp_path):
     assert load_manifest(active)['release_id'] == 'B'
 
 
-def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch):
+@pytest.mark.parametrize('stored_repo, read_repo, staging_repo', [
+    ('test/repo', 'test/repo', 'test/staging'),
+    ('pacappkor/repo', 'kapanet-dev/repo', 'kapanet-dev/staging'),
+])
+def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch, stored_repo, read_repo, staging_repo):
     from types import SimpleNamespace
     from kapa_runtime.pipeline import _retained_owners, _promotion_retained_files
     from kapa_runtime.releases.manifest import dump_manifest
@@ -214,7 +218,7 @@ def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch):
     monkeypatch.setattr('kapa_runtime.pipeline._loaded_secrets', lambda *a, **k: [])
     a = root()
     a.update(state='published', github_revisions={'test/runtime': 'a' * 40},
-             hugging_face_revisions=[{'repo_id': 'test/repo', 'commit_sha': 'b' * 40}])
+             hugging_face_revisions=[{'repo_id': stored_repo, 'commit_sha': 'b' * 40}])
     b = assemble(a, 'B', partitions('B', '26110'), {'A': a})
     b.update(state='published', github_revisions=a['github_revisions'],
              hugging_face_revisions=a['hugging_face_revisions'])
@@ -231,20 +235,20 @@ def test_retained_physical_owner_and_tombstone(tmp_path, monkeypatch):
                 store.transition_release(m['release_id'], state, evidence)
             dump_manifest(m, settings.manifests_dir / (m['release_id'] + '.json'))
         dump_manifest(c, settings.active_manifest)
-        owners, _ = _retained_owners(settings, store, 'test/repo')
+        owners, _ = _retained_owners(settings, store, read_repo)
         old = a['selected_partitions'][0]['files'][0]['path']
         assert owners[old][0] == 'A'
         assert owners[old][2] == a['selected_partitions'][0]['files'][0]
         from kapa_runtime.pipeline import _retained_repair
         from kapa_runtime.releases.hf import PublishError
         with pytest.raises(PublishError, match='immutable_retained'):
-            _retained_repair(settings, store, 'test/repo', [])(old, [owners[old][2]])
-        store._record_serving_removal('A', old, 'test/repo')
+            _retained_repair(settings, store, read_repo, [])(old, [owners[old][2]])
+        store._record_serving_removal('A', old, stored_repo)
         tombstones = set()
-        owners, _ = _retained_owners(settings, store, 'test/repo', tombstones=tombstones)
+        owners, _ = _retained_owners(settings, store, read_repo, tombstones=tombstones)
         assert old not in owners and old in tombstones
         assert old not in {f['path'] for f in _promotion_retained_files(
-            settings, store, 'test/staging', 'test/repo')}
+            settings, store, staging_repo, read_repo)}
 
 
 @pytest.mark.parametrize('withdrawn', [False, True])

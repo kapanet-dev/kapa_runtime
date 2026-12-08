@@ -155,7 +155,7 @@ MARKET_DISTRICTS = ("11110 11140 11170 11200 11215 11230 11260 11290 11305 11320
 MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 
-def card(tables, release_id, weeks, ext, card_data_revision=None):
+def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev"):
     configs = []
     attributions = []
     file_format = "Parquet" if ext == "parquet" else "CSV"
@@ -196,15 +196,15 @@ def card(tables, release_id, weeks, ext, card_data_revision=None):
     front = "---\nlanguage: [ko]\nlicense: other\nconfigs:\n" + "\n".join(configs) + "\n---\n"
     return front + f"""# 한국부동산원 R-ONE 주간 아파트 가격지수
 
-`pacappkor/rone-stats` · 릴리스 `{release_id}`
+`{namespace}/rone-stats` · 릴리스 `{release_id}`
 
 ## 세 데이터 비교
 
 | 자료 | 한 행 · 지역 | 단위 | 이 판의 수록 기간과 한계 | 갱신 방식 |
 |---|---|---|---|---|
-| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/pacappkor/kapa-market-data/tree/efa902db5ef6b3f2adc6377d97b1a011aeca7188) | 서울 아파트 매매·전월세 신고 1건(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | `daily-20261203-2006`: 계약월 2025-10~2026-12. 2025-10은 {len(MARKET_NEW_DISTRICTS)}개 구, 최신 월은 잠정 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |
-| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/pacappkor/kapa-market-stats/tree/c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78) | 서울 자치구 × 계약월(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 `daily-20261130-2021`: **2025-10은 {len(MARKET_DISTRICTS)}개 구만**, 2025-11~2026-11은 25개 구. 최신 월은 잠정이며 **0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |
-| [주간 지수 · rone-stats](https://huggingface.co/datasets/pacappkor/rone-stats/tree/{revision}) | 전국 또는 서울 × 조사 주차(매매·전세 별도 표) | 아파트 가격지수({basis_date}={basis_value}) | {first_week}~{last_week}({len(weeks)}주). **토지 지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 주간 공표값을 수동 갱신 |
+| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/{namespace}/kapa-market-data/tree/efa902db5ef6b3f2adc6377d97b1a011aeca7188) | 서울 아파트 매매·전월세 신고 1건(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | `daily-20261203-2006`: 계약월 2025-10~2026-12. 2025-10은 {len(MARKET_NEW_DISTRICTS)}개 구, 최신 월은 잠정 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |
+| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/{namespace}/kapa-market-stats/tree/c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78) | 서울 자치구 × 계약월(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 `daily-20261130-2021`: **2025-10은 {len(MARKET_DISTRICTS)}개 구만**, 2025-11~2026-11은 25개 구. 최신 월은 잠정이며 **0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |
+| [주간 지수 · rone-stats](https://huggingface.co/datasets/{namespace}/rone-stats/tree/{revision}) | 전국 또는 서울 × 조사 주차(매매·전세 별도 표) | 아파트 가격지수({basis_date}={basis_value}) | {first_week}~{last_week}({len(weeks)}주). **토지 지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 주간 공표값을 수동 갱신 |
 
 ## 범위와 해석의 한계
 
@@ -214,9 +214,9 @@ def card(tables, release_id, weeks, ext, card_data_revision=None):
 
 ## 설치 없이 읽기
 
-[Dataset Viewer](https://huggingface.co/datasets/pacappkor/rone-stats/viewer/sale/train)에서 `sale`(매매) 또는 `jeonse`(전세)와 `train`을 선택한다. 설치 없이 `cls_nm`에서 전국과 서울을 구분하고, `period_date`(조사기준일)와 같은 행의 `value_raw`(원표 지수)를 읽는다. 두 지역을 합산하지 않는다.
+[Dataset Viewer](https://huggingface.co/datasets/{namespace}/rone-stats/viewer/sale/train)에서 `sale`(매매) 또는 `jeonse`(전세)와 `train`을 선택한다. 설치 없이 `cls_nm`에서 전국과 서울을 구분하고, `period_date`(조사기준일)와 같은 행의 `value_raw`(원표 지수)를 읽는다. 두 지역을 합산하지 않는다.
 
-**브라우저에서 {edition} 파일 받기:** [매매 {file_format}](https://huggingface.co/datasets/pacappkor/rone-stats/resolve/{revision}/data/{sale_id}/current.{ext}?download=true) · [전세 {file_format}](https://huggingface.co/datasets/pacappkor/rone-stats/resolve/{revision}/data/{jeonse_id}/current.{ext}?download=true). {availability} 설치 없이 열람하려면 위 뷰어를 쓰되, 뷰어는 최신판을 표시할 수 있으므로 {citation_hint}
+**브라우저에서 {edition} 파일 받기:** [매매 {file_format}](https://huggingface.co/datasets/{namespace}/rone-stats/resolve/{revision}/data/{sale_id}/current.{ext}?download=true) · [전세 {file_format}](https://huggingface.co/datasets/{namespace}/rone-stats/resolve/{revision}/data/{jeonse_id}/current.{ext}?download=true). {availability} 설치 없이 열람하려면 위 뷰어를 쓰되, 뷰어는 최신판을 표시할 수 있으므로 {citation_hint}
 
 **{reader}가 있는 경우** — {example_edition}에서 서울의 마지막 주 매매지수를 원표 표기로 읽는다.
 
@@ -224,7 +224,7 @@ def card(tables, release_id, weeks, ext, card_data_revision=None):
 import pandas as pd
 
 rev = "{revision}"
-base = f"https://huggingface.co/datasets/pacappkor/rone-stats/resolve/{{rev}}/"
+base = f"https://huggingface.co/datasets/{namespace}/rone-stats/resolve/{{rev}}/"
 sale = {read_expression}
 print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
                ["period_date", "cls_nm", "value_raw", "unit_raw"]])
@@ -232,7 +232,7 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 
 ## 실무에서 인용할 때
 
-> **인용 예:** 한국부동산원 R-ONE 전국주택가격동향조사, [주간아파트동향 매매가격지수(지역별), {sale_id}]({sale_meta["source_table_url"]}) · `pacappkor/rone-stats` {citation} · `data/{sale_id}/current.{ext}` · 서울 아파트 매매지수({basis_date}={basis_value}), 조사기준일 {week_date(weeks[-1])} · 원표 수집일 {sale_meta["retrieved_on_kst"]}(KST, 공표일 아님) · 조회일: {{직접 읽은 날짜, KST}}.
+> **인용 예:** 한국부동산원 R-ONE 전국주택가격동향조사, [주간아파트동향 매매가격지수(지역별), {sale_id}]({sale_meta["source_table_url"]}) · `{namespace}/rone-stats` {citation} · `data/{sale_id}/current.{ext}` · 서울 아파트 매매지수({basis_date}={basis_value}), 조사기준일 {week_date(weeks[-1])} · 원표 수집일 {sale_meta["retrieved_on_kst"]}(KST, 공표일 아님) · 조회일: {{직접 읽은 날짜, KST}}.
 >
 > 시장 동향을 설명하는 참고 통계다. 법적 검증을 대신하지 않으며, 이 지수만으로 개별 물건의 가액을 결론 내리지 않는다.
 
@@ -277,7 +277,7 @@ def render(raw, stage, card_data_revision=None):
     record("README.md")
     (stage / "manifests").mkdir()
     (stage / "manifests/release.json").write_bytes(json_bytes({
-        "schema_version": SCHEMA, "dataset": "pacappkor/rone-stats", "release_id": release_id,
+        "schema_version": SCHEMA, "dataset": "kapanet-dev/rone-stats", "release_id": release_id,
         "observed_at": observed, "format": ext, "rows": len(all_rows), "files": sorted(files, key=lambda f: f["path"]),
     }))
     return len(all_rows), ext

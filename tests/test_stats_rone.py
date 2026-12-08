@@ -324,7 +324,7 @@ class TestRone(unittest.TestCase):
                 self.assertIn('"value_raw"', code)
                 self.assertIn('pd.read_' + ext, code)
                 self.assertIn('rev = "' + (rev or 'main') + '"', code)
-                self.assertIn('https://huggingface.co/datasets/pacappkor/', code)
+                self.assertIn('https://huggingface.co/datasets/kapanet-dev/', code)
                 self.assertNotRegex(code.lower(), r'token|login|credential|authorization')
                 self.assertEqual(set(re.findall(r'rone-stats/(?:tree|resolve)/([\w-]+)', card)), {rev or 'main'})
                 self.assertEqual('인용할 때 HF 커밋 SHA를 함께 기록' in card, rev is None)
@@ -402,6 +402,50 @@ class TestRone(unittest.TestCase):
             self.assertEqual(calls, [sha])  # no retry/rebase
             head = sha  # separate scenario: first commit is still head
             self.assertEqual(card_commit.finish_card_commit(card_commit.RONE, sha, read_at=read_at, commit=commit), 'e'*40)
+
+    def test_recover_pre_rename_data_commit_with_exact_card(self):
+        from hashlib import sha256
+
+        c.collect(self.raw, END, self.fixture.collector(), NOW)
+        plain, pinned = self.work / 'plain', self.work / 'pinned'
+        sha = 'd' * 40
+        b.build(self.raw, plain)
+        b.build(self.raw, pinned, card_data_revision=sha)
+        self.raw.rename(self.work / 'private-offline')
+        name = 'manifests/release.json'
+        old = 'pacappkor/rone-stats'
+        repo = card_commit.RONE
+        # Independently reconstruct the pre-rename template spelling.
+        readme = (plain / 'README.md').read_bytes().replace(b'kapanet-dev/', b'pacappkor/')
+        manifest = json.loads((plain / name).read_bytes())
+        manifest['dataset'] = old
+        next(f for f in manifest['files'] if f['path'] == 'README.md')['sha256'] = sha256(readme).hexdigest()
+        calls = []
+
+        def read_at(target, revision, path):
+            self.assertEqual((target, revision), (repo, sha))
+            if path == name:
+                return c.json_bytes(manifest)
+            if path == 'README.md':
+                return readme
+            return (plain / path).read_bytes()
+
+        def commit(target, files, *, parent_commit):
+            self.assertEqual((target, parent_commit), (repo, sha))
+            pinned_readme = (pinned / 'README.md').read_bytes().replace(b'kapanet-dev/', b'pacappkor/')
+            self.assertEqual(files['README.md'], pinned_readme)
+            expected = json.loads((pinned / name).read_bytes()) | {'dataset': old}
+            next(f for f in expected['files'] if f['path'] == 'README.md')['sha256'] = sha256(pinned_readme).hexdigest()
+            self.assertEqual(files[name], c.json_bytes(expected))
+            calls.append(parent_commit)
+            return 'e' * 40
+
+        with patch.object(c, 'collect', side_effect=AssertionError):
+            self.assertEqual(card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit), 'e' * 40)
+            readme += b'\n'
+            with self.assertRaisesRegex(ValueError, 'not_the_expected_first_commit_card'):
+                card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit)
+        self.assertEqual(calls, [sha])
 
     def test_cli_build_then_verify_offline(self):
         c.collect(self.raw, END, self.fixture.collector(), NOW)

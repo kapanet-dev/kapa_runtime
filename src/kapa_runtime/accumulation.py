@@ -589,7 +589,20 @@ def _card_review_date(evidence):
     return '검토일 미기록'
 
 
-def _dataset_card(manifest, load_shard):
+def _public_market_repo_id(settings):
+    market = settings.hf_repos.get('market')
+    if settings.hf_namespace and market and settings.hf_visibilities.get('market') == 'public':
+        return f'{settings.hf_namespace}/{market}'
+    return None
+
+
+def _market_card_link(repo_id):
+    if isinstance(repo_id, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', repo_id):
+        return [f'공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})', '']
+    return []
+
+
+def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
     revision = p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime") or "미기록"
@@ -624,6 +637,7 @@ def _dataset_card(manifest, load_shard):
              '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
              '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다. '
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    lines.extend(_market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():
@@ -744,8 +758,8 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
                               shard_payloads=shard_payloads, enabled=True)
     # Freeze a manifest-aware default config; archive observations are never
     # included by a wildcard in the public dataset's default view.
-    card_payload = _dataset_card(
-        manifest, lambda name: shard_payloads.get(name) or load_origin(name)).encode('utf-8')
+    card_payload = _dataset_card(manifest, lambda name: shard_payloads.get(name) or load_origin(name),
+                                 market_repo_id=_public_market_repo_id(settings)).encode('utf-8')
     scan_secret_payload(card_payload, 'README.md', secrets)
     manifest['files'].append(dict(path='README.md', sha256=hashlib.sha256(card_payload).hexdigest(), rows=0))
     manifest['files'].sort(key=lambda f: f['path'])

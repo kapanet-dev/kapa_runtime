@@ -91,3 +91,33 @@ def test_rollback_requires_digest_bound_complete_report(tmp_path, failure):
     with pytest.raises(ActivationError):
         rollback(active, verified)
     assert active.read_bytes() == before
+
+
+@pytest.mark.parametrize('operation', ['activate', 'rollback'])
+@pytest.mark.parametrize('old_and_new', [False, True])
+def test_activation_complete_revision_set_is_exact_after_namespace_change(tmp_path, operation, old_and_new):
+    m = manifest('historical')
+    sha = 'b' * 40
+    stored, configured = ('pacappkor/data', sha), ('kapanet-dev/data', sha)
+    exact = (stored, configured) if old_and_new else (stored,)
+    m['hugging_face_revisions'] = [dict(repo_id=repo, commit_sha=pin) for repo, pin in exact]
+    active = tmp_path / 'active.json'
+    candidate = tmp_path / ('previous.json' if operation == 'rollback' else 'candidate.json')
+    dump_manifest(manifest('current'), active)
+    dump_manifest(m, candidate)
+    before = active.read_bytes()
+    for wrong in ((configured,), (stored, configured, ('other/data', sha)),
+                  ([stored[0], stored[1]],), ((stored[0], [sha]),)):
+        rejected = VerificationReport(manifest_digest(m), wrong, ('data.json',))
+        with pytest.raises(ActivationError):
+            if operation == 'rollback':
+                rollback(active, rejected)
+            else:
+                activate(candidate, active, rejected)
+        assert active.read_bytes() == before
+    verified = VerificationReport(manifest_digest(m), exact[::-1], ('data.json',))
+    if operation == 'rollback':
+        rollback(active, verified)
+    else:
+        activate(candidate, active, verified)
+    assert load_manifest(active) == m

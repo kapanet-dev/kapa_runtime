@@ -9,7 +9,7 @@ runtime 데이터만 고정해도 함께 사용하는 knowledge와 skills checko
 
 ## 결정
 
-- Build는 manifest의 `github_revisions`에 `pacappkor/kapa_runtime`과 설정된 sibling을 완전한 `owner/repo` ID 및 40자리 전체 commit SHA로 기록한다. `runtime` 같은 alias나 움직이는 branch 이름으로 대체하지 않는다. 지원 sibling은 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`, `kapa_mcp`이며 기본 필수 입력은 knowledge와 skills이다.
+- Build는 manifest의 `github_revisions`에 `kapanet-dev/kapa_runtime`과 설정된 sibling을 완전한 `owner/repo` ID 및 40자리 전체 commit SHA로 기록한다. `runtime` 같은 alias나 움직이는 branch 이름으로 대체하지 않는다. 지원 sibling은 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`, `kapa_mcp`이며 기본 필수 입력은 knowledge와 skills이다.
 - 존재하는 모든 설정 sibling은 clean Git checkout이어야 한다. 실제로 없는 optional sibling만 `null`과 `workspace_repository_unavailable` warning으로 기록한다. 필수 sibling 부재, 존재하지만 읽을 수 없거나 Git 저장소가 아닌 입력, dirty checkout은 build를 거부한다. optional이라는 이유로 손상된 입력을 누락 처리하지 않는다.
 - Build에서 knowledge가 참여하면 working tree의 `deps.lock`에 있는 `kapa_skills.commit`과 `kapa_skills.vendor.commit` 모두 기록된 skills HEAD와 같아야 한다. 없거나 잘못된 lock 또는 불일치는 `workspace_dependency_mismatch`로 거부한다.
 - Build의 provenance 수집과 별도로, 게시된 manifest에 대한 workspace 일치 검사는 관리 작업인 activate/rollback 시점에만 수행한다. 현재 설정의 각 `required_repos` checkout은 clean 상태이고 대상 manifest의 고정 HEAD와 정확히 같아야 한다. object store에 해당 commit이 있다는 것만으로는 충분하지 않다. knowledge가 필수일 때는 검증된 knowledge checkout의 lock도 기록된 skills revision과 대조한다. 불일치·누락은 `workspace_revision_mismatch`로 거부하고 active pointer를 유지한다. 기존 원격 게시 검증도 계속 적용한다.
@@ -42,7 +42,7 @@ SHA는 Git tracked tree를 식별할 뿐 ignored 파일 전체를 증명하지 �
 **2026-12-07 후속:** GitHub 저장소를 `kapanet` 조직에서 개인 계정 `kapanet-dev`로 이전했다.
 신규 매니페스트는 `kapanet-dev`로 기록한다. 과거 `kapanet` 및 `pacappkor` 키는
 다이제스트 변경 없이 읽으며, 관리 저장소의 소유자는 한 매니페스트 안에서 섞지 않는다.
-Hugging Face의 `pacappkor` 경로는 그대로다.
+Hugging Face의 새 게시 경로는 `kapanet-dev`이며, 역사적 HF 매니페스트는 기록된 ID를 보존한다.
 
 ## 근거
 

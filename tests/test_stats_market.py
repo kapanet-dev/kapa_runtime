@@ -136,7 +136,7 @@ class Definitions(unittest.TestCase):
             self.assertIn('rows.year_month == "2030-01"', code)
             self.assertIn('rows.lawd_code == "11680"', code)
             self.assertIn('rev = "' + (rev or 'main') + '"', code)
-            self.assertIn('https://huggingface.co/datasets/pacappkor/', code)
+            self.assertIn('https://huggingface.co/datasets/kapanet-dev/', code)
             self.assertNotRegex(code.lower(), r'token|login|credential|authorization')
             self.assertEqual(set(re.findall(r'kapa-market-stats/(?:tree|resolve)/([\w-]+)', card)),
                              {rev or 'main'})
