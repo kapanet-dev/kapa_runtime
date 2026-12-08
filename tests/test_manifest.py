@@ -28,6 +28,18 @@ def test_historical_hf_namespace_alias_is_narrow(repo_name):
     assert not same_historical_hf_repo_id("other/" + repo_name, f"kapanet-dev/{repo_name}")
 
 
+@pytest.mark.parametrize("name", ["", "a/b", "a b", "a\tb", " a", "a\n"])
+def test_historical_hf_alias_rejects_malformed_names(name):
+    assert not same_historical_hf_repo_id(f"pacappkor/{name}", f"kapanet-dev/{name}")
+
+
+def test_historical_hf_alias_preserves_exact_equality():
+    assert same_historical_hf_repo_id(None, None)
+    assert same_historical_hf_repo_id(42, 42)
+    assert same_historical_hf_repo_id("malformed", "malformed")
+    assert not same_historical_hf_repo_id(None, "kapanet-dev/example")
+
+
 @pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])
 def test_workspace_org_ids_round_trip_without_rewriting(organization):
     m = candidate("published")
