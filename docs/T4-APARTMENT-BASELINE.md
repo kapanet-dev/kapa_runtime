@@ -23,8 +23,15 @@ the ordered fake Hub call trace (including reads and normalized arguments),
 pinned trees, and both a raw SQLite backup and sorted logical schema and rows.
 It also binds all SQLite statements executed by replay connections, including
 DDL and DML on temporary builder databases. Snapshot inspection is not traced.
-Separate regression tests inject a duplicate Hub read and a redundant DDL
-statement; only the traces change, and the gate rejects both. Fixed clocks, UUIDs and the same synthetic runtime
+During the replay a Python audit hook (`sqlite3.connect` and
+`sqlite3.connect/handle` events) checks that every SQLite connection, however
+`connect` or `Connection` was reached, was opened by the tracing wrapper or the
+snapshot reader; any other connection fails the gate. The hook is inert outside
+an active replay. Separate regression tests inject a duplicate Hub read and a
+redundant DDL statement; only the traces change, and the gate rejects both.
+Another opens the ledger through a `from sqlite3 import connect` alias (and the
+`Connection` class) to run no-op DDL; the gate rejects it even when the runtime
+swallows the hook's error. Fixed clocks, UUIDs and the same synthetic runtime
 revision are supplied before serialization. No serialized bytes are rewritten
 for comparison.
 

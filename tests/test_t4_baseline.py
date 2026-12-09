@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Offline replay of the existing apartment writer, not an operator smoke test."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime
 from functools import wraps
 from hashlib import sha1, sha256
@@ -13,8 +13,9 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from uuid import UUID
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
@@ -44,6 +45,93 @@ KEY = 'TESTKEY-not-real'
 XML = ('sale.xml', 'rent.xml', 'zero.xml')
 LICENSE = 'SPDX-License-Identifier: AGPL-3.0-only'
 INPUTS = (*(f'tests/fixtures/rtms/{name}' for name in XML), 'uv.lock')
+
+
+class UntracedSQLite(AssertionError):
+    """A replay SQLite connection bypassed the tracing wrapper."""
+
+
+class SQLiteAudit:
+    """Bind every SQLite connection opened during one replay to its opener.
+
+    CPython 3.12 raises ``sqlite3.connect`` and ``sqlite3.connect/handle``
+    audit events from ``Connection.__init__`` itself, so the check holds no
+    matter how runtime code reached ``connect`` (module attribute, a
+    ``from sqlite3 import connect`` alias, or the ``Connection`` class).
+    """
+
+    def __init__(self):
+        self.connections = []  # [kind, database] for every connection, in order
+        self.violations = []
+        self._pending = {}  # thread id -> the wrapper call now inside connect()
+
+    def open(self, connect, kind, database, *args, **kwargs):
+        ident = threading.get_ident()
+        assert ident not in self._pending, 'nested SQLite open in one thread'
+        pending = self._pending[ident] = {'kind': kind, 'database': None, 'handle': None}
+        try:
+            con = connect(database, *args, **kwargs)
+        finally:
+            del self._pending[ident]
+        if pending['handle'] is not con or pending['database'] != str(database):
+            con.close()
+            self.fail(f'{kind} SQLite open of {str(database)!r} did not match its audit events')
+        return con
+
+    def event(self, event, args):
+        pending = self._pending.get(threading.get_ident())
+        if event == 'sqlite3.connect':
+            database = str(args[0])
+            self.connections.append([pending['kind'] if pending else 'untraced', database])
+            if pending is None or pending['database'] is not None:
+                self.fail(f'untraced SQLite connection to {database!r}: replay connections must be '
+                          'opened through the tracing wrapper so every statement is bound by the golden')
+            pending['database'] = database
+        elif event == 'sqlite3.connect/handle':
+            if pending is None or pending['database'] is None or pending['handle'] is not None:
+                self.fail('untraced SQLite connection handle: replay connections must be opened '
+                          'through the tracing wrapper so every statement is bound by the golden')
+            pending['handle'] = args[0]
+
+    def fail(self, message):
+        # Record first: runtime code may swallow the exception raised here.
+        self.violations.append(message)
+        raise UntracedSQLite(message)
+
+    def check(self):
+        if self.violations:
+            raise UntracedSQLite('; '.join(self.violations))
+
+
+_SQLITE_AUDIT = None
+_SQLITE_HOOKED = False
+
+
+def _sqlite_audit_hook(event, args):
+    # Audit hooks cannot be removed; outside an active replay this is a no-op.
+    audit = _SQLITE_AUDIT
+    if audit is not None and event in ('sqlite3.connect', 'sqlite3.connect/handle'):
+        audit.event(event, args)
+
+
+@contextmanager
+def sqlite_audit():
+    global _SQLITE_AUDIT, _SQLITE_HOOKED
+    assert _SQLITE_AUDIT is None, 'T4 replays do not nest'
+    if not _SQLITE_HOOKED:
+        sys.addaudithook(_sqlite_audit_hook)
+        _SQLITE_HOOKED = True
+    audit = _SQLITE_AUDIT = SQLiteAudit()
+    try:
+        yield audit
+    except BaseException as exc:
+        # Report a bypass even if runtime code converted the hook's error.
+        if audit.violations and not isinstance(exc, UntracedSQLite):
+            raise UntracedSQLite('; '.join(audit.violations)) from exc
+        raise
+    finally:
+        _SQLITE_AUDIT = None
+    audit.check()
 
 
 def trace_hub(method):
@@ -316,6 +404,11 @@ def normalize_sql(statements):
 
 
 def replay(root, monkeypatch):
+    with sqlite_audit() as audit:
+        return audited_replay(root, monkeypatch, audit)
+
+
+def audited_replay(root, monkeypatch, audit):
     monkeypatch.setattr(pipeline, '_git_revision', lambda settings: REVISION)
     settings = settings_for(root, REVISION)
     api = ReplayHub(settings.data_root)
@@ -325,20 +418,25 @@ def replay(root, monkeypatch):
     connect = sqlite3.connect
 
     def traced_connect(database, *args, **kwargs):
-        con = connect(database, *args, **kwargs)
+        con = audit.open(connect, 'traced', database, *args, **kwargs)
         # The scratch DB directory names include random suffixes; the database
         # basenames distinguish the ledger and each kind of scratch database.
         name = Path(database).name if not kwargs.get('uri') else str(database).rsplit('/', 1)[-1]
         con.set_trace_callback(lambda statement: sql.append([name, statement.strip()]))
         return con
 
+    def inspect_connect(database, *args, **kwargs):
+        # Snapshot inspection only; deliberately untraced, but still audited.
+        return audit.open(connect, 'inspection', database, *args, **kwargs)
+
     monkeypatch.setattr(sqlite3, 'connect', traced_connect)
     hub_offset = sql_offset = 0
 
     def snapshot(name):
         nonlocal hub_offset, sql_offset
+        audit.check()
         snapshots[name] = {
-            **capture(settings, api, calls, root / (name + '.sqlite3'), connect),
+            **capture(settings, api, calls, root / (name + '.sqlite3'), inspect_connect),
             'hub_trace': api.trace[hub_offset:],
             'sqlite_trace': normalize_sql(sql[sql_offset:]),
         }
@@ -430,6 +528,8 @@ def replay(root, monkeypatch):
         snapshot('s-active')
         assert calls == [['202510', 'sale'], ['202510', 'rent'], ['202610', 'sale'], ['202610', 'rent'],
                          ['202611', 'sale'], ['202611', 'rent-interrupted'], ['202611', 'rent']]
+    audit.check()
+    assert audit.connections and all(kind != 'untraced' for kind, _ in audit.connections)
     return snapshots
 
 
@@ -492,6 +592,47 @@ def test_t4_rejects_an_extra_operation(tmp_path, monkeypatch, fixed, field):
         }, phase
     with pytest.raises(AssertionError, match=f': {field}'):
         compare(actual, expected)
+
+
+# Runtime-shaped code that bypasses the patched module attribute by binding
+# connect at import time. Loaded as a module; src/ is never edited.
+UNTRACED_WRITER = '''
+import sqlite3
+from sqlite3 import connect as open_db
+
+
+def drop_missing_index(path, opener, swallow):
+    try:
+        con = open_db(path) if opener == 'imported-connect' else sqlite3.Connection(path)
+    except Exception:
+        if swallow:
+            return
+        raise
+    try:
+        con.execute('DROP INDEX IF EXISTS review_nonexistent')
+    finally:
+        con.close()
+'''
+
+
+@pytest.mark.parametrize('swallow', [False, True], ids=['raised', 'swallowed'])
+@pytest.mark.parametrize('opener', ['imported-connect', 'connection-class'])
+def test_t4_rejects_untraced_sqlite_connection(tmp_path, monkeypatch, fixed, opener, swallow):
+    writer = ModuleType('t4_untraced_writer')
+    exec(compile(UNTRACED_WRITER, '<t4_untraced_writer>', 'exec'), writer.__dict__)
+    original = state.StateStore._migrate
+
+    def untraced_ddl(self):
+        original(self)
+        writer.drop_missing_index(self.path, opener, swallow)
+
+    monkeypatch.setattr(state.StateStore, '_migrate', untraced_ddl)
+    with pytest.raises(UntracedSQLite, match=r"untraced SQLite connection to '[^']*runtime\.sqlite3'"):
+        replay(tmp_path, monkeypatch)
+    # The hook stays installed for the process but is inert outside a replay.
+    # (sqlite3.connect is still the replay wrapper until monkeypatch undoes it.)
+    with closing(sqlite3.Connection(':memory:')) as con:
+        con.execute('DROP INDEX IF EXISTS review_nonexistent')
 
 
 def test_t4_real_checkout_revision_binding(tmp_path, monkeypatch, fixed):
