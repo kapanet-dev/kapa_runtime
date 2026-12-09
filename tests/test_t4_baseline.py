@@ -2,7 +2,9 @@
 """Offline replay of the existing apartment writer, not an operator smoke test."""
 from contextlib import closing
 from datetime import datetime
+from functools import wraps
 from hashlib import sha1, sha256
+from inspect import signature
 from itertools import count
 import json
 import os
@@ -11,6 +13,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -20,20 +23,22 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-if __name__ == '__main__':
-    # -I does not add checkout paths; never generate from a different editable install.
+# The launcher must not import runtime code from the working tree. The worker
+# uses the source materialized from Git, ahead of any editable installation.
+WORKER = __name__ == '__main__' and sys.argv[1:] == ['--replay-worker']
+if WORKER:
     sys.path.insert(0, str(ROOT / 'src'))
-
-from kapa_runtime import accumulation, daily, pipeline
-from kapa_runtime.config import RuntimeSettings
-from kapa_runtime.credentials import Secret
-from kapa_runtime.releases import batch, bootstrap, manifest, migrate_s, publish_s, s_accumulation
-from kapa_runtime.storage import state
+if __name__ != '__main__' or WORKER:
+    from kapa_runtime import accumulation, daily, pipeline
+    from kapa_runtime.config import RuntimeSettings
+    from kapa_runtime.credentials import Secret
+    from kapa_runtime.releases import batch, bootstrap, manifest, migrate_s, publish_s, s_accumulation
+    from kapa_runtime.storage import state
 
 GOLDEN = ROOT / 'tests/fixtures/t4/golden.json'
 BASELINE = 'c5be738bfab1ca240b970d7a8d93131e2342adfd'
 REVISION = 'a' * 40
-VERSION = 't4-apartment-replay/2'
+VERSION = 't4-apartment-replay/3'
 NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')
 KEY = 'TESTKEY-not-real'
 XML = ('sale.xml', 'rent.xml', 'zero.xml')
@@ -41,10 +46,43 @@ LICENSE = 'SPDX-License-Identifier: AGPL-3.0-only'
 INPUTS = (*(f'tests/fixtures/rtms/{name}' for name in XML), 'uv.lock')
 
 
+def trace_hub(method):
+    parameters = signature(method)
+
+    @wraps(method)
+    def traced(self, *args, **kwargs):
+        values = dict(parameters.bind(self, *args, **kwargs).arguments)
+        del values['self']
+        values.update(values.pop('kwargs', {}))
+        if 'cache_dir' in values:
+            values['cache_dir'] = Path(values['cache_dir']).relative_to(self.root).as_posix()
+        if 'operations' in values:
+            # Preserve request order. Pass the same materialized iterable to
+            # the fake and bind add payload bytes without logging their contents.
+            operations = list(values['operations'])
+            kwargs['operations'] = operations
+            values['operations'] = []
+            for op in operations:
+                record = {'type': type(op).__name__, 'path': op.path_in_repo}
+                if isinstance(op, CommitOperationAdd):
+                    body = op.path_or_fileobj
+                    record['sha256'] = digest(Path(body).read_bytes() if isinstance(body, (str, Path)) else body)
+                elif isinstance(op, CommitOperationDelete):
+                    record['is_folder'] = op.is_folder
+                values['operations'].append(record)
+        # Copy all arguments into JSON shape now, including extra keywords.
+        self.trace.append([method.__name__, json.loads(encode(values))])
+        return method(self, *args, **kwargs)
+
+    return traced
+
+
 class ReplayHub:
     """An in-memory, two-repo CAS fixture with immutable trees and tags."""
 
-    def __init__(self):
+    def __init__(self, root):
+        self.root = root
+        self.trace = []
         self.private = {'owner/data': False, 'owner/data-staging': True}
         self.head = dict.fromkeys(self.private, '0' * 40)
         self.trees = {(repo, pin): {} for repo, pin in self.head.items()}
@@ -53,10 +91,12 @@ class ReplayHub:
         self.commits = []
         self.operations = []
 
+    @trace_hub
     def repo_info(self, repo_id, *, revision=None, **kwargs):
         pin = self.head[repo_id] if revision is None else self.tags[repo_id, revision.removeprefix('refs/tags/')]
         return SimpleNamespace(private=self.private[repo_id], sha=pin)
 
+    @trace_hub
     def create_commit(self, repo_id, *, operations, parent_commit, commit_message, **kwargs):
         assert self.head[repo_id] == parent_commit, 'fake Hub CAS mismatch'
         tree = self.trees[repo_id, parent_commit].copy()
@@ -83,6 +123,7 @@ class ReplayHub:
         self.commits.append((repo_id, pin, tree))
         return SimpleNamespace(oid=pin)
 
+    @trace_hub
     def list_repo_commits(self, repo_id, *, revision, **kwargs):
         commits = []
         while True:
@@ -92,23 +133,28 @@ class ReplayHub:
                 return commits
             revision = parent[0]
 
+    @trace_hub
     def list_repo_files(self, repo_id, *, revision, **kwargs):
         return list(self.trees[repo_id, revision])
 
+    @trace_hub
     def list_repo_refs(self, repo_id, **kwargs):
         return SimpleNamespace(tags=[SimpleNamespace(name=name, target_commit=pin)
                                       for (repo, name), pin in self.tags.items() if repo == repo_id])
 
+    @trace_hub
     def create_tag(self, repo_id, *, tag, revision, **kwargs):
         assert (repo_id, tag) not in self.tags and (repo_id, revision) in self.trees
         self.tags[repo_id, tag] = revision
 
+    @trace_hub
     def get_paths_info(self, repo_id, paths, *, revision, expand, **kwargs):
         assert expand is True
         tree = self.trees[repo_id, revision]
         return [SimpleNamespace(path=name, size=len(tree[name]), blob_id=sha1(tree[name]).hexdigest())
                 for name in paths]
 
+    @trace_hub
     def hf_hub_download(self, repo_id, filename, *, revision, cache_dir, **kwargs):
         path = Path(cache_dir) / filename
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,9 +177,13 @@ def isolated_env():
                 GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1')
 
 
-def git(*args):
+def git_bytes(*args, repo=ROOT):
     return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never',
-                                    '-C', str(ROOT), *args], env=isolated_env()).decode('utf-8').strip()
+                                    '-C', str(repo), *args], env=isolated_env())
+
+
+def git(*args, repo=ROOT):
+    return git_bytes(*args, repo=repo).decode('utf-8').strip()
 
 
 @pytest.fixture
@@ -226,13 +276,13 @@ def inventory(root):
             for p in sorted(root.rglob('*')) if p.is_file()}
 
 
-def capture(settings, api, calls, checkpoint):
+def capture(settings, api, calls, checkpoint, connect):
     # The writer has unwound at each checkpoint. Capture all runtime files and
     # take a consistent backup of the live DB separately.
     # Open the source read-only: capture must not run the StateStore migrations
     # or otherwise change the state that the interrupted writer will resume.
     source_uri = settings.state_db.as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(source_uri, uri=True)) as source, closing(sqlite3.connect(checkpoint)) as copy:
+    with closing(connect(source_uri, uri=True)) as source, closing(connect(checkpoint)) as copy:
         source.backup(copy)
         assert copy.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         schema = copy.execute('SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name').fetchall()
@@ -255,12 +305,31 @@ def capture(settings, api, calls, checkpoint):
 def replay(root, monkeypatch):
     monkeypatch.setattr(pipeline, '_git_revision', lambda settings: REVISION)
     settings = settings_for(root, REVISION)
-    api = ReplayHub()
+    api = ReplayHub(settings.data_root)
     send, calls = provider()
     snapshots = {}
+    sql = []
+    connect = sqlite3.connect
+
+    def traced_connect(database, *args, **kwargs):
+        con = connect(database, *args, **kwargs)
+        # The scratch DB directory names include random suffixes; the database
+        # basenames distinguish the ledger and each kind of scratch database.
+        name = Path(database).name if not kwargs.get('uri') else str(database).rsplit('/', 1)[-1]
+        con.set_trace_callback(lambda statement: sql.append([name, statement.strip()]))
+        return con
+
+    monkeypatch.setattr(sqlite3, 'connect', traced_connect)
+    hub_offset = sql_offset = 0
 
     def snapshot(name):
-        snapshots[name] = capture(settings, api, calls, root / (name + '.sqlite3'))
+        nonlocal hub_offset, sql_offset
+        snapshots[name] = {
+            **capture(settings, api, calls, root / (name + '.sqlite3'), connect),
+            'hub_trace': api.trace[hub_offset:],
+            'sqlite_trace': sql[sql_offset:],
+        }
+        hub_offset, sql_offset = len(api.trace), len(sql)
 
     def active(rid, *, cumulative):
         assert pipeline.activate(settings, release_id=rid, cumulative=cumulative, api=api)['state'] == 'active'
@@ -358,19 +427,58 @@ def provenance():
             'inputs': {name: digest((ROOT / name).read_bytes()) for name in INPUTS}}
 
 
-def test_t4_byte_replay(tmp_path, monkeypatch, fixed):
+def read_golden():
     recorded = json.loads(GOLDEN.read_bytes())
     seal = recorded.pop('package_sha256')
     assert seal == digest(encode(recorded)), 'T4 golden package digest mismatch'
     metadata = recorded['provenance']
     assert metadata == provenance(), 'T4 provenance or pinned inputs changed'
-    actual = replay(tmp_path, monkeypatch)
-    assert actual.keys() == recorded['snapshots'].keys()
+    return recorded['snapshots']
+
+
+def compare(actual, expected_snapshots):
+    assert actual.keys() == expected_snapshots.keys()
     for name, snapshot in actual.items():
-        expected = recorded['snapshots'][name]
+        expected = expected_snapshots[name]
         assert snapshot.keys() == expected.keys(), name
         for field in snapshot:
-            assert snapshot[field] == expected[field], (name, field)
+            assert snapshot[field] == expected[field], f'{name}: {field}'
+
+
+def test_t4_byte_replay(tmp_path, monkeypatch, fixed):
+    compare(replay(tmp_path, monkeypatch), read_golden())
+
+
+@pytest.mark.parametrize('field', ['hub_trace', 'sqlite_trace'])
+def test_t4_rejects_an_extra_operation(tmp_path, monkeypatch, fixed, field):
+    if field == 'hub_trace':
+        from kapa_runtime.releases.hf import _HubWriter
+
+        original = _HubWriter._private
+
+        def duplicate_info(self):
+            original(self)
+            return original(self)
+
+        monkeypatch.setattr(_HubWriter, '_private', duplicate_info)
+    else:
+        original = state.StateStore._migrate
+
+        def duplicate_ddl(self):
+            original(self)
+            self._connection.execute('CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
+
+        monkeypatch.setattr(state.StateStore, '_migrate', duplicate_ddl)
+
+    actual, expected = replay(tmp_path, monkeypatch), read_golden()
+    # The old byte/state gate would pass these mutants. Prove only the new
+    # trace detects each one, using the same comparator as the head replay.
+    for phase in actual:
+        assert {k: v for k, v in actual[phase].items() if k != field} == {
+            k: v for k, v in expected[phase].items() if k != field
+        }, phase
+    with pytest.raises(AssertionError, match=f': {field}'):
+        compare(actual, expected)
 
 
 def test_t4_real_checkout_revision_binding(tmp_path, monkeypatch, fixed):
@@ -432,23 +540,73 @@ def test_t4_real_checkout_revision_binding(tmp_path, monkeypatch, fixed):
     assert policy_file.read_bytes() == original
 
 
-if __name__ == '__main__':
-    # Explicit offline maintenance command, never called from CI. This module
-    # is copied into a detached baseline worktree as an untracked test file.
-    from tempfile import TemporaryDirectory
+def materialize(repo, revision, destination):
+    """Copy raw regular blobs only; never read the index or working tree."""
+    records = git_bytes('ls-tree', '-rz', revision, '--', 'src', *INPUTS, repo=repo)
+    for record in records.split(b'\0')[:-1]:
+        metadata, name = record.split(b'\t', 1)
+        mode, kind, oid = metadata.decode('ascii').split()
+        name = name.decode('utf-8')
+        path = destination / name
+        if (mode not in {'100644', '100755'} or kind != 'blob'
+                or not path.resolve().is_relative_to(destination) or '\\' in name
+                or (not name.startswith('src/') and name not in INPUTS)):
+            raise ValueError(f'Unexpected baseline tree entry: {name}')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('xb') as output:
+            output.write(git_bytes('cat-file', 'blob', oid, repo=repo))
 
-    if (len(sys.argv) != 2 or sys.version_info[:3] != (3, 12, 13) or sys.flags.optimize
-            or git('rev-parse', 'HEAD') != BASELINE
-            or git('status', '--porcelain', '--untracked-files=all') != f'?? {Path(__file__).relative_to(ROOT).as_posix()}'):
-        raise SystemExit('Use Python 3.12.13 with assertions on, the unmodified pinned baseline, and a new output path')
-    out = Path(sys.argv[1]).resolve()
-    if out.exists() or out.is_relative_to(ROOT):
-        raise SystemExit('Choose a new output path outside the baseline checkout')
-    with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch:
-        # Reuse the same setup as pytest, without starting pytest or loading
-        # head test configuration during baseline generation.
-        freeze(patch)
-        package = {'provenance': provenance(), 'snapshots': replay(Path(tmp), patch)}
+
+def test_t4_materializes_pinned_blobs_despite_hidden_edits(tmp_path):
+    repo, exported = tmp_path / 'repo', tmp_path / 'exported'
+    repo.mkdir()
+    git('init', '-q', repo=repo)
+    paths = ['src/kapa_runtime/pipeline.py', INPUTS[0]]
+    for relative in paths:
+        source = repo / relative
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b'pinned\n')
+    git('add', '--', *paths, repo=repo)
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'baseline fixture', repo=repo)
+    commit = git('rev-parse', 'HEAD', repo=repo)
+    for flag, relative in zip(('assume-unchanged', 'skip-worktree'), paths, strict=True):
+        git('update-index', '--' + flag, '--', relative, repo=repo)
+        (repo / relative).write_bytes(b'hidden local modification\n')
+    assert not git('status', '--porcelain', repo=repo)
+    materialize(repo, commit, exported)
+    for relative in paths:
+        assert (exported / relative).read_bytes() == b'pinned\n'
+
+
+def generate(out):
+    # Run an isolated process so an already imported or editable HEAD module
+    # cannot contaminate the source exported from the pinned Git object.
+    with TemporaryDirectory(prefix='t4-baseline-') as temp:
+        checkout = Path(temp).resolve()
+        materialize(ROOT, BASELINE, checkout)
+        script = checkout / 'tests/test_t4_baseline.py'
+        script.write_bytes(Path(__file__).read_bytes())
+        raw = subprocess.check_output([sys.executable, '-I', '-B', str(script), '--replay-worker'],
+                                      cwd=checkout, env=isolated_env())
+    package = json.loads(raw)
     with out.open('xb') as output:
         documented = {**package, 'package_sha256': digest(encode(package))}
-        output.write((json.dumps(documented, indent=2, sort_keys=True) + chr(10)).encode())
+        output.write((json.dumps(documented, indent=2, sort_keys=True) + '\n').encode())
+
+
+if __name__ == '__main__':
+    if sys.version_info[:3] != (3, 12, 13) or sys.flags.optimize:
+        raise SystemExit('Use Python 3.12.13 with assertions enabled')
+    if WORKER:
+        assert Path(pipeline.__file__).resolve().is_relative_to(ROOT / 'src')
+        with TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch:
+            freeze(patch)
+            sys.stdout.buffer.write(encode({'provenance': provenance(), 'snapshots': replay(Path(tmp), patch)}))
+    elif len(sys.argv) == 2:
+        out = Path(sys.argv[1]).resolve()
+        if out.exists() or out.is_relative_to(ROOT):
+            raise SystemExit('Choose a new output path outside the checkout')
+        generate(out)
+    else:
+        raise SystemExit('Usage: python -I -B tests/test_t4_baseline.py NEW_OUTPUT_PATH')
