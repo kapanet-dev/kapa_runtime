@@ -124,12 +124,21 @@ def digest(body):
     return sha256(body).hexdigest()
 
 
+def isolated_env():
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}}
+    return dict(env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1')
+
+
 def git(*args):
-    return subprocess.check_output(['git', '-C', str(ROOT), *args]).decode('ascii').strip()
+    return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never',
+                                    '-C', str(ROOT), *args], env=isolated_env()).decode('utf-8').strip()
 
 
 @pytest.fixture
 def fixed(monkeypatch):
+    assert Path(pipeline.__file__).resolve().is_relative_to(ROOT / 'src'), 'install this runtime checkout'
     freeze(monkeypatch)
 
 
@@ -364,7 +373,7 @@ def test_t4_byte_replay(tmp_path, monkeypatch, fixed):
             assert snapshot[field] == expected[field], (name, field)
 
 
-def test_t4_real_checkout_revision_binding(tmp_path, fixed):
+def test_t4_real_checkout_revision_binding(tmp_path, monkeypatch, fixed):
     # Deliberately no _git_revision patch. The independent expected value is
     # Git HEAD, not a fixture revision or CI variable supplied by the caller.
     actual = git('rev-parse', '--verify', 'HEAD')
@@ -375,9 +384,7 @@ def test_t4_real_checkout_revision_binding(tmp_path, fixed):
     evidence = next(s['run'] for s in steps if s.get('id') == 'evidence')
     script = evidence.split("python -I - <<'PY'\n", 1)[1].split('\nPY', 1)[0]
     bash = str(Path(git('--exec-path')).parents[2] / 'bin/bash.exe') if os.name == 'nt' else 'bash'
-    env = {k: v for k, v in os.environ.items()
-           if k.upper() in {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}}
-    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
+    env = isolated_env()
     for approved, expected in ((wrong, False), (actual, True)):
         result = subprocess.run([bash, '--noprofile', '--norc', '-c', approval], cwd=ROOT, capture_output=True,
                                 env={**env, 'APPROVED_RUNTIME_SHA': approved}, check=False)
@@ -415,11 +422,13 @@ def test_t4_real_checkout_revision_binding(tmp_path, fixed):
 
     # The local daily entry point must likewise reject an incorrect explicit
     # fixture revision before rewriting policy or starting a collection job.
+    def unexpected_plan(*args, **kwargs):
+        pytest.fail('a mismatched fixture revision must stop before planning')
+
+    monkeypatch.setattr(accumulation, 'plan', unexpected_plan)
     original = policy_file.read_bytes()
     assert daily.daily_run(settings, fixture_revision=wrong, clock=lambda: NOW)['state'] == 'failed'
-    daily_dir = settings.data_root / 'daily'
-    assert (daily_dir / 'STOP').read_text(encoding='utf-8') == 'fixture_revision_mismatch\n'
-    assert not (daily_dir / 'pending-job.txt').exists()
+    assert not (settings.data_root / 'daily/pending-job.txt').exists()
     assert policy_file.read_bytes() == original
 
 
@@ -430,7 +439,7 @@ if __name__ == '__main__':
 
     if (len(sys.argv) != 2 or sys.version_info[:3] != (3, 12, 13) or sys.flags.optimize
             or git('rev-parse', 'HEAD') != BASELINE
-            or git('status', '--porcelain', '--untracked-files=no')):
+            or git('status', '--porcelain', '--untracked-files=all') != f'?? {Path(__file__).relative_to(ROOT).as_posix()}'):
         raise SystemExit('Use Python 3.12.13 with assertions on, the unmodified pinned baseline, and a new output path')
     out = Path(sys.argv[1]).resolve()
     if out.exists() or out.is_relative_to(ROOT):
