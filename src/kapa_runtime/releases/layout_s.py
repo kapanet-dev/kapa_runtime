@@ -20,6 +20,8 @@ import pyarrow.parquet as pq
 
 from .manifest import _json, _pairs, _constant, relative_path
 from .manifest_v2 import KEY, SERVICES, key, pair, require, identifier, digest, complete_pairs, ordered
+from ..dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
+                            market_card_link)
 from ..storage.parquet import schema_for, decode_record
 
 RELEASE = 'kapa-runtime-release/3'
@@ -777,7 +779,7 @@ def _card_date(value):
     return None
 
 
-def card(m, loader):
+def card(m, loader, *, market_repo_id=None):
     """Render the S card from validated selection metadata, without opening data files."""
     from ..accumulation import lawd_reference
     from ..registry import ServiceRegistry
@@ -804,16 +806,15 @@ def card(m, loader):
     title = ('서울 ' if seoul_only else '') + '아파트 매매·전월세 실거래 관측'
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
-    lines = ['---', 'license: other', 'license_name: data-go-kr-terms',
-             'license_link: https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+    lines = ['---', LICENSE_METADATA,
              'language: [ko]', 'configs:', '- config_name: default', *files, '---',
-             f'# {title}', '',
+             f'# {title}', '', UNOFFICIAL_KO, '', UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
              'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
+             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
              '', '## 출처와 이용조건', '',
-             '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
-             '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다. '
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():

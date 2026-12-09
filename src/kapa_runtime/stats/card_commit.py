@@ -9,18 +9,20 @@ import csv
 from hashlib import sha256
 import io
 
+from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone
-from .common import full_sha
+from .common import CARD_EDITIONS, full_sha
 from .rone_collect import TABLES, json_bytes, json_doc, window
 
 
-MARKET = 'pacappkor/kapa-market-stats'
-RONE = 'pacappkor/rone-stats'
+MARKET = 'kapanet-dev/kapa-market-stats'
+RONE = 'kapanet-dev/rone-stats'
 
 
 def _rone_cards(read, sha):
     manifest = json_doc(read('manifests/release.json').decode('utf-8'))
-    if manifest['dataset'] != RONE or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet':
+    if (not same_historical_hf_repo_id(manifest['dataset'], RONE)
+            or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet'):
         raise ValueError('unexpected_rone_release')
     entries = {entry['path']: entry for entry in manifest['files']}
     expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in TABLES)}
@@ -34,12 +36,19 @@ def _rone_cards(read, sha):
     if weeks[0] != entries['README.md']['period_start']:
         raise ValueError('invalid_window')
     args = tables, manifest['release_id'], weeks, manifest['format']
-    before, after = (rone.card(*args, rev).encode('utf-8') for rev in (None, sha))
+    # Select only a known template with the original namespace and manifest digest.
+    # The caller also checks the complete card bytes at the pinned first commit.
+    original_namespace = manifest['dataset'].split('/')[0]
     entry = entries['README.md']
-    if entry['sha256'] != sha256(before).hexdigest():
-        raise ValueError('card_digest_mismatch')
-    entry['sha256'] = sha256(after).hexdigest()
-    return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
+    for namespace, legacy in CARD_EDITIONS:
+        if namespace != original_namespace:
+            continue
+        before = rone.card(*args, namespace=namespace, legacy_license=legacy).encode('utf-8')
+        if entry['sha256'] == sha256(before).hexdigest():
+            after = rone.card(*args, sha, namespace=namespace, legacy_license=legacy).encode('utf-8')
+            entry['sha256'] = sha256(after).hexdigest()
+            return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
+    raise ValueError('card_digest_mismatch')
 
 
 def _market_cards(read, sha):
@@ -54,21 +63,29 @@ def _market_cards(read, sha):
         raise ValueError('invalid_sale_header')
     end = max(m for m, _, _ in coverage['declared'])
     args = source, release, selected, list(reader), report['output_csv_rows'], f'{end[:4]}-{end[4:]}'
-    before, after = (market.readme(*args, rev).replace('\n', '\r\n').encode('utf-8') for rev in (None, sha))
-    return before, {'README.md': after}
+    original = read('README.md')
+    # Market's provenance has no original target ID. Select a known template
+    # only by matching the complete bytes of the card at the data commit.
+    for namespace, legacy in CARD_EDITIONS:
+        if market.readme_bytes(*args, namespace=namespace, legacy_license=legacy) == original:
+            return {'README.md': market.readme_bytes(*args, sha, namespace=namespace, legacy_license=legacy)}
+    raise ValueError('not_the_expected_first_commit_card')
 
 
 def finish_card_commit(repo, data_revision, *, read_at, commit):
     """Complete phase two only. A conflict/ambiguous result propagates; never rebase."""
     sha = full_sha(data_revision)
-    if repo not in (MARKET, RONE):
+    rone_recovery = same_historical_hf_repo_id(repo, RONE)
+    if not same_historical_hf_repo_id(repo, MARKET) and not rone_recovery:
         raise ValueError('unexpected_stats_dataset')
 
     def read(path):
         return read_at(repo, sha, path)
 
-    render = _rone_cards if repo == RONE else _market_cards
-    before, patch = render(read, sha)
-    if read('README.md') != before:
-        raise ValueError('not_the_expected_first_commit_card')
+    if rone_recovery:
+        before, patch = _rone_cards(read, sha)
+        if read('README.md') != before:
+            raise ValueError('not_the_expected_first_commit_card')
+    else:
+        patch = _market_cards(read, sha)
     return commit(repo, patch, parent_commit=sha)

@@ -138,7 +138,10 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                         coverage_shards=[dict(path=path, sha256=sha, entries=entries)])
     card = a._dataset_card(manifest, shards.__getitem__)
     parsed = DatasetCard(card)
-    assert parsed.data.license == 'other'
+    assert parsed.data.license == 'agpl-3.0'
+    assert set(parsed.data.to_dict()) == {'license', 'language', 'configs'}
+    if not sharded and github_org == GITHUB_ORG:
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
     assert parsed.data.language == ['ko']
     assert parsed.data.to_dict()['configs'] == [
         {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
@@ -151,7 +154,9 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert '[매매 (카탈로그 10001)](https://www.data.go.kr/data/10001/openapi.do)' in body
     assert '[전월세 (카탈로그 10002)](https://www.data.go.kr/data/10002/openapi.do)' in body
     for text in ('검토일: 2026-10-01', '검토일 미기록', '`quality.terms_evidence`', 'legal_verified=false',
-                 '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다.',
+                 '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
+                 'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+                 '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
                  '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
                  'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
                  'selected_partitions[].files[].path', 'coverage_shards',
@@ -260,7 +265,7 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     assert replayed == payloads
     card = replayed['README.md'].decode('utf-8')
     assert email not in card
-    assert 'demo-owner/demo-market' not in card
+    assert '[demo-owner/demo-market](https://huggingface.co/datasets/demo-owner/demo-market)' in card
     assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
     assert card.count('검토일 미기록') == 2
 

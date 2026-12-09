@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from .hf import PublishError, InventoryMismatch, _error_reason, _verified_promotion
-from .manifest import SHA, dumps_manifest, manifest_digest, relative_path
+from .manifest import SHA, dumps_manifest, historical_hf_revision, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
@@ -214,6 +214,16 @@ def _verify_v2_final(settings, store, journal, final, staging, public):
     return pins['public']['commit_sha']
 
 
+def _check_replay_targets(settings, journal):
+    """Check the frozen write identities before any remote call, including recovery."""
+    from .. import pipeline as p
+    for phase in ('staging', 'public'):
+        record = journal.get(phase)
+        name = p._market_repo_name(settings, staging=phase == 'staging')
+        p._require(isinstance(record, dict) and record.get('repo') == f'{settings.hf_namespace}/{name}',
+                   'publication_target_changed')
+
+
 def _existing_v2_targets(store, journal, staging, public, cache):
     from .. import pipeline as p
     targets = (('staging', staging), ('public', public))
@@ -245,6 +255,7 @@ def finalize_published_s(settings, store, job, journal, final, api):
     from .. import pipeline as p
     from .s_accumulation import finalize_job
     from .s_recovery import latest, unresolved
+    _check_replay_targets(settings, journal)
     p._require(final == journal.get('final_manifest'), 'publication_ledger_conflict')
     p._require(not unresolved(journal), 'layout_s_recovery_unresolved')
     spool = Spool(settings.state_db.parent / 'publication-spool')
@@ -277,6 +288,8 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         store._connection.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                                   '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         s_journal = _load(store, job_id)
+        if s_journal is not None:
+            _check_replay_targets(settings, s_journal)
         p._require(not s_journal or not s_journal.get('operator_review'), 'layout_s_operator_review_required')
         p._require(not s_journal or not s_journal.get('rollback_requested'), 'layout_s_resume_original_command_required')
         p._require(not s_journal or not s_journal.get('withdrawal'), 'layout_s_withdrawal_resume_required')
@@ -315,7 +328,10 @@ def publish_batch(settings, *, job_id, dry_run=False, api=None, sleep=time.sleep
         if job[0] == 'published':
             p._require(journal is None, 'unresolved_publication')
             m = p._trusted_published_manifest(settings, store, job_id)
-            return dict(state='published', release_id=job_id, commit_sha=m['hugging_face_revisions'][0]['commit_sha'])
+            ref = historical_hf_revision(m['hugging_face_revisions'],
+                                         f'{settings.hf_namespace}/{p._market_repo_name(settings)}')
+            p._require(ref is not None, 'publication_target_changed')
+            return dict(state='published', release_id=job_id, commit_sha=ref['commit_sha'])
         m = _preview[0] if _preview else p._read_manifest(settings.manifests_dir / (job_id + '.json'))
         root = _preview[1] if _preview else settings.snapshots_dir / job_id
         if m['schema_version'] == 'kapa-runtime-release/3':

@@ -11,15 +11,16 @@ from datetime import datetime, timezone
 
 from . import layout_s as s
 from .activate import _atomic_write
-from .batch import _load, finalize_published_s
+from .batch import _check_replay_targets, _load, finalize_published_s
 from .manifest import GITHUB_ORG, build_manifest, dumps_manifest, manifest_digest, relative_path
 from .manifest_v2 import KEY
-from .publish_s import publish_s
+from .publish_s import _matches_historical_pin, publish_s
 from .s_accumulation import (admission_inputs, admitted_evidence, check_admission, install_snapshot,
                              queue_record, queued_inputs, save_queue, withdrawals)
 from .snapshot import check_parent, materialize, published_digest
 from . import file_payload as fp
 from .spool import Spool, inventory_digest
+from ..dataset_card import public_market_repo_id
 from ..storage.parquet import _safe_path
 from ..storage.state import StateStore, _dump
 
@@ -224,7 +225,7 @@ def reconcile_local(settings, store, parent, release_id, *, apply, api, pending=
                     writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
                     record = journal[phase]
                     sha = record['parent']
-                    p._require(pin == dict(repo_id=writer.repo_id, commit_sha=sha) and
+                    p._require(_matches_historical_pin(pin, writer.repo_id, sha) and
                                writer.repo_id == record['repo'] and writer._head_tree()[0] == sha and
                                not record.get('sha') and not record.get('damaged_sha') and
                                not journal.get(phase + '_repair'), 'layout_s_withdrawal_reconciliation_required')
@@ -383,7 +384,7 @@ def prepare(settings, store, parent, *, release_id, queue=None):
     m, payloads = s.build(template, selected, resolved['coverage']['declared'], refs,
         pack_bytes, routing=parent['routing'], withdrawn=recorded | set(parent['withdrawn_observations']),
         preserve=(keep_current, keep_selection))
-    notice = s.card(m, payloads.__getitem__)
+    notice = s.card(m, payloads.__getitem__, market_repo_id=public_market_repo_id(settings))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
     return m, payloads
@@ -426,6 +427,8 @@ def _run(settings, release_id, apply, api):
         con.execute('CREATE TABLE IF NOT EXISTS batch_publications '
                     '(job_id TEXT PRIMARY KEY,data TEXT NOT NULL,digest TEXT NOT NULL)')
         journal = _load(store, release_id)
+        if journal is not None:
+            _check_replay_targets(settings, journal)
         p._require(not store.pending_promotions(), 'layout_s_recovery_unresolved')
         p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
         row = con.execute('SELECT state,data FROM collection_jobs WHERE job_id=?', (release_id,)).fetchone()

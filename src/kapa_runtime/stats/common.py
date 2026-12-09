@@ -3,7 +3,17 @@
 from hashlib import file_digest
 from pathlib import Path
 import re
+from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
+
+
+# (namespace, legacy license). No other template is eligible for recovery.
+CARD_EDITIONS = (("kapanet-dev", False), ("kapanet-dev", True), ("pacappkor", True))
+
+
+def read_existing_card(root: Path) -> bytes | None:
+    path = checked_path(root / "README.md")
+    return read_metadata(path, as_bytes=True) if path.is_file() else None
 
 
 class UnsupportedReleaseSchema(ValueError):

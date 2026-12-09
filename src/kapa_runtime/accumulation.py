@@ -17,6 +17,8 @@ import httpx
 
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
+                           market_card_link, public_market_repo_id)
 from .normalization.rtms import normalize
 from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
@@ -589,7 +591,7 @@ def _card_review_date(evidence):
     return '검토일 미기록'
 
 
-def _dataset_card(manifest, load_shard):
+def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     """Render the HF default view and describe only its resolved selections."""
     snapshot = resolve_snapshot(manifest, load_shard)
     revision = p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime") or "미기록"
@@ -610,18 +612,19 @@ def _dataset_card(manifest, load_shard):
     title = ('서울 ' if seoul_only else '') + '아파트 매매·전월세 실거래 관측'
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
-    lines = ['---', 'license: other', 'license_name: data-go-kr-terms',
-             'license_link: https://www.data.go.kr/ugs/selectPortalPolicyView.do',
+    lines = ['---', LICENSE_METADATA,
              'language: [ko]', 'configs:', '- config_name: default', '  data_files:',
              '  - split: train', '    path:',
              *('    - ' + json.dumps(path) for path in paths), '---',
              f'# {title}', '',
+             UNOFFICIAL_KO, '',
+             UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
              'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
+             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
              '', '## 출처와 이용조건', '',
-             '`license: other`는 데이터에 원천 서비스의 이용조건이 적용된다는 뜻입니다. '
-             '런타임 코드의 AGPL-3.0-only 라이선스와 별개입니다. '
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
+    lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():
@@ -742,8 +745,8 @@ def _freeze(settings, store, job, data, parent, resolved, parent_root, secrets, 
                               shard_payloads=shard_payloads, enabled=True)
     # Freeze a manifest-aware default config; archive observations are never
     # included by a wildcard in the public dataset's default view.
-    card_payload = _dataset_card(
-        manifest, lambda name: shard_payloads.get(name) or load_origin(name)).encode('utf-8')
+    card_payload = _dataset_card(manifest, lambda name: shard_payloads.get(name) or load_origin(name),
+                                 market_repo_id=public_market_repo_id(settings)).encode('utf-8')
     scan_secret_payload(card_payload, 'README.md', secrets)
     manifest['files'].append(dict(path='README.md', sha256=hashlib.sha256(card_payload).hexdigest(), rows=0))
     manifest['files'].sort(key=lambda f: f['path'])

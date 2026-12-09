@@ -22,6 +22,33 @@ _OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
                         for name in WORKSPACE_SIBLINGS}
 
 
+def historical_hf_repo_alias(repo_id: str) -> str | None:
+    """Return the other spelling of the single known rename, for historical evidence."""
+    if not isinstance(repo_id, str):
+        return None
+    match = re.fullmatch(r"(pacappkor|kapanet-dev)/([A-Za-z0-9](?:[A-Za-z0-9_.-]{0,94}[A-Za-z0-9_])?)", repo_id)
+    if match is None:
+        return None
+    owner, name = match.groups()
+    if "--" in name or ".." in name or name.endswith(".git"):
+        return None
+    return f"{'kapanet-dev' if owner == 'pacappkor' else 'pacappkor'}/{name}"
+
+
+def same_historical_hf_repo_id(stored: str, configured: str) -> bool:
+    """Match the one renamed HF namespace when reading immutable historical evidence."""
+    if stored == configured:
+        return True
+    alias = historical_hf_repo_alias(configured)
+    return alias is not None and isinstance(stored, str) and stored == alias
+
+
+def historical_hf_revision(refs: list[dict], repo_id: str) -> dict | None:
+    """Select one manifest revision by exact ID first, then the single known alias."""
+    by_repo = {ref['repo_id']: ref for ref in refs}  # Validated manifests forbid duplicate IDs.
+    return by_repo.get(repo_id) or by_repo.get(historical_hf_repo_alias(repo_id))
+
+
 class ManifestError(ValueError):
     """Invalid release contract."""
 

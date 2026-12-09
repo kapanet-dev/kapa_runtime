@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from datetime import datetime, timezone
+import json
 import sqlite3
 
 import pytest
@@ -115,3 +116,23 @@ def test_future_migration_refused_releases_lock(tmp_path):
     with pytest.raises(ValueError):
         StateStore(path)
     assert not path.with_name("state.sqlite.lock").exists()
+
+
+@pytest.mark.parametrize('old,new', [(None, 'a'*64), ('a'*64, None), ('a'*64, 'b'*64)])
+def test_attributes_rename_cannot_establish_conflicting_baseline(tmp_path, old, new):
+    old_id, new_id = 'pacappkor/market', 'kapanet-dev/market'
+    with StateStore(tmp_path / 'ledger.db') as store:
+        store.bind_repository_attributes(old_id, old)
+        with pytest.raises(ValueError, match='repository_attributes_changed'):
+            store.bind_repository_attributes(new_id, new)
+        assert store.repository_evidence(new_id) is None
+        store.bind_repository_attributes(new_id, old)
+        assert store.repository_evidence(new_id) == {'gitattributes_sha256': old}
+        # Even if a stale version previously wrote a conflicting exact row,
+        # neither spelling may ignore the other recorded baseline.
+        store._connection.execute('UPDATE repository_evidence SET data=? WHERE repo_id=?',
+            (json.dumps({'gitattributes_sha256': new}), new_id))
+        with pytest.raises(ValueError, match='repository_attributes_changed'):
+            store.bind_repository_attributes(new_id, new)
+        store.bind_repository_attributes('unrelated/market', new)
+        store.bind_repository_attributes('kapanet-dev/market-staging', new)

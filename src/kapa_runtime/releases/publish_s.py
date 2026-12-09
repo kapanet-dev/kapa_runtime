@@ -10,16 +10,59 @@ from pathlib import Path
 import tempfile
 
 from . import file_payload as fp, layout_s as s
-from .batch import _save, _load, _envelope, _commit
+from .batch import _save, _load, _envelope, _commit, _check_replay_targets
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
                  _verify_s_baseline, _error_reason, _s_withdrawal_intent)
 from .s_recovery import (verification_failure, acknowledge_unknowns, repair_commit,
                          prepare_forward_repair, operator_stop, latest, unresolved, error_category, TRANSIENT)
-from .manifest import dumps_manifest, manifest_digest, relative_path
+from .manifest import (dumps_manifest, historical_hf_repo_alias, manifest_digest, relative_path,
+                       same_historical_hf_repo_id)
 from .snapshot import check_parent
 from .spool import Spool, inventory_digest
 from ..models import ReleaseState
 from ..storage.state import REQUIRED_GUARDS
+
+
+def _matches_historical_pin(ref, repo_id, sha):
+    return (isinstance(ref, dict) and set(ref) == {'repo_id', 'commit_sha'}
+            and ref['commit_sha'] == sha and same_historical_hf_repo_id(ref['repo_id'], repo_id))
+
+
+def _require_migration_targets(manifest, staging, public):
+    """Require a trusted v2 release's identity independently for each role."""
+    from .. import pipeline as p
+    stage_ref = manifest.get('staging_revision')
+    public_refs = manifest['hugging_face_revisions']
+    p._require(stage_ref is not None and same_historical_hf_repo_id(stage_ref['repo_id'], staging.repo_id),
+               'layout_s_migration_staging_target_mismatch')
+    p._require(len(public_refs) == 1 and same_historical_hf_repo_id(public_refs[0]['repo_id'], public.repo_id),
+               'layout_s_migration_public_target_mismatch')
+
+
+def _migration_history(settings, store, staging, public):
+    """Find affected legacy roots; a match in either role is not authorization."""
+    from .. import pipeline as p
+    targets = (staging.repo_id, public.repo_id)
+    for row in store.list_releases():
+        if row['state'] not in ('published', 'active'):
+            continue
+        m = p._trusted_published_manifest(settings, store, row['release_id'])
+        if m['schema_version'] == 'kapa-runtime-release/1':
+            continue  # Original producer evidence is recovered only from trusted v2 imports.
+        refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
+        if not any(same_historical_hf_repo_id(ref['repo_id'], target) for ref in refs for target in targets):
+            continue
+        p._require(m['schema_version'] == 'kapa-runtime-release/2', 'layout_s_mixed_migration')
+        _require_migration_targets(m, staging, public)
+        yield m
+
+
+def _require_migration_origin(settings, store, producer, staging, public):
+    """Also validate a v2 producer reached only via an inherited observation."""
+    from .. import pipeline as p
+    origin = p._trusted_published_manifest(settings, store, producer)
+    if origin['schema_version'] == 'kapa-runtime-release/2':
+        _require_migration_targets(origin, staging, public)
 
 
 def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
@@ -30,14 +73,14 @@ def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
     manifests = []
     if pinned is not None:
         manifest, ref = pinned
-        p._require(ref == dict(repo_id=writer.repo_id, commit_sha=head), 'layout_s_parent_head_changed')
+        p._require(_matches_historical_pin(ref, writer.repo_id, head), 'layout_s_parent_head_changed')
         manifests.append(manifest)
     else:
         for row in store.list_releases():
             if row['state'] in ('published', 'active'):
                 m = p._trusted_published_manifest(settings, store, row['release_id'])
                 refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-                if any(r['repo_id'] == writer.repo_id for r in refs):
+                if any(same_historical_hf_repo_id(r['repo_id'], writer.repo_id) for r in refs):
                     manifests.append(m)
     cache = settings.cache_dir / 'layout-s-baseline'
     for m in reversed(manifests):
@@ -102,15 +145,19 @@ def _tag(writer, head, *, tag_head=None):
 def _retired_tag_head(settings, store, writer, head, baseline, cache):
     if not store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_tag_reuse'").fetchone():
         return head
-    row = store._connection.execute('SELECT tag_head,baseline_digest FROM layout_s_tag_reuse '
-                                    'WHERE repo_id=? AND restored_head=?', (writer.repo_id, head)).fetchone()
-    if row is None:
+    rows = set(store._connection.execute('SELECT tag_head,baseline_digest FROM layout_s_tag_reuse '
+                                         'WHERE repo_id IN (?,?) AND restored_head=?',
+                                         (writer.repo_id, historical_hf_repo_alias(writer.repo_id), head)))
+    if not rows:
         return head
+    if len(rows) != 1:
+        raise PublishError('Conflicting retired migration baselines', reason='layout_s_tag_conflict')
+    tag_head, baseline_digest = rows.pop()
     actual = inventory_digest(Spool(settings.state_db.parent / 'publication-spool').freeze(baseline))
-    if actual != row[1]:
+    if actual != baseline_digest:
         raise PublishError('Retired migration baseline changed', reason='layout_s_tag_conflict')
-    writer._verify_inventory(row[0], baseline, cache)
-    return row[0]
+    writer._verify_inventory(tag_head, baseline, cache)
+    return tag_head
 
 
 def _transition(store, job, m, final=None):
@@ -183,6 +230,7 @@ def _restore(settings, store, job, journal, writer, phase, cache, guard):
 def resume_rollback(settings, store, job, journal, api):
     from .. import pipeline as p
     p._require(journal.get('rollback_requested'), 'layout_s_recovery_not_requested')
+    _check_replay_targets(settings, journal)
     # No partial automatic fallback, including on older pending journals.
     if not journal.get('migration') or any(journal.get(k + '_cleanup', {}).get('attempted')
                                             for k in ('public', 'staging')):
@@ -312,6 +360,16 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')
     journal = _load(store, job_id)
+    if journal is not None:
+        _check_replay_targets(settings, journal)
+    if migration:
+        _require_migration_targets(parent, staging, public)
+        # Frozen candidates can predate the per-role history check in prepare().
+        history = {legacy['release_id'] for legacy in _migration_history(settings, store, staging, public)}
+        for ref in m['release_packs']:
+            producer = ref['producer_release_id']
+            if producer not in history:
+                _require_migration_origin(settings, store, producer, staging, public)
     p._require(not journal or not journal.get('operator_review'), 'layout_s_operator_review_required')
     def guard():
         if withdrawal:
@@ -328,7 +386,7 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         if withdrawal:
             stage_old, stage_parent, stage_retained = _baseline(settings, store, staging, pinned=(parent, stage_pin), source_spool=source_spool)
             public_old, public_parent, public_retained = _baseline(settings, store, public, pinned=(parent, public_pin[0]), source_spool=source_spool)
-            p._require(public_pin == [dict(repo_id=public.repo_id, commit_sha=public_parent)],
+            p._require(len(public_pin) == 1 and _matches_historical_pin(public_pin[0], public.repo_id, public_parent),
                        'layout_s_parent_head_changed')
             staging._require_head(stage_parent)
             public._require_head(public_parent)
@@ -406,8 +464,9 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         p._require(journal['staging']['repo'] == staging.repo_id and journal['public']['repo'] == public.repo_id,
                    'publication_target_changed')
         if recovering_parent:
-            p._require(stage_pin == dict(repo_id=staging.repo_id, commit_sha=journal['staging']['parent']) and
-                       public_pin == [dict(repo_id=public.repo_id, commit_sha=journal['public']['parent'])],
+            p._require(_matches_historical_pin(stage_pin, staging.repo_id, journal['staging']['parent']) and
+                       len(public_pin) == 1 and _matches_historical_pin(public_pin[0], public.repo_id,
+                                                                      journal['public']['parent']),
                        'layout_s_parent_head_changed')
             if not journal['public'].get('attempted'):
                 public._require_head(journal['public']['parent'])
