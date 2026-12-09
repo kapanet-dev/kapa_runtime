@@ -8,10 +8,11 @@ T4 fixture and runtime writer changes, including RTMS normalization, are not
 eligible for Windows smoke-only selection. CI checks out only this repository.
 
 The test starts with three [synthetic RTMS envelopes](../tests/fixtures/rtms/README.md)
-and an empty fake Hub. It collects, builds, publishes and activates a P0 release,
-bootstraps and extends a cumulative v2 release, migrates to Layout S, and
-publishes and activates an S batch. The v2 batch alone bypasses the migration
-gate in the test; normal runtime still refuses new v2 collection jobs.
+and two empty fake Hub repositories. It collects, builds, publishes and activates
+an October 2025 P0 release, extends a cumulative v2 release with a zero-row
+pair, migrates to Layout S, and publishes and activates an S batch with one new
+sale and zero rents. The v2 batch alone bypasses the migration gate in the test;
+normal runtime still refuses new v2 collection jobs.
 
 The replay interrupts P0 local finalization, v2 and S publication after the
 public commit has landed, and S collection after one service completes. It
@@ -26,8 +27,10 @@ for comparison.
 The separate checkout binding test does **not** inject a revision. It requires
 a clean runtime checkout, executes the existing collector checkout and restored
 evidence guards against mismatches, and checks that a real P0 build records
-Git HEAD. All configs and state are temporary; neither test is an operator
-approval, live-data smoke, or proof that the cloud schedule is disarmed.
+Git HEAD. The local daily entry point also rejects a mismatched explicit fixture
+revision without rebinding the policy or starting a job. All configs and state
+are temporary; neither test is an operator approval, live-data smoke, or proof
+that the cloud schedule is disarmed.
 
 ## Frozen package and maintenance
 

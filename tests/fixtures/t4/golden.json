@@ -1,19 +1,19 @@
 {
-  "package_sha256": "1f5841c7416cbafdfa1f50e77d39723aa9e23d2d62a38a004dc7fed1167fbe65",
+  "package_sha256": "8cd242589885fd46dc0078dfea3c671c52c76f01446e2a23ca54dac2e7734690",
   "provenance": {
     "baseline_sha": "c5be738bfab1ca240b970d7a8d93131e2342adfd",
-    "format": "t4-apartment-replay/1",
-    "harness_sha256": "8a82714b3b7af348475d29535b8872f4327aa40028d243a65e1d1c139fe35b74",
+    "format": "t4-apartment-replay/2",
+    "harness_sha256": "40a1a077e64957ed43fae66c51703c4ed1afceb4385fa5dcf8a605e14aa1711b",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
       "tests/fixtures/rtms/zero.xml": "f8156b61038f2b1a773d185339b49e20f6e69ac60402c561e8aec26293ed707f",
-      "tests/test_layout_s.py": "74eb45cbff2c72275f39ee49efd5e12de7dbb4d253e29c191687a229527c47fa",
-      "tests/test_public_promotion.py": "4ba02970942954c11efbccf991bd08ae656bb37411a751f6328f12448fc10004",
       "uv.lock": "f2c0acca21536f7bdb16eccb6b71e699b52973b3b2a81c4ae130e276c0de244a"
     },
     "license": "SPDX-License-Identifier: AGPL-3.0-only",
-    "synthetic_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "python": "3.12.13",
+    "synthetic_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uv": "0.11.14"
   },
   "snapshots": {
     "p0-active": {
@@ -82,6 +82,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -107,6 +109,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -171,14 +175,14 @@
       "state_sha256": "6fc13f6bc676268d0d68c37eaa5216ca2db7810e14438a0dce0b895dda15dc4a"
     },
     "s-active": {
-      "checkpoint_sha256": "8da8e78701e245d40b5896b8a9f0f343903f118f0836ca90d628586bd1b2d3d7",
+      "checkpoint_sha256": "e607cd53affc632db1eac95e8c4a2127e0fbdf0a617dbc3f8fe435a0b8221e80",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "265175e1db81f4b6335b3b4e40903202dad71145348e26949a92837485ae70a6",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "cc0ea7ca755c9e06c9d5586b64b829a2fc9c6e7d33f469d46e494ce084c5ad3c",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/frozen/migration/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
@@ -187,11 +191,12 @@
         "accumulation/frozen/migration/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "accumulation/frozen/migration/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "accumulation/frozen/migration/manifests/selection/sido=11.parquet": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
-        "accumulation/frozen/s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "accumulation/frozen/s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "accumulation/frozen/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "accumulation/frozen/s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
-        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
+        "accumulation/frozen/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
+        "accumulation/frozen/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "accumulation/frozen/v2-batch/README.md": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "cache/layout-s-baseline/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "cache/layout-s-baseline/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
@@ -240,22 +245,24 @@
         "cache/restore-current/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "cache/restore-current/manifests/release.json": "37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e",
         "cache/restore-current/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "cache/s-layout-s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "cache/s-layout-s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "cache/s-layout-s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/s-layout-s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+        "cache/s-layout-s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s-layout-s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s-layout-s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+        "cache/s-layout-s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "cache/s-layout-s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/s-layout-s/manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "cache/s-layout-s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
-        "cache/s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "cache/s-layout-s/manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "cache/s-layout-s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
+        "cache/s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "cache/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+        "cache/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+        "cache/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "cache/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/s/manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "cache/s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
+        "cache/s/manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "cache/s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "cache/v2-batch-batch/README.md": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -278,29 +285,30 @@
         "cache/verified-content/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/verified-content/37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e": "37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e",
         "cache/verified-content/403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
+        "cache/verified-content/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "cache/verified-content/44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
+        "cache/verified-content/4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "cache/verified-content/53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "cache/verified-content/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/verified-content/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "cache/verified-content/6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "cache/verified-content/8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e": "8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e",
         "cache/verified-content/815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "cache/verified-content/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/verified-content/88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
-        "cache/verified-content/8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
         "cache/verified-content/a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0": "a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0",
         "cache/verified-content/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/verified-content/aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "cache/verified-content/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "cache/verified-content/b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
         "cache/verified-content/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "cache/verified-content/d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7": "d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7",
         "cache/verified-content/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "cache/verified-content/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "cache/verified-content/e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "manifests/active.json": "ecec4137ec66a0018f65190c6677ea9cbad88cb4425b72511df2bd2ffdc368a1",
+        "cache/verified-content/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
+        "manifests/active.json": "23a41d565a2c2144905a71f1658163b5f2808361b72c221390e68a74fec12cb2",
         "manifests/migration.json": "5973d933e32dcb54bcd4bcf6c206953c50b7d7004ba3d996c392eee009cf5ee7",
         "manifests/p0.json": "760e1e446139e37b7b2861a9ac4dbbb0bc34c4193650a3c678efe3f0e2d20888",
         "manifests/previous.json": "5973d933e32dcb54bcd4bcf6c206953c50b7d7004ba3d996c392eee009cf5ee7",
-        "manifests/s.json": "ecec4137ec66a0018f65190c6677ea9cbad88cb4425b72511df2bd2ffdc368a1",
+        "manifests/s.json": "23a41d565a2c2144905a71f1658163b5f2808361b72c221390e68a74fec12cb2",
         "manifests/v2-batch.json": "63231a18c0535e06d846a6ef451f917e474d8ba4dc951bd3dab216f1c0f333ad",
         "manifests/v2.json": "9f521bc6864747cd8486c16432901a24912f18802f7e02ac08de7dab1721a0da",
         "operator-policy.json": "ddd1d7bf22eb57befe4553e4e82fc1b659416cec19cc07843cc30b0a5f2b9395",
@@ -316,14 +324,15 @@
         "snapshots/p0/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "snapshots/p0/manifests/release.json": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "snapshots/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "snapshots/s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "snapshots/s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "snapshots/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "snapshots/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+        "snapshots/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "snapshots/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "snapshots/s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+        "snapshots/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "snapshots/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "snapshots/s/manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "snapshots/s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
+        "snapshots/s/manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "snapshots/s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "snapshots/v2-batch/README.md": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -343,10 +352,8 @@
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
-        "state/publication-spool/0cefc111b60a7d742b6321a7966fd1d4cf2a47f85f3de2b39fcc590905a38211": "0cefc111b60a7d742b6321a7966fd1d4cf2a47f85f3de2b39fcc590905a38211",
         "state/publication-spool/127b1d4eb747a4a132ffaaa29b3b214d37d0f31d76e259bcb043875983d6aa3b": "127b1d4eb747a4a132ffaaa29b3b214d37d0f31d76e259bcb043875983d6aa3b",
         "state/publication-spool/16f53c418a429a73f76d42af4450b35617b8704fa500c52284849f5bd5399a9b": "16f53c418a429a73f76d42af4450b35617b8704fa500c52284849f5bd5399a9b",
-        "state/publication-spool/24d0172dddda66ecdb75e29563319e34ee76f3234a565418c9ee1c8c29237be7": "24d0172dddda66ecdb75e29563319e34ee76f3234a565418c9ee1c8c29237be7",
         "state/publication-spool/2858a16e37abea91ba0e53902771f9162fe0208cc653a1eaa64404657901dbe1": "2858a16e37abea91ba0e53902771f9162fe0208cc653a1eaa64404657901dbe1",
         "state/publication-spool/2a8a5c258c366a61e2f7352d11a14cac9a6caada0cf4da6549032b10ee5d868b": "2a8a5c258c366a61e2f7352d11a14cac9a6caada0cf4da6549032b10ee5d868b",
         "state/publication-spool/32920d3d9df3f6a462ccc6bd88b69055a144f5f53c5011b77b2931091e293b0f": "32920d3d9df3f6a462ccc6bd88b69055a144f5f53c5011b77b2931091e293b0f",
@@ -354,48 +361,51 @@
         "state/publication-spool/37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e": "37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e",
         "state/publication-spool/387d674c9d512912f7241d5b45ab10ef0598ea4ff5010f8b8abce3186d79dc02": "387d674c9d512912f7241d5b45ab10ef0598ea4ff5010f8b8abce3186d79dc02",
         "state/publication-spool/403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
+        "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "state/publication-spool/40d5a1ffd461c524927c802b19f9a6c2e61cc5d43aff4aea5c3836a7c9a478c6": "40d5a1ffd461c524927c802b19f9a6c2e61cc5d43aff4aea5c3836a7c9a478c6",
+        "state/publication-spool/44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "state/publication-spool/4c0f4c8b13610b489e708606d3a2554c6de87882d47bcbfdecbad2fbc6e6e4b7": "4c0f4c8b13610b489e708606d3a2554c6de87882d47bcbfdecbad2fbc6e6e4b7",
+        "state/publication-spool/4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "state/publication-spool/4e7c74877cff01e94cb5f5304952e554e57faf6d88a4ac85412c13db84d12ef0": "4e7c74877cff01e94cb5f5304952e554e57faf6d88a4ac85412c13db84d12ef0",
+        "state/publication-spool/53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
+        "state/publication-spool/5577790f4e61d64e4c0e4ac2b2de103449dda8d10e90c423d7ba1eb469f5100e": "5577790f4e61d64e4c0e4ac2b2de103449dda8d10e90c423d7ba1eb469f5100e",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/69b84014191ffd201c50861d49644deabfe7a73fea20da6a9010eed74b849aac": "69b84014191ffd201c50861d49644deabfe7a73fea20da6a9010eed74b849aac",
+        "state/publication-spool/69bfe95141db2ae561e04bb87fc99c0463c00dde077a7e56c748a22e845ec75f": "69bfe95141db2ae561e04bb87fc99c0463c00dde077a7e56c748a22e845ec75f",
         "state/publication-spool/6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "state/publication-spool/6dbb2237eac7ba2349d47862655a07ddb2d2b4f7662db0df6607e74d121ae1de": "6dbb2237eac7ba2349d47862655a07ddb2d2b4f7662db0df6607e74d121ae1de",
+        "state/publication-spool/7ee9a7e27b0636c4882748235b6b2a763c5935855fa3c734fac8dfd13e973cc2": "7ee9a7e27b0636c4882748235b6b2a763c5935855fa3c734fac8dfd13e973cc2",
         "state/publication-spool/7ef068df38c07b6e5563f7d9149f48d4013782be81d617a9ef1583a361e5e3b4": "7ef068df38c07b6e5563f7d9149f48d4013782be81d617a9ef1583a361e5e3b4",
         "state/publication-spool/8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e": "8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e",
         "state/publication-spool/815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "state/publication-spool/81ef0ccba74a6103685100484fac3bdbc51a34925f7471590c0bf6f5758fa6c9": "81ef0ccba74a6103685100484fac3bdbc51a34925f7471590c0bf6f5758fa6c9",
         "state/publication-spool/81fceffa44d3adae05aab5d1f178057a77ddb38dd368667446089d1531c75f3f": "81fceffa44d3adae05aab5d1f178057a77ddb38dd368667446089d1531c75f3f",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "state/publication-spool/88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
-        "state/publication-spool/8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "state/publication-spool/9533465787825a85f85c63d392f7d1db28558f6e7e0ee7fbc6170859668e2b67": "9533465787825a85f85c63d392f7d1db28558f6e7e0ee7fbc6170859668e2b67",
         "state/publication-spool/9e7fb18599ee38ebce8e32a559be8c7c0e3353c59d3e463f5573268862a2fb6a": "9e7fb18599ee38ebce8e32a559be8c7c0e3353c59d3e463f5573268862a2fb6a",
-        "state/publication-spool/9edb8dd4b375954f860cd18482ca009a9f7044f3a292bbc5bd40dfe736851f70": "9edb8dd4b375954f860cd18482ca009a9f7044f3a292bbc5bd40dfe736851f70",
         "state/publication-spool/a03b412777b5d081d9a3604665c9e9114bb8a457ce1e2396696b1e17927ebcb7": "a03b412777b5d081d9a3604665c9e9114bb8a457ce1e2396696b1e17927ebcb7",
         "state/publication-spool/a14ebf71e47bfeec6ceae5ba40c352cbb08119437eea7ee51f33648ec2b32429": "a14ebf71e47bfeec6ceae5ba40c352cbb08119437eea7ee51f33648ec2b32429",
         "state/publication-spool/a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0": "a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a4aed32c2ceb29967c223af537205e940b9afff276e41925a661db236fde262c": "a4aed32c2ceb29967c223af537205e940b9afff276e41925a661db236fde262c",
-        "state/publication-spool/a5ba82e4771f5ead8b02460b0c8d868b51970c43e176cf2d729c9771b2d9eeb8": "a5ba82e4771f5ead8b02460b0c8d868b51970c43e176cf2d729c9771b2d9eeb8",
         "state/publication-spool/aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "state/publication-spool/aa9bc5b8ad5be1c205ddc6b95c96acfcfc433090092f53b6cfcf542c472270fc": "aa9bc5b8ad5be1c205ddc6b95c96acfcfc433090092f53b6cfcf542c472270fc",
         "state/publication-spool/aeec0f548892e7704c2a0ff12e4599e85b70d9c26e3ece4f8fc3ffe75f892b43": "aeec0f548892e7704c2a0ff12e4599e85b70d9c26e3ece4f8fc3ffe75f892b43",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "state/publication-spool/b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
         "state/publication-spool/bedbceb67f581e7a9ea66a261209223f002b8235821971ada1adfac7b9528b38": "bedbceb67f581e7a9ea66a261209223f002b8235821971ada1adfac7b9528b38",
         "state/publication-spool/bf95135021c51e3246037828578b6ef49dc5bac1ddf94960ae8f8ed34e0225c4": "bf95135021c51e3246037828578b6ef49dc5bac1ddf94960ae8f8ed34e0225c4",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "state/publication-spool/d2d997d872493faae8fcecfadabbb389b7d84a1a5743a8bb1232910ae69e44bf": "d2d997d872493faae8fcecfadabbb389b7d84a1a5743a8bb1232910ae69e44bf",
-        "state/publication-spool/d30a261fb764e142cd52c25cbb6294d5b20436cfa4d9b7a98dec87f72a883a68": "d30a261fb764e142cd52c25cbb6294d5b20436cfa4d9b7a98dec87f72a883a68",
         "state/publication-spool/d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7": "d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7",
+        "state/publication-spool/dc11ba3fb6d86704da99696183bfe16bb6d602190c318bd52d395a525b24ae86": "dc11ba3fb6d86704da99696183bfe16bb6d602190c318bd52d395a525b24ae86",
         "state/publication-spool/dcd52685bfcd873f3b83e29f8e320b2f41c113ad4c46a964b00daf7490bfddd3": "dcd52685bfcd873f3b83e29f8e320b2f41c113ad4c46a964b00daf7490bfddd3",
+        "state/publication-spool/dcd62d0c8a38e4b0d60d1461b6d76b6a4178d8c49347687a67318430e788d46f": "dcd62d0c8a38e4b0d60d1461b6d76b6a4178d8c49347687a67318430e788d46f",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "state/publication-spool/e7b1635822b27c9bce17e696e4f2c1f6a8714042ab44297fe09a544d0380fd2b": "e7b1635822b27c9bce17e696e4f2c1f6a8714042ab44297fe09a544d0380fd2b",
-        "state/publication-spool/e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "state/publication-spool/f0fd1dce9ccb0f381b7d599981c3db0175ef750d6183e5cf2b2508419f2b6921": "f0fd1dce9ccb0f381b7d599981c3db0175ef750d6183e5cf2b2508419f2b6921",
         "state/publication-spool/f418991e21b734837a6437491f6d5d6fa3574021459e6eb851d2998334c516ee": "f418991e21b734837a6437491f6d5d6fa3574021459e6eb851d2998334c516ee",
         "state/publication-spool/f5521fdb804e8a77e7dcb71034c8ec2d6c3ca8d1e0b56864b15011445448ec39": "f5521fdb804e8a77e7dcb71034c8ec2d6c3ca8d1e0b56864b15011445448ec39",
+        "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "state/publication-spool/f8c45da4449656f5829ea775c0a549da8425a68ea0f9754255af366a1231f92d": "f8c45da4449656f5829ea775c0a549da8425a68ea0f9754255af366a1231f92d",
         "state/publication-spool/ff41331d81ba23c1d138705b0890a49a955a8fbe7f02670e129a35d681bc0c95": "ff41331d81ba23c1d138705b0890a49a955a8fbe7f02670e129a35d681bc0c95"
       },
@@ -534,28 +544,30 @@
         },
         {
           "files": {
-            "README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+            "README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
             "data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+            "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-            "manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924"
+            "manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+            "manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350"
           },
           "pin": "000000000000000000000000000000000000000b",
           "repo": "owner/data-staging"
         },
         {
           "files": {
-            "README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+            "README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
             "data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+            "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-            "manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924"
+            "manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+            "manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350"
           },
           "pin": "000000000000000000000000000000000000000c",
           "repo": "owner/data"
@@ -563,6 +575,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -588,6 +602,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -613,6 +629,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -626,6 +644,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -639,6 +659,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000003",
           "paths": [
             [
               "CommitOperationAdd",
@@ -660,6 +682,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000004",
           "paths": [
             [
               "CommitOperationAdd",
@@ -681,6 +705,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000e]",
+          "parent": "0000000000000000000000000000000000000005",
           "paths": [
             [
               "CommitOperationAdd",
@@ -714,6 +740,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000f]",
+          "parent": "0000000000000000000000000000000000000007",
           "paths": [
             [
               "CommitOperationDelete",
@@ -731,6 +759,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000010]",
+          "parent": "0000000000000000000000000000000000000006",
           "paths": [
             [
               "CommitOperationAdd",
@@ -764,6 +794,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000011]",
+          "parent": "0000000000000000000000000000000000000009",
           "paths": [
             [
               "CommitOperationDelete",
@@ -781,10 +813,16 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
+          "parent": "0000000000000000000000000000000000000008",
           "paths": [
             [
               "CommitOperationAdd",
               "README.md"
+            ],
+            [
+              "CommitOperationAdd",
+              "data/current/sale/sido=11/year=2026.parquet"
             ],
             [
               "CommitOperationAdd",
@@ -802,10 +840,16 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000001f]",
+          "parent": "000000000000000000000000000000000000000a",
           "paths": [
             [
               "CommitOperationAdd",
               "README.md"
+            ],
+            [
+              "CommitOperationAdd",
+              "data/current/sale/sido=11/year=2026.parquet"
             ],
             [
               "CommitOperationAdd",
@@ -865,17 +909,17 @@
           "rent"
         ]
       ],
-      "state_sha256": "e587a959e10b821f56a6a55e53852d227a3e4c1cccc25df09322dde31f2a0f0f"
+      "state_sha256": "99b07785237aff751a1eb2532f734989b82927b76e84cede686b86830614721c"
     },
     "s-collection-interrupted": {
-      "checkpoint_sha256": "c23965c0e344b651f089b62507b96ed7424a4b4c21dbc5c4222de307ce62bf71",
+      "checkpoint_sha256": "fb8059f023bb17805408592ebf838f154d8c1051db6a63f7235bdb216a28a700",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "265175e1db81f4b6335b3b4e40903202dad71145348e26949a92837485ae70a6",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "cc0ea7ca755c9e06c9d5586b64b829a2fc9c6e7d33f469d46e494ce084c5ad3c",
         "accumulation/frozen/migration/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "accumulation/frozen/migration/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/migration/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
@@ -1185,6 +1229,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1210,6 +1256,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1235,6 +1283,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1248,6 +1298,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1261,6 +1313,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000003",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1282,6 +1336,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000004",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1303,6 +1359,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000e]",
+          "parent": "0000000000000000000000000000000000000005",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1336,6 +1394,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000f]",
+          "parent": "0000000000000000000000000000000000000007",
           "paths": [
             [
               "CommitOperationDelete",
@@ -1353,6 +1413,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000010]",
+          "parent": "0000000000000000000000000000000000000006",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1386,6 +1448,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000011]",
+          "parent": "0000000000000000000000000000000000000009",
           "paths": [
             [
               "CommitOperationDelete",
@@ -1441,17 +1505,17 @@
           "rent-interrupted"
         ]
       ],
-      "state_sha256": "148c93e58abe81b8c0bb6403a22178094b4349fcb4ba8cf186544ab7dcef0640"
+      "state_sha256": "a6d258cfdd4a59c78087eb442836b1cf5221d2f520745a9ca138fdc69a0bbf16"
     },
     "s-interrupted": {
-      "checkpoint_sha256": "a43fbf792221d424b911cd9ff0d9ece7fb1cf5df85053b20966629ae1c2a5754",
+      "checkpoint_sha256": "a8c9891cfff0922e89cc873b1c9236c37d74e0b59a4a510188ec1a64c29714f9",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "265175e1db81f4b6335b3b4e40903202dad71145348e26949a92837485ae70a6",
+        "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "cc0ea7ca755c9e06c9d5586b64b829a2fc9c6e7d33f469d46e494ce084c5ad3c",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/frozen/migration/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
@@ -1460,11 +1524,12 @@
         "accumulation/frozen/migration/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "accumulation/frozen/migration/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "accumulation/frozen/migration/manifests/selection/sido=11.parquet": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
-        "accumulation/frozen/s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "accumulation/frozen/s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "accumulation/frozen/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "accumulation/frozen/s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
-        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
+        "accumulation/frozen/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
+        "accumulation/frozen/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "accumulation/frozen/v2-batch/README.md": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "cache/layout-s-baseline/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "cache/layout-s-baseline/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
@@ -1516,8 +1581,9 @@
         "cache/s-layout-s/README.md": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "cache/s-layout-s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/s-layout-s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+        "cache/s-layout-s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s-layout-s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s-layout-s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+        "cache/s-layout-s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "cache/s-layout-s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "cache/s-layout-s/manifests/release.json": "d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7",
         "cache/s-layout-s/manifests/selection/sido=11.parquet": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
@@ -1543,29 +1609,30 @@
         "cache/verified-content/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/verified-content/37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e": "37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e",
         "cache/verified-content/403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
+        "cache/verified-content/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "cache/verified-content/44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
+        "cache/verified-content/4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "cache/verified-content/53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "cache/verified-content/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/verified-content/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "cache/verified-content/6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "cache/verified-content/8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e": "8110b16946fde4c11f7e5cce39c438e0be885c56219a1236937bbabc7872269e",
         "cache/verified-content/815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab": "815b2a346accce050a335eec818609fcc324d63ce1b0e06d1af9077c6745abab",
         "cache/verified-content/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/verified-content/88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
-        "cache/verified-content/8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
         "cache/verified-content/a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0": "a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0",
         "cache/verified-content/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/verified-content/aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "cache/verified-content/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "cache/verified-content/b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
         "cache/verified-content/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "cache/verified-content/d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7": "d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7",
         "cache/verified-content/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "cache/verified-content/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "cache/verified-content/e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
+        "cache/verified-content/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "manifests/active.json": "5973d933e32dcb54bcd4bcf6c206953c50b7d7004ba3d996c392eee009cf5ee7",
         "manifests/migration.json": "5973d933e32dcb54bcd4bcf6c206953c50b7d7004ba3d996c392eee009cf5ee7",
         "manifests/p0.json": "760e1e446139e37b7b2861a9ac4dbbb0bc34c4193650a3c678efe3f0e2d20888",
         "manifests/previous.json": "63231a18c0535e06d846a6ef451f917e474d8ba4dc951bd3dab216f1c0f333ad",
-        "manifests/s.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
+        "manifests/s.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
         "manifests/v2-batch.json": "63231a18c0535e06d846a6ef451f917e474d8ba4dc951bd3dab216f1c0f333ad",
         "manifests/v2.json": "9f521bc6864747cd8486c16432901a24912f18802f7e02ac08de7dab1721a0da",
         "operator-policy.json": "ddd1d7bf22eb57befe4553e4e82fc1b659416cec19cc07843cc30b0a5f2b9395",
@@ -1581,13 +1648,14 @@
         "snapshots/p0/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "snapshots/p0/manifests/release.json": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "snapshots/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "snapshots/s/README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "snapshots/s/README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "snapshots/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "snapshots/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+        "snapshots/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "snapshots/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "snapshots/s/data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+        "snapshots/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "snapshots/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "snapshots/s/manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
+        "snapshots/s/manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "snapshots/v2-batch/README.md": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -1607,10 +1675,8 @@
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
-        "state/publication-spool/0cefc111b60a7d742b6321a7966fd1d4cf2a47f85f3de2b39fcc590905a38211": "0cefc111b60a7d742b6321a7966fd1d4cf2a47f85f3de2b39fcc590905a38211",
         "state/publication-spool/127b1d4eb747a4a132ffaaa29b3b214d37d0f31d76e259bcb043875983d6aa3b": "127b1d4eb747a4a132ffaaa29b3b214d37d0f31d76e259bcb043875983d6aa3b",
         "state/publication-spool/16f53c418a429a73f76d42af4450b35617b8704fa500c52284849f5bd5399a9b": "16f53c418a429a73f76d42af4450b35617b8704fa500c52284849f5bd5399a9b",
-        "state/publication-spool/24d0172dddda66ecdb75e29563319e34ee76f3234a565418c9ee1c8c29237be7": "24d0172dddda66ecdb75e29563319e34ee76f3234a565418c9ee1c8c29237be7",
         "state/publication-spool/2858a16e37abea91ba0e53902771f9162fe0208cc653a1eaa64404657901dbe1": "2858a16e37abea91ba0e53902771f9162fe0208cc653a1eaa64404657901dbe1",
         "state/publication-spool/2a8a5c258c366a61e2f7352d11a14cac9a6caada0cf4da6549032b10ee5d868b": "2a8a5c258c366a61e2f7352d11a14cac9a6caada0cf4da6549032b10ee5d868b",
         "state/publication-spool/32920d3d9df3f6a462ccc6bd88b69055a144f5f53c5011b77b2931091e293b0f": "32920d3d9df3f6a462ccc6bd88b69055a144f5f53c5011b77b2931091e293b0f",
@@ -1618,11 +1684,17 @@
         "state/publication-spool/37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e": "37af2d0933f5f3a6f7f479fdb7c23e5bb435f2abf47c56aef8f2d6f4591ffe8e",
         "state/publication-spool/387d674c9d512912f7241d5b45ab10ef0598ea4ff5010f8b8abce3186d79dc02": "387d674c9d512912f7241d5b45ab10ef0598ea4ff5010f8b8abce3186d79dc02",
         "state/publication-spool/403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a": "403dc83ae1d9725247cb6c7485b7f7f2bdac5ac4573b6a59a103e49cf0c2b20a",
+        "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "state/publication-spool/40d5a1ffd461c524927c802b19f9a6c2e61cc5d43aff4aea5c3836a7c9a478c6": "40d5a1ffd461c524927c802b19f9a6c2e61cc5d43aff4aea5c3836a7c9a478c6",
+        "state/publication-spool/44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350",
         "state/publication-spool/4c0f4c8b13610b489e708606d3a2554c6de87882d47bcbfdecbad2fbc6e6e4b7": "4c0f4c8b13610b489e708606d3a2554c6de87882d47bcbfdecbad2fbc6e6e4b7",
+        "state/publication-spool/4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+        "state/publication-spool/4e7c74877cff01e94cb5f5304952e554e57faf6d88a4ac85412c13db84d12ef0": "4e7c74877cff01e94cb5f5304952e554e57faf6d88a4ac85412c13db84d12ef0",
+        "state/publication-spool/53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/69b84014191ffd201c50861d49644deabfe7a73fea20da6a9010eed74b849aac": "69b84014191ffd201c50861d49644deabfe7a73fea20da6a9010eed74b849aac",
+        "state/publication-spool/69bfe95141db2ae561e04bb87fc99c0463c00dde077a7e56c748a22e845ec75f": "69bfe95141db2ae561e04bb87fc99c0463c00dde077a7e56c748a22e845ec75f",
         "state/publication-spool/6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9": "6b4af9d40fbb1fdead1a84e3d22c5352e77a7a2606db0813b9607aed38caf6f9",
         "state/publication-spool/6dbb2237eac7ba2349d47862655a07ddb2d2b4f7662db0df6607e74d121ae1de": "6dbb2237eac7ba2349d47862655a07ddb2d2b4f7662db0df6607e74d121ae1de",
         "state/publication-spool/7ef068df38c07b6e5563f7d9149f48d4013782be81d617a9ef1583a361e5e3b4": "7ef068df38c07b6e5563f7d9149f48d4013782be81d617a9ef1583a361e5e3b4",
@@ -1631,33 +1703,30 @@
         "state/publication-spool/81ef0ccba74a6103685100484fac3bdbc51a34925f7471590c0bf6f5758fa6c9": "81ef0ccba74a6103685100484fac3bdbc51a34925f7471590c0bf6f5758fa6c9",
         "state/publication-spool/81fceffa44d3adae05aab5d1f178057a77ddb38dd368667446089d1531c75f3f": "81fceffa44d3adae05aab5d1f178057a77ddb38dd368667446089d1531c75f3f",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "state/publication-spool/88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924",
-        "state/publication-spool/8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+        "state/publication-spool/9533465787825a85f85c63d392f7d1db28558f6e7e0ee7fbc6170859668e2b67": "9533465787825a85f85c63d392f7d1db28558f6e7e0ee7fbc6170859668e2b67",
         "state/publication-spool/9e7fb18599ee38ebce8e32a559be8c7c0e3353c59d3e463f5573268862a2fb6a": "9e7fb18599ee38ebce8e32a559be8c7c0e3353c59d3e463f5573268862a2fb6a",
-        "state/publication-spool/9edb8dd4b375954f860cd18482ca009a9f7044f3a292bbc5bd40dfe736851f70": "9edb8dd4b375954f860cd18482ca009a9f7044f3a292bbc5bd40dfe736851f70",
         "state/publication-spool/a03b412777b5d081d9a3604665c9e9114bb8a457ce1e2396696b1e17927ebcb7": "a03b412777b5d081d9a3604665c9e9114bb8a457ce1e2396696b1e17927ebcb7",
         "state/publication-spool/a14ebf71e47bfeec6ceae5ba40c352cbb08119437eea7ee51f33648ec2b32429": "a14ebf71e47bfeec6ceae5ba40c352cbb08119437eea7ee51f33648ec2b32429",
         "state/publication-spool/a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0": "a352e20d7b564c8bd6c8ab18dc8b90082c406d66d88a4920fa10cf5afcb433b0",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a4aed32c2ceb29967c223af537205e940b9afff276e41925a661db236fde262c": "a4aed32c2ceb29967c223af537205e940b9afff276e41925a661db236fde262c",
         "state/publication-spool/aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5": "aa2fd86ca86bedfb1a566366bf7baca36acdfc330a12664b9ea7c4bee6665bf5",
         "state/publication-spool/aa9bc5b8ad5be1c205ddc6b95c96acfcfc433090092f53b6cfcf542c472270fc": "aa9bc5b8ad5be1c205ddc6b95c96acfcfc433090092f53b6cfcf542c472270fc",
         "state/publication-spool/aeec0f548892e7704c2a0ff12e4599e85b70d9c26e3ece4f8fc3ffe75f892b43": "aeec0f548892e7704c2a0ff12e4599e85b70d9c26e3ece4f8fc3ffe75f892b43",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
-        "state/publication-spool/b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
         "state/publication-spool/bedbceb67f581e7a9ea66a261209223f002b8235821971ada1adfac7b9528b38": "bedbceb67f581e7a9ea66a261209223f002b8235821971ada1adfac7b9528b38",
         "state/publication-spool/bf95135021c51e3246037828578b6ef49dc5bac1ddf94960ae8f8ed34e0225c4": "bf95135021c51e3246037828578b6ef49dc5bac1ddf94960ae8f8ed34e0225c4",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "state/publication-spool/d2d997d872493faae8fcecfadabbb389b7d84a1a5743a8bb1232910ae69e44bf": "d2d997d872493faae8fcecfadabbb389b7d84a1a5743a8bb1232910ae69e44bf",
         "state/publication-spool/d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7": "d47a01f05c2f046079b5b93d344b36e96f52a1a01fa4a336190e9b0bdeeffce7",
+        "state/publication-spool/dc11ba3fb6d86704da99696183bfe16bb6d602190c318bd52d395a525b24ae86": "dc11ba3fb6d86704da99696183bfe16bb6d602190c318bd52d395a525b24ae86",
         "state/publication-spool/dcd52685bfcd873f3b83e29f8e320b2f41c113ad4c46a964b00daf7490bfddd3": "dcd52685bfcd873f3b83e29f8e320b2f41c113ad4c46a964b00daf7490bfddd3",
+        "state/publication-spool/dcd62d0c8a38e4b0d60d1461b6d76b6a4178d8c49347687a67318430e788d46f": "dcd62d0c8a38e4b0d60d1461b6d76b6a4178d8c49347687a67318430e788d46f",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "state/publication-spool/e7b1635822b27c9bce17e696e4f2c1f6a8714042ab44297fe09a544d0380fd2b": "e7b1635822b27c9bce17e696e4f2c1f6a8714042ab44297fe09a544d0380fd2b",
-        "state/publication-spool/e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-        "state/publication-spool/f0fd1dce9ccb0f381b7d599981c3db0175ef750d6183e5cf2b2508419f2b6921": "f0fd1dce9ccb0f381b7d599981c3db0175ef750d6183e5cf2b2508419f2b6921",
         "state/publication-spool/f418991e21b734837a6437491f6d5d6fa3574021459e6eb851d2998334c516ee": "f418991e21b734837a6437491f6d5d6fa3574021459e6eb851d2998334c516ee",
         "state/publication-spool/f5521fdb804e8a77e7dcb71034c8ec2d6c3ca8d1e0b56864b15011445448ec39": "f5521fdb804e8a77e7dcb71034c8ec2d6c3ca8d1e0b56864b15011445448ec39",
+        "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "state/publication-spool/f8c45da4449656f5829ea775c0a549da8425a68ea0f9754255af366a1231f92d": "f8c45da4449656f5829ea775c0a549da8425a68ea0f9754255af366a1231f92d",
         "state/publication-spool/ff41331d81ba23c1d138705b0890a49a955a8fbe7f02670e129a35d681bc0c95": "ff41331d81ba23c1d138705b0890a49a955a8fbe7f02670e129a35d681bc0c95"
       },
@@ -1796,28 +1865,30 @@
         },
         {
           "files": {
-            "README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+            "README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
             "data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+            "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-            "manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924"
+            "manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+            "manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350"
           },
           "pin": "000000000000000000000000000000000000000b",
           "repo": "owner/data-staging"
         },
         {
           "files": {
-            "README.md": "8c43453832582391019694495784e547592e063e0ef1ba76c37acfd46d88d724",
+            "README.md": "53a779e3a64f1a9aef5a11e73d8575e8321786cb96bccaa466384d407b03bcf9",
             "data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
+            "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "b243201ac9ead57ea61cd05fcda60b5efca9960a4995a6a94ca796c4f9dca7a3",
+            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "e871d74e1a56136dd93e9fee8b208e3f473be193bd7841f6fa4617d668f255fc",
-            "manifests/selection/sido=11.parquet": "88ce6a9b5d796134bfac036a42a8f22b2dbdd6238412442f56a8cf39c51ab924"
+            "manifests/release.json": "4e3dcb27f0fbd9a704e491e6a8015fd2278e3e083eed68f788f174ff6472da14",
+            "manifests/selection/sido=11.parquet": "44b187a139242b8f3fe7d64f097112376ac04e83b770844f64106d6d988e2350"
           },
           "pin": "000000000000000000000000000000000000000c",
           "repo": "owner/data"
@@ -1825,6 +1896,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1850,6 +1923,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1875,6 +1950,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1888,6 +1965,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1901,6 +1980,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000003",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1922,6 +2003,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000004",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1943,6 +2026,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000e]",
+          "parent": "0000000000000000000000000000000000000005",
           "paths": [
             [
               "CommitOperationAdd",
@@ -1976,6 +2061,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000f]",
+          "parent": "0000000000000000000000000000000000000007",
           "paths": [
             [
               "CommitOperationDelete",
@@ -1993,6 +2080,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000010]",
+          "parent": "0000000000000000000000000000000000000006",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2026,6 +2115,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000011]",
+          "parent": "0000000000000000000000000000000000000009",
           "paths": [
             [
               "CommitOperationDelete",
@@ -2043,10 +2134,16 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
+          "parent": "0000000000000000000000000000000000000008",
           "paths": [
             [
               "CommitOperationAdd",
               "README.md"
+            ],
+            [
+              "CommitOperationAdd",
+              "data/current/sale/sido=11/year=2026.parquet"
             ],
             [
               "CommitOperationAdd",
@@ -2064,10 +2161,16 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000001f]",
+          "parent": "000000000000000000000000000000000000000a",
           "paths": [
             [
               "CommitOperationAdd",
               "README.md"
+            ],
+            [
+              "CommitOperationAdd",
+              "data/current/sale/sido=11/year=2026.parquet"
             ],
             [
               "CommitOperationAdd",
@@ -2127,7 +2230,7 @@
           "rent"
         ]
       ],
-      "state_sha256": "4405f1bb6f21a7a09e23dd7ef8a5babdf1b21919c5e668872c3ca50f8415b2f4"
+      "state_sha256": "0acda286bad8803a7c478eec0d40013a5b62d69a96c789d2a9e96ef8b6c58d32"
     },
     "s-migrated": {
       "checkpoint_sha256": "ac5bcd8f9109f37751ac68bc54a008517f03b331cb6dc0884dbfa96309fff47b",
@@ -2445,6 +2548,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2470,6 +2575,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2495,6 +2602,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2508,6 +2617,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2521,6 +2632,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000003",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2542,6 +2655,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000004",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2563,6 +2678,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000e]",
+          "parent": "0000000000000000000000000000000000000005",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2596,6 +2713,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [0000000000000000000000000000000f]",
+          "parent": "0000000000000000000000000000000000000007",
           "paths": [
             [
               "CommitOperationDelete",
@@ -2613,6 +2732,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000010]",
+          "parent": "0000000000000000000000000000000000000006",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2646,6 +2767,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory [00000000000000000000000000000011]",
+          "parent": "0000000000000000000000000000000000000009",
           "paths": [
             [
               "CommitOperationDelete",
@@ -2821,6 +2944,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2846,6 +2971,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2871,6 +2998,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -2884,6 +3013,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3095,6 +3226,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3120,6 +3253,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3145,6 +3280,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3158,6 +3295,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3171,6 +3310,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000003",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3192,6 +3333,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000004",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3351,6 +3494,8 @@
       ],
       "hub_operations": [
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3376,6 +3521,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000000",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3401,6 +3548,8 @@
           "repo": "owner/data"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000001",
           "paths": [
             [
               "CommitOperationAdd",
@@ -3414,6 +3563,8 @@
           "repo": "owner/data-staging"
         },
         {
+          "message": "Replace verified release inventory",
+          "parent": "0000000000000000000000000000000000000002",
           "paths": [
             [
               "CommitOperationAdd",
