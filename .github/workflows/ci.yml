@@ -69,11 +69,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Python 3.12
-        if: env.WINDOWS_SMOKE != 'true' || matrix.shard == 'core'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
       - name: Set up pinned uv
         if: env.WINDOWS_SMOKE != 'true' || matrix.shard == 'core'
         # Official uv GitHub Actions integration; setup-uv v10.4.2.
@@ -82,18 +77,22 @@ jobs:
           version: '0.11.14'
           enable-cache: true
           cache-dependency-glob: uv.lock
+      - name: Install the pinned Python build for synthetic byte comparisons
+        if: env.WINDOWS_SMOKE != 'true' || matrix.shard == 'core'
+        run: uv python install 3.12.13
       - name: Install locked package and test dependencies
         if: env.WINDOWS_SMOKE != 'true' || matrix.shard == 'core'
-        run: uv sync --locked --extra test --python 3.12
+        run: uv sync --locked --extra test --managed-python --python 3.12.13
+      # The all and full core shards include tests/test_t4_baseline.py.
       - name: Run synthetic fixture tests
         if: env.WINDOWS_SMOKE != 'true'
         env:
           KAPA_CI_SHARD: ${{ matrix.shard }}
-        run: uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider
+        run: uv run --locked --extra test --managed-python --python 3.12.13 python -I -B -m pytest -p no:cacheprovider
       - name: Smoke-test Windows filesystem and portable modules
         if: env.WINDOWS_SMOKE == 'true' && matrix.shard == 'core'
         run: >-
-          uv run --locked --extra test --python 3.12 python -I -B -m pytest -p no:cacheprovider
+          uv run --locked --extra test --managed-python --python 3.12.13 python -I -B -m pytest -p no:cacheprovider
           tests/test_workspace_guard.py::test_windows_owner_semantics
           tests/test_workspace_guard.py::test_git_marker_reparse_refused_before_read
           tests/test_workspace_guard.py::test_hidden_index_changes_refused

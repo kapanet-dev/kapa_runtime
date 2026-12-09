@@ -1,0 +1,59 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+# T4 PR1: offline apartment byte gate
+
+The `test` matrix in [Synthetic tests](../.github/workflows/ci.yml) runs
+`tests/test_t4_baseline.py` in Ubuntu `all` and Windows full `core`. The same
+full Windows suite also runs the existing `layout` and `accumulation` shards.
+T4 fixture and runtime writer changes, including RTMS normalization, are not
+eligible for Windows smoke-only selection. CI checks out only this repository.
+
+The test starts with three [synthetic RTMS envelopes](../tests/fixtures/rtms/README.md)
+and an empty fake Hub. It collects, builds, publishes and activates a P0 release,
+bootstraps and extends a cumulative v2 release, migrates to Layout S, and
+publishes and activates an S batch. The v2 batch alone bypasses the migration
+gate in the test; normal runtime still refuses new v2 collection jobs.
+
+The replay interrupts P0 local finalization, v2 and S publication after the
+public commit has landed, and S collection after one service completes. It
+checks recovery without duplicate provider reads or remote commits. The golden
+binds the exact output paths and SHA-256 digests (including Parquet, sanitized
+XML, release and coverage metadata, cards, ACTIVE, and spool/cache files), plus
+fake Hub operations, pinned trees, and both a raw SQLite backup and sorted
+logical schema and rows. Fixed clocks, UUIDs and the same synthetic runtime
+revision are supplied before serialization. No serialized bytes are rewritten
+for comparison.
+
+The separate checkout binding test does **not** inject a revision. It requires
+a clean runtime checkout, executes the existing collector checkout and restored
+evidence guards against mismatches, and checks that a real P0 build records
+Git HEAD. All configs and state are temporary; neither test is an operator
+approval, live-data smoke, or proof that the cloud schedule is disarmed.
+
+## Frozen package and maintenance
+
+`tests/fixtures/t4/golden.json` was generated against runtime commit
+`c5be738bfab1ca240b970d7a8d93131e2342adfd` with uv 0.11.14, managed CPython
+3.12.13 and the locked test dependencies. It records the generator version,
+its source digest, the input fixture and lockfile digests, and a SHA-256 seal
+of the canonical package excluding the seal field itself. The fixture XML and
+fake Hub code live in this repository; CI does not fetch or run a second
+checkout and never regenerates the expectation.
+
+From a clean, synced runtime checkout, run the comparison locally with:
+
+```sh
+uv run --locked --extra test --managed-python --python 3.12.13 python -I -B -m pytest -p no:cacheprovider tests/test_t4_baseline.py
+```
+
+If an independently reviewed baseline change requires a new expectation, copy
+the reviewed harness into `tests/` of a clean detached worktree at its pinned
+baseline. Run the following **from the detached worktree**, substituting a new
+output file outside it. The generator refuses a different Git revision,
+tracked changes, or an existing output file.
+
+```sh
+uv run --locked --extra test --managed-python --python 3.12.13 python -I -B tests/test_t4_baseline.py ../t4-golden-candidate.json
+```
+
+Review the inventory and provenance diff before replacing the checked-in
+package. A failing head comparison by itself is not a reason to update it.
