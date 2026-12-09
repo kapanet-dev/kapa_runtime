@@ -5,7 +5,7 @@ from datetime import datetime
 from functools import wraps
 from hashlib import sha1, sha256
 from inspect import signature
-from itertools import count
+from itertools import count, groupby
 import json
 import os
 from pathlib import Path
@@ -302,6 +302,19 @@ def capture(settings, api, calls, checkpoint, connect):
             'hub_tags': [[repo, name, pin] for (repo, name), pin in sorted(api.tags.items())]}
 
 
+def normalize_sql(statements):
+    # Independent groups are fed in filesystem iteration order. Canonicalize
+    # only consecutive inserts into the scratch builder; keep every statement
+    # and its multiplicity, and preserve all other order (notably ledger DDL).
+    def independent_insert(entry):
+        return entry[0] == 'groups.sqlite' and entry[1].startswith('INSERT INTO data VALUES ')
+
+    result = []
+    for independent, run in groupby(statements, key=independent_insert):
+        result.extend(sorted(run) if independent else run)
+    return result
+
+
 def replay(root, monkeypatch):
     monkeypatch.setattr(pipeline, '_git_revision', lambda settings: REVISION)
     settings = settings_for(root, REVISION)
@@ -327,7 +340,7 @@ def replay(root, monkeypatch):
         snapshots[name] = {
             **capture(settings, api, calls, root / (name + '.sqlite3'), connect),
             'hub_trace': api.trace[hub_offset:],
-            'sqlite_trace': sql[sql_offset:],
+            'sqlite_trace': normalize_sql(sql[sql_offset:]),
         }
         hub_offset, sql_offset = len(api.trace), len(sql)
 
