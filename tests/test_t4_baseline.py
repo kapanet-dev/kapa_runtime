@@ -144,7 +144,7 @@ def capture(settings, api, calls, checkpoint):
             'state_sha256': digest(encode(logical)), 'provider_calls': list(calls),
             'hub_commits': [{'repo': repo, 'pin': pin, 'files': {n: digest(b) for n, b in files.items()}}
                             for repo, pin, files in api.commits],
-            'hub_operations': [{'repo': repo, 'paths': sorted((type(op).__name__, op.path_in_repo) for op in ops)}
+            'hub_operations': [{'repo': repo, 'paths': sorted([type(op).__name__, op.path_in_repo] for op in ops)}
                                for repo, ops in api.operations],
             'hub_tags': [[repo, name, pin] for (repo, name), pin in sorted(api.tags.items())]}
 

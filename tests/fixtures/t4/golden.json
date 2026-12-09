@@ -1,9 +1,9 @@
 {
-  "package_sha256": "fee0da0ed22b8ecc0f7e547271a2c47bdaaa6371b511b8ef1e421b459597fd90",
+  "package_sha256": "1f5841c7416cbafdfa1f50e77d39723aa9e23d2d62a38a004dc7fed1167fbe65",
   "provenance": {
     "baseline_sha": "c5be738bfab1ca240b970d7a8d93131e2342adfd",
     "format": "t4-apartment-replay/1",
-    "harness_sha256": "d286ee6a0f3fee61414520084e53c62308aec5e128d21ea2ed8a50eef171c481",
+    "harness_sha256": "8a82714b3b7af348475d29535b8872f4327aa40028d243a65e1d1c139fe35b74",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
