@@ -69,7 +69,7 @@ def freeze(monkeypatch):
                    bootstrap, migrate_s, batch, publish_s, s_accumulation):
         monkeypatch.setattr(module, 'datetime', Clock)
     serial = count(1)
-    for module in (pipeline, accumulation, batch):
+    for module in (pipeline, pipeline.molit_rtms, accumulation, batch):
         monkeypatch.setattr(module, 'uuid4', lambda: UUID(int=next(serial)))
 
     def unexpected(*args, **kwargs):
