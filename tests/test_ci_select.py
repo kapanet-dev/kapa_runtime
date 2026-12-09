@@ -21,6 +21,8 @@ DELETE = ':100644 000000 aaaaaaa 0000000 D'
     ([], 'smoke'),
     ([(EDIT, 'src/kapa_runtime/comparables.py'), (EDIT, 'tests/test_comparables.py')], 'smoke'),
     ([('', 'docs/design/layout.md'), ('', 'changes/summary.md')], 'smoke'),
+    ([(EDIT, 'src/kapa_runtime/normalization/rtms.py')], 'full'),
+    ([(EDIT, 'tests/test_t4_baseline.py')], 'full'),
     ([(EDIT, 'src/kapa_runtime/planning.py'), (EDIT, 'tests/test_planning.py')], 'full'),
     ([(DELETE, 'src/kapa_runtime/comparables.py')], 'full'),
     ([(EDIT, 'src/kapa_runtime/releases/workspace.py')], 'full'),
