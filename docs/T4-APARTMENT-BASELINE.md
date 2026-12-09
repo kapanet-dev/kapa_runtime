@@ -19,8 +19,12 @@ public commit has landed, and S collection after one service completes. It
 checks recovery without duplicate provider reads or remote commits. The golden
 binds the exact output paths and SHA-256 digests (including Parquet, sanitized
 XML, release and coverage metadata, cards, ACTIVE, and spool/cache files), plus
-fake Hub operations, pinned trees, and both a raw SQLite backup and sorted
-logical schema and rows. Fixed clocks, UUIDs and the same synthetic runtime
+the ordered fake Hub call trace (including reads and normalized arguments),
+pinned trees, and both a raw SQLite backup and sorted logical schema and rows.
+It also binds all SQLite statements executed by replay connections, including
+DDL and DML on temporary builder databases. Snapshot inspection is not traced.
+Separate regression tests inject a duplicate Hub read and a redundant DDL
+statement; only the traces change, and the gate rejects both. Fixed clocks, UUIDs and the same synthetic runtime
 revision are supplied before serialization. No serialized bytes are rewritten
 for comparison.
 
@@ -48,15 +52,18 @@ From a clean, synced runtime checkout, run the comparison locally with:
 uv run --locked --extra test --managed-python --python 3.12.13 python -I -B -m pytest -p no:cacheprovider tests/test_t4_baseline.py
 ```
 
-If an independently reviewed baseline change requires a new expectation, copy
-the reviewed harness into `tests/` of a clean detached worktree at its pinned
-baseline. Run the following **from the detached worktree**, substituting a new
-output file outside it. The generator refuses a different Git revision,
-tracked changes, or an existing output file.
+If an independently reviewed baseline change requires a new expectation, run
+this command locally with the pinned baseline Git object already available.
+The generator exports raw `src/` and fixture/lockfile blobs from that commit
+into a temporary directory and runs the reviewed harness there in a separate
+isolated Python process. It never uses the index or working-tree versions of
+those inputs, including files marked assume-unchanged or skip-worktree. It
+requires a new output path outside your checkout.
 
 ```sh
 uv run --locked --extra test --managed-python --python 3.12.13 python -I -B tests/test_t4_baseline.py ../t4-golden-candidate.json
 ```
 
-Review the inventory and provenance diff before replacing the checked-in
-package. A failing head comparison by itself is not a reason to update it.
+Review the inventory, operation traces, and provenance diff before replacing
+the checked-in package. A failing head comparison by itself is not a reason
+to update it.
