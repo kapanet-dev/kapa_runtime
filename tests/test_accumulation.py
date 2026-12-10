@@ -566,6 +566,61 @@ def test_different_policy_cannot_resume(setup):
         a.collect_batch(setup, job_id='bound', clock=lambda: NOW)
 
 
+def _pause_job(setup, job):
+    with client(lambda _: (_ for _ in ()).throw(KeyboardInterrupt())) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id=job, client=http, clock=lambda: NOW)
+
+
+def _edit_policy(setup, change):
+    path = setup.data_root / 'operator-policy.json'
+    value = json.loads(path.read_text(encoding='utf-8'))
+    change(value)
+    path.write_text(json.dumps(value))
+    return value
+
+
+def test_fixture_evidence_update_does_not_change_job_binding(setup):
+    _pause_job(setup, 'evidence')
+    _edit_policy(setup, lambda v: v['fixture_evidence'].update(basis='retest after evidence update'))
+    with client() as http:
+        result = a.collect_batch(setup, job_id='evidence', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+
+
+def test_service_limit_change_still_changes_job_binding(setup):
+    _pause_job(setup, 'limit')
+    _edit_policy(setup, lambda v: v['services'][a.SERVICES[0]].update(max_requests=6))
+    _edit_policy(setup, lambda v: v['fixture_evidence'].update(github_revision='c' * 40))
+    with pytest.raises(a.p.PipelineError, match='job_binding_changed'):
+        a.collect_batch(setup, job_id='limit', clock=lambda: NOW)
+
+
+def test_legacy_full_policy_digest_job_resumes(setup):
+    _pause_job(setup, 'legacy')
+    policy = json.loads((setup.data_root / 'operator-policy.json').read_text(encoding='utf-8'))
+    assert a.binding_policy_digest(policy) != a.digest(policy)
+    with StateStore(setup.state_db) as store:
+        con = store._connection
+        data = json.loads(con.execute("SELECT data FROM collection_jobs WHERE job_id='legacy'").fetchone()[0])
+        assert data['policy_digest'] == a.binding_policy_digest(policy)
+        data['policy_digest'] = a.digest(policy)
+        con.execute("UPDATE collection_jobs SET data=? WHERE job_id='legacy'", (json.dumps(data, sort_keys=True),))
+    with client() as http:
+        result = a.collect_batch(setup, job_id='legacy', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    manifest = json.loads((setup.manifests_dir / 'legacy.json').read_text(encoding='utf-8'))
+    assert manifest['quality']['policy_digest'] == a.digest(policy)
+
+
+def test_new_job_manifest_records_binding_policy_digest(setup):
+    with client() as http:
+        result = a.collect_batch(setup, job_id='fresh', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    policy = json.loads((setup.data_root / 'operator-policy.json').read_text(encoding='utf-8'))
+    manifest = json.loads((setup.manifests_dir / 'fresh.json').read_text(encoding='utf-8'))
+    assert manifest['quality']['policy_digest'] == a.binding_policy_digest(policy)
+
+
 def test_unknown_provider_field_stops_as_schema_drift(setup):
     item = (b'<item><dealYear>2026</dealYear><dealMonth>11</dealMonth><dealDay>1</dealDay>'
             b'<futureProviderField>unexpected</futureProviderField></item>')

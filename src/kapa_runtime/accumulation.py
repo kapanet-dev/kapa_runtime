@@ -39,6 +39,11 @@ def digest(value):
                                      ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
+def binding_policy_digest(policy):
+    """Policy digest bound to a job. Build evidence is gated separately at build time."""
+    return digest({k: v for k, v in policy.items() if k != "fixture_evidence"})
+
+
 def lawd_reference(exclude=True):
     """Provisional RTMS rule: city name prefix + numeric sub-gu sibling.
 
@@ -446,13 +451,16 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
         parent, resolved, parent_root = _parent(settings, store)
         row = con.execute("SELECT state,data FROM collection_jobs WHERE job_id=?", (job,)).fetchone()
         daily, budget, reference = _plan(settings, store, resolved, policy, clock)
-        binding = {"reference_digest": reference, "policy_digest": digest(policy),
+        binding = {"reference_digest": reference, "policy_digest": binding_policy_digest(policy),
                    "parser_version": adapter.PARSER_VERSION,
                    "exclude_parent_city_aggregates": settings.exclude_parent_city_aggregates,
                    "parent_digest": manifest_digest(parent)}
         if row:
             data = json.loads(row[1])
-            p._require(all(data.get(k) == v for k, v in binding.items()), "job_binding_changed")
+            # Jobs bound before fixture_evidence was excluded carry the full-policy digest.
+            current = {**binding, "policy_digest": data.get("policy_digest")
+                       if data.get("policy_digest") == digest(policy) else binding["policy_digest"]}
+            p._require(all(data.get(k) == v for k, v in current.items()), "job_binding_changed")
             p._require(data.get('kind') is None and row[0] != 'withdrawal-retired', 'resume_existing_job_required')
             if row[0] == 'preparing' and data.get('s_candidate'):
                 from .releases.s_accumulation import finish_admission
