@@ -37,11 +37,10 @@ def pr_diff(env, root):
 
 # Default to full for every new module/test and for all workspace, path,
 # storage, release, configuration, and lockfile changes. These existing
-# exceptions are pure rendering/normalization code and synthetic unit tests.
+# exceptions are pure rendering and analysis code and synthetic unit tests.
 PORTABLE = {
     'src/kapa_runtime/comparables.py', 'tests/test_comparables.py',
     'src/kapa_runtime/time_adjustment.py', 'tests/test_time_adjustment.py',
-    'src/kapa_runtime/normalization/rtms.py', 'tests/test_normalization.py',
 }
 
 
