@@ -1,0 +1,447 @@
+{
+ "15126463": {
+  "attachments": [
+   [
+    "FILE_000000003680273",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "buildingAr": "건물면적",
+   "buildingType": "건물유형(일반/집합)",
+   "buildingUse": "건물주용도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "floor": "층",
+   "jibun": "지번",
+   "landUse": "용도지역",
+   "plottageAr": "대지면적",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "shareDealingType": "지분거래구분",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcNrgTrade",
+  "path": "/getRTMSDataSvcNrgTrade",
+  "sha256": "b3dcdb346545c086167c46568f8b204a04bb0c910afcfeda8ba3d6d5bb7d1090",
+  "source": "https://www.data.go.kr/data/15126463/openapi.do"
+ },
+ "15126464": {
+  "attachments": [
+   [
+    "FILE_000000003680264",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "offiNm": "단지명",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcOffiTrade",
+  "path": "/getRTMSDataSvcOffiTrade",
+  "sha256": "12ef6a020fd5df62767db8d52e0361afd97271c34d13896b8f9f0e5ccab678ce",
+  "source": "https://www.data.go.kr/data/15126464/openapi.do"
+ },
+ "15126465": {
+  "attachments": [
+   [
+    "FILE_000000003680271",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "houseType": "주택유형(단독/다가구)",
+   "jibun": "지번",
+   "plottageAr": "대지면적",
+   "sggCd": "지역코드",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "totalFloorAr": "연면적",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcSHTrade",
+  "path": "/getRTMSDataSvcSHTrade",
+  "sha256": "64e1e435a85d12e29f43cf7a0073e4b68293d7146c824e3f6363a5a3d5e84997",
+  "source": "https://www.data.go.kr/data/15126465/openapi.do"
+ },
+ "15126466": {
+  "attachments": [
+   [
+    "FILE_000000003000653",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealArea": "거래면적",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "jibun": "지번",
+   "jimok": "지목",
+   "landUse": "용도지역",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "shareDealingType": "지분거래구분",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcLandTrade",
+  "path": "/getRTMSDataSvcLandTrade",
+  "sha256": "1377e52be6284b88bba405012923583f9730f2063b76d88873c5bb52aa2f8292",
+  "source": "https://www.data.go.kr/data/15126466/openapi.do"
+ },
+ "15126467": {
+  "attachments": [
+   [
+    "FILE_000000007736096",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "landAr": "대지권면적",
+   "mhouseNm": "연립다세대명",
+   "rgstDate": "등기일자",
+   "sggCd": "지역코드",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcRHTrade2",
+  "path": "/getRTMSDataSvcRHTrade2",
+  "sha256": "73ab2623aa71a757b7be3cfa3da5b6d5cb4d577409b1a11fe3ecceef0f73b05f",
+  "source": "https://www.data.go.kr/data/15126467/openapi.do"
+ },
+ "15126468": {
+  "attachments": [
+   [
+    "FILE_000000007657364",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "aptDong": "아파트 동명",
+   "aptNm": "아파트명",
+   "aptSeq": "단지 일련번호",
+   "bonbun": "법정동본번코드",
+   "bubun": "법정동부번코드",
+   "buildYear": "건축년도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "landCd": "법정동지번코드",
+   "landLeaseholdGbn": "토지임대부 아파트 여부",
+   "rgstDate": "등기일자",
+   "roadNm": "도로명",
+   "roadNmBonbun": "도로명건물본번호코드",
+   "roadNmBubun": "도로명건물부번호코드",
+   "roadNmCd": "도로명코드",
+   "roadNmSeq": "도로명일련번호코드",
+   "roadNmSggCd": "도로명시군구코드",
+   "roadNmbCd": "도로명지상지하코드",
+   "sggCd": "법정동시군구코드",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdCd": "법정동읍면동코드",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev",
+  "path": "/getRTMSDataSvcAptTradeDev",
+  "sha256": "bd0a7592ac71217f2677252af6bf4aa5f5454cb7d218628a50f24d9c0f8d6494",
+  "source": "https://www.data.go.kr/data/15126468/openapi.do"
+ },
+ "15126469": {
+  "attachments": [
+   [
+    "FILE_000000003680270",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "aptDong": "아파트 동명",
+   "aptNm": "단지명",
+   "buildYear": "건축년도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "landLeaseholdGbn": "토지임대부 아파트 여부",
+   "rgstDate": "등기일자",
+   "sggCd": "지역코드",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcAptTrade",
+  "path": "/getRTMSDataSvcAptTrade",
+  "sha256": "c0a55e6b82631d99e5d4805259659123c94d7728cc322f5cb6fe5ca6b2d00666",
+  "source": "https://www.data.go.kr/data/15126469/openapi.do"
+ },
+ "15126470": {
+  "attachments": [
+   [
+    "FILE_000000003680222",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "buildingAr": "건물면적",
+   "buildingType": "건물유형(일반/집합)",
+   "buildingUse": "건물주용도",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "floor": "층",
+   "jibun": "지번",
+   "landUse": "용도지역",
+   "plottageAr": "대지면적",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "shareDealingType": "지분거래구분",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcInduTrade",
+  "path": "/getRTMSDataSvcInduTrade",
+  "sha256": "9c315e39a9e415110b05ef46a34c3269c021cb5c2d4eac990afdfc5ddec8dea8",
+  "source": "https://www.data.go.kr/data/15126470/openapi.do"
+ },
+ "15126471": {
+  "attachments": [
+   [
+    "FILE_000000003680267",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "aptNm": "단지",
+   "buyerGbn": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+   "cdealDay": "해제사유발생일",
+   "cdealType": "해제여부",
+   "dealAmount": "거래금액(만원)",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "dealingGbn": "거래유형(중개 및 직거래 여부)",
+   "estateAgentSggNm": "중개사소재지(시군구 단위)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "ownershipGbn": "구분",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "slerGbn": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+   "umdNm": "법정동"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcSilvTrade",
+  "path": "/getRTMSDataSvcSilvTrade",
+  "sha256": "043c3e815036c49673022f7c48ac0ae832d8596060910c4729ffec2651a537eb",
+  "source": "https://www.data.go.kr/data/15126471/openapi.do"
+ },
+ "15126472": {
+  "attachments": [
+   [
+    "FILE_000000003680233",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "contractTerm": "계약기간",
+   "contractType": "계약구분",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "deposit": "보증금액(만원)",
+   "monthlyRent": "월세금액(만원)",
+   "preDeposit": "종전계약보증금",
+   "preMonthlyRent": "종전계약월세",
+   "sggCd": "지역코드",
+   "totalFloorAr": "연면적",
+   "umdNm": "법정동",
+   "useRRRight": "갱신요구권사용"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcSHRent",
+  "path": "/getRTMSDataSvcSHRent",
+  "sha256": "33d2c3f4aed99afce096569e42cd252f5a23795cf8f484cb6c8642cc0c0c674d",
+  "source": "https://www.data.go.kr/data/15126472/openapi.do"
+ },
+ "15126473": {
+  "attachments": [
+   [
+    "FILE_000000003680226",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "contractTerm": "계약기간",
+   "contractType": "계약구분",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "deposit": "보증금액(만원)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "mhouseNm": "연립다세대명",
+   "monthlyRent": "월세금액(만원)",
+   "preDeposit": "종전계약보증금",
+   "preMonthlyRent": "종전계약월세",
+   "sggCd": "지역코드",
+   "umdNm": "법정동",
+   "useRRRight": "갱신요구권사용"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcRHRent",
+  "path": "/getRTMSDataSvcRHRent",
+  "sha256": "6d1e15a68e58cdf3a3ca5834c3f2036669ef1e7c2be9bfa82c4ac249c1bd1e4d",
+  "source": "https://www.data.go.kr/data/15126473/openapi.do"
+ },
+ "15126474": {
+  "attachments": [
+   [
+    "FILE_000000003687050",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "aptNm": "단지명",
+   "buildYear": "건축년도",
+   "contractTerm": "계약기간",
+   "contractType": "계약구분",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "deposit": "보증금액(만원)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "monthlyRent": "월세금액(만원)",
+   "preDeposit": "종전계약보증금",
+   "preMonthlyRent": "종전계약월세",
+   "sggCd": "지역코드",
+   "umdNm": "법정동",
+   "useRRRight": "갱신요구권사용"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcAptRent",
+  "path": "/getRTMSDataSvcAptRent",
+  "sha256": "1503af8fb8e91fbba0cbcddc6679d8d1b6e10fbdab77a1b56d9a84c8df80db55",
+  "source": "https://www.data.go.kr/data/15126474/openapi.do"
+ },
+ "15126475": {
+  "attachments": [
+   [
+    "FILE_000000003680180",
+    "1"
+   ]
+  ],
+  "basePath": "",
+  "fields": {
+   "buildYear": "건축년도",
+   "contractTerm": "계약기간",
+   "contractType": "계약구분",
+   "dealDay": "계약일",
+   "dealMonth": "계약월",
+   "dealYear": "계약년도",
+   "deposit": "보증금액(만원)",
+   "excluUseAr": "전용면적",
+   "floor": "층",
+   "jibun": "지번",
+   "monthlyRent": "월세금액(만원)",
+   "offiNm": "단지명",
+   "preDeposit": "종전계약보증금",
+   "preMonthlyRent": "종전계약월세",
+   "sggCd": "지역코드",
+   "sggNm": "시군구",
+   "umdNm": "법정동",
+   "useRRRight": "갱신요구권사용"
+  },
+  "host": "apis.data.go.kr/1613000/RTMSDataSvcOffiRent",
+  "path": "/getRTMSDataSvcOffiRent",
+  "sha256": "42dc53f9cfd5ab5497378d7b0563948662fa0fc5b52650f8ceb2bc0a6bdc33a7",
+  "source": "https://www.data.go.kr/data/15126475/openapi.do"
+ }
+}
