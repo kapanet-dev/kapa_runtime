@@ -296,8 +296,11 @@ def test_kapa_exam_config_accepted_and_removed_repos_rejected(tmp_path):
     for removed in ("kapa_edu_1", "kapa_edu_2"):
         path.write_text(json.dumps({"workspace": ".", "sibling_repos": [removed, "kapa_skills"],
                                    "required_repos": ["kapa_skills"]}))
-        with pytest.raises(ConfigurationError, match="invalid workspace repository list"):
+        with pytest.raises(ConfigurationError, match="unable to load valid runtime configuration"):
             RuntimeSettings.load(path)
+        with pytest.raises(ConfigurationError, match="invalid workspace repository list"):
+            RuntimeSettings(Path("."), Path("data"), sibling_repos=(removed, "kapa_skills"),
+                            required_repos=("kapa_skills",))
 
 
 def test_clean_repository_passes(tmp_path):
