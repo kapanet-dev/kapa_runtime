@@ -51,8 +51,11 @@ def envelope(status, data=None, *, manifest=None, result=None):
 
 def create_server(settings: RuntimeSettings) -> MCPServer:
     server = MCPServer("kapa-runtime-mcp", instructions=(
-        "Read only the local verified ACTIVE snapshot. No collection, network, credentials, "
-        "publishing or legal verification. Preserve coverage, exclusions and unresolved gaps."),
+        "Optional kapa-data server, separate from the default kapa server; neither calls the other "
+        "or shares credentials. Read only the local verified ACTIVE snapshot. No collection, network, "
+        "credentials, publishing or legal verification. Preserve coverage, exclusions and unresolved "
+        "gaps. no_data is a verified zero; no_active_release or active_snapshot_unverified means the "
+        "snapshot is missing or damaged, not zero transactions."),
         log_level="WARNING")
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                            idempotentHint=True, openWorldHint=False)

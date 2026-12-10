@@ -10,6 +10,8 @@
 
 KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런타임. 코드는 공개하며 운영 데이터와 자격증명은 저장소 밖에 둔다.
 
+역할별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고른다. 기출·법령을 AI 클라이언트에 연결하는 기본 `kapa` MCP의 설치와 문제 해결은 [kapa_mcp 안내](https://kapanet-dev.github.io/kapa_mcp/)이며, 이 저장소는 **선택 기능인 서울 아파트 거래 조회 MCP `kapa-data`** 와 운영자용 수집을 담당한다.
+
 ## 무엇을 하려는가?
 
 1. **표 만들기/계산(자격 증명 없이)** — Python 3.12와 `uv`가 있으면 저장소에서 `uv sync --locked`로 준비한다. [시점수정 계산표](docs/TIME-ADJUSTMENT.md)의 합성 입력을 `case.json`으로 저장한 뒤 `uv run kapa-runtime time-adjustment --input case.json --format markdown`을 실행하면 지수 비율을 볼 수 있다. [거래사례 비교표](docs/COMPARABLES.md)는 저장한 조회 응답과 판단 파일이 필요하다. 두 명령 모두 ACTIVE 스냅샷이나 API 키가 필요 없다.
@@ -25,6 +27,10 @@ KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런�
 `kapa-runtime time-adjustment`는 감정평가사가 선택·입력한 지수의 기준시점 값과 사례시점 값으로 비율을 계산한다. 지수를 추천·조회하거나 평가액을 산출하지 않는다. [시점수정 계산표 사용법](docs/TIME-ADJUSTMENT.md)을 참고한다.
 
 ## 로컬 데이터 조회 MCP
+
+`kapa-data`는 **선택 기능**이다. 기본은 `kapa_mcp`의 로컬 `kapa` 하나이고, `kapa`는 `kapa-data` 없이 그대로 동작한다. `kapa-data`는 `kapa`와 함께 설치·활성화되지 않으며 같은 클라이언트에 **별도 로컬 stdio 서버로 따로 등록**한다(Claude Code·Codex는 각 호스트의 등록 절차를 따로 수행한다). 두 서버는 서로 호출하지 않고 자격증명을 공유하지 않는다. 거래 조회 결과는 `kapa`의 근거 묶음에 자동 편입되지 않으며, 공개 HEAD·네트워크 대체 조회나 공개 endpoint·터널은 없다. 외부 사용자에게 검증 스냅샷을 제공하는 일은 아직 예정 단계이다.
+
+**결과 구별:** `no_data`는 검증된 ACTIVE 스냅샷에서 조건에 맞는 거래가 정상적으로 0건이라는 뜻이다. ACTIVE 포인터가 없으면 `no_active_release`, 스냅샷이 손상·미검증이면 `active_snapshot_unverified` 오류이며 둘은 0건이 아니라 조회 불가다. 설치 오류도 아니다([RUNBOOK](docs/RUNBOOK.md#로컬-조회-mcp-stdio)).
 
 읽기 전용 stdio 서버는 `list_data_capabilities`, `search_transactions`, `get_data_coverage`를 제공한다. 서버는 `KAPA_RUNTIME_CONFIG`로 지정한 설정을 사용해 ACTIVE manifest와 로컬 장부에 결속된 스냅샷만 읽는다. 자격증명이나 HF SDK를 불러오지 않으며 네트워크 조회·수집·게시·활성화를 하지 않는다.
 
