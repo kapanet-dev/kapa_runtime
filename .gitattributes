@@ -1,2 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 * text=auto eol=lf
+# Frozen upstream documents keep their original bytes (hashes are recorded).
+docs/data-targets/*.json -text
+docs/data-targets/specs/*.json -text
