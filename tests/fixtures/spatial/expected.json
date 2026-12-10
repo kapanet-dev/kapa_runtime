@@ -1,0 +1,1444 @@
+{
+ "generator": "original P1 build_points.py (spatial-p1 tool, review APPROVE 2026-12-09)",
+ "runs": {
+  "with_boundary": {
+   "attributes_sha256": "08238173ce4a19bdb3224fa025e44b163235eb9f5dcf99b5a8553336a9449f7d",
+   "coordinate_sha256": "99a3656d945a57cd28e5330bcf24f7084373abe96ce3be881120b444f4921f27",
+   "coverage_sha256": "8c78d4380d4bacc7a1d4ef54f80c38abb7524430ca2362de85c8bee661c4b281",
+   "inputs_sha256": {
+    "district_boundary_wkt": "1aa4d3d8b83d36bd7d65a2a13005f6f237ec44b25ec00f2c7c11942b28c037f1",
+    "ledger": "c480e1a9f93e713563f5a13324d3ef95e53e744f290daa439c2c6e91fb8a871e"
+   },
+   "manifest": {
+    "grouped_coverage": {
+     "legal_dong": {
+      "10100": {
+       "quarantine_by_reason": {
+        "duplicate": 1,
+        "invalid_attributes": 1,
+        "invalid_geometry": 2,
+        "lot_type_mismatch": 1,
+        "missing": 3,
+        "price_area_mismatch": 1,
+        "year_mismatch": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.35714285714285715,
+        "spatial_coverage_rate": 0.6666666666666666,
+        "validated_join_rate": 0.7407407407407407
+       },
+       "rows_by_stage": {
+        "attributes": 18,
+        "ledger_distinct_keys": 27,
+        "ledger_scoped_rows": 28,
+        "ledger_valid_unique_keys": 25,
+        "one_to_one_keys_before_validation": 24,
+        "points": 18,
+        "quarantine": 10,
+        "shapefile_scoped_rows": 26,
+        "union_distinct_keys": 28,
+        "validated_join_keys": 20
+       }
+      },
+      "10200": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 4,
+        "ledger_distinct_keys": 4,
+        "ledger_scoped_rows": 4,
+        "ledger_valid_unique_keys": 4,
+        "one_to_one_keys_before_validation": 4,
+        "points": 4,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 4,
+        "union_distinct_keys": 4,
+        "validated_join_keys": 4
+       }
+      }
+     },
+     "residential_group": {
+      "mixed_residential_commercial": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 1,
+        "ledger_distinct_keys": 1,
+        "ledger_scoped_rows": 1,
+        "ledger_valid_unique_keys": 1,
+        "one_to_one_keys_before_validation": 1,
+        "points": 1,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 1,
+        "union_distinct_keys": 1,
+        "validated_join_keys": 1
+       }
+      },
+      "other_labeled": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 7,
+        "ledger_distinct_keys": 7,
+        "ledger_scoped_rows": 7,
+        "ledger_valid_unique_keys": 7,
+        "one_to_one_keys_before_validation": 7,
+        "points": 7,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 7,
+        "union_distinct_keys": 7,
+        "validated_join_keys": 7
+       }
+      },
+      "residential": {
+       "quarantine_by_reason": {
+        "duplicate": 1,
+        "invalid_attributes": 1,
+        "invalid_geometry": 2,
+        "lot_type_mismatch": 1,
+        "missing": 2,
+        "price_area_mismatch": 1,
+        "year_mismatch": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.4090909090909091,
+        "spatial_coverage_rate": 0.5909090909090909,
+        "validated_join_rate": 0.6818181818181818
+       },
+       "rows_by_stage": {
+        "attributes": 13,
+        "ledger_distinct_keys": 22,
+        "ledger_scoped_rows": 23,
+        "ledger_valid_unique_keys": 20,
+        "one_to_one_keys_before_validation": 19,
+        "points": 13,
+        "quarantine": 9,
+        "shapefile_scoped_rows": 20,
+        "union_distinct_keys": 22,
+        "validated_join_keys": 15
+       }
+      },
+      "unknown": {
+       "quarantine_by_reason": {
+        "missing": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.5,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 1,
+        "ledger_distinct_keys": 1,
+        "ledger_scoped_rows": 1,
+        "ledger_valid_unique_keys": 1,
+        "one_to_one_keys_before_validation": 1,
+        "points": 1,
+        "quarantine": 1,
+        "shapefile_scoped_rows": 2,
+        "union_distinct_keys": 2,
+        "validated_join_keys": 1
+       }
+      }
+     }
+    },
+    "max_round_trip_error_m": 1.6183404687859402e-09,
+    "qa_category_counts": {
+     "concave_or_multipart": 1,
+     "general_residential": 10,
+     "mountain_lot": 3,
+     "near_district_boundary": 3,
+     "split_merge_candidate": 2
+    },
+    "qa_category_eligible": {
+     "concave_or_multipart": 2,
+     "general_residential": 13,
+     "mountain_lot": 3,
+     "near_district_boundary": 4,
+     "split_merge_candidate": 2
+    },
+    "qa_category_shortfalls": {
+     "concave_or_multipart": 4,
+     "general_residential": 0,
+     "mountain_lot": 2,
+     "near_district_boundary": 2,
+     "split_merge_candidate": 3
+    },
+    "qa_category_targets": {
+     "concave_or_multipart": 5,
+     "general_residential": 10,
+     "mountain_lot": 5,
+     "near_district_boundary": 5,
+     "split_merge_candidate": 5
+    },
+    "qa_district_boundary_max_distance_m": 100.0,
+    "qa_district_boundary_status": "provided",
+    "qa_residential_land_use_labels": [
+     "다가구",
+     "다세대",
+     "단독주택",
+     "아파트",
+     "연립주택"
+    ],
+    "qa_sample_count": 19,
+    "quarantine_by_reason": {
+     "duplicate": 1,
+     "invalid_attributes": 1,
+     "invalid_geometry": 2,
+     "lot_type_mismatch": 1,
+     "missing": 3,
+     "price_area_mismatch": 1,
+     "year_mismatch": 1
+    },
+    "reference_period": "2026-01",
+    "round_trip_error_limit_m": 0.01,
+    "rows_by_stage": {
+     "attributes": 22,
+     "ledger_scoped_rows": 32,
+     "one_to_one_keys_before_validation": 28,
+     "points": 22,
+     "quarantine": 10,
+     "shapefile_scoped_rows": 30,
+     "union_distinct_keys": 32
+    },
+    "sigungu": "11620"
+   },
+   "points": [
+    {
+     "A10": "00001",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 664.7129912531236,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000c931036be42d2d41b2b649affa843e41",
+     "lat": 38.00004504535877,
+     "lon": 127.00051233936743,
+     "pnu": "1162010100100010000",
+     "x": 956146.2090087469,
+     "y": 2000122.684718531
+    },
+    {
+     "A10": "00002",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 624.7286218085792,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000060770263342e2d4102bd4a78fa843e41",
+     "lat": 38.000045042493085,
+     "lon": 127.00096775213844,
+     "pnu": "1162010100100020000",
+     "x": 956186.1933781914,
+     "y": 2000122.4698904161
+    },
+    {
+     "A10": "00003",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 584.7442540947814,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000e482015b842e2d419ec34b41fa843e41",
+     "lat": 38.0000450378639,
+     "lon": 127.00142316490934,
+     "pnu": "1162010100100030000",
+     "x": 956226.1777459052,
+     "y": 2000122.2550623189
+    },
+    {
+     "A10": "00004",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 544.7598881107988,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000005d540053d42e2d4183ca4c0afa843e41",
+     "lat": 38.00004503147119,
+     "lon": 127.00187857768012,
+     "pnu": "1162010100100040000",
+     "x": 956266.1621118892,
+     "y": 2000122.0402342386
+    },
+    {
+     "A10": "00005",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 504.77552385500167,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000d9ebfe4a242f2d41c7d14dd3f9843e41",
+     "lat": 38.00004502331501,
+     "lon": 127.00233399045074,
+     "pnu": "1162010100100050000",
+     "x": 956306.146476145,
+     "y": 2000121.8254061805
+    },
+    {
+     "A10": "00006",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 464.79116132867057,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000004d49fd42742f2d4153d94e9cf9843e41",
+     "lat": 38.000045013395315,
+     "lon": 127.00278940322116,
+     "pnu": "1162010100100060000",
+     "x": 956346.1308386713,
+     "y": 2000121.610578139
+    },
+    {
+     "A10": "00014",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 144.9163233769359,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000dd0be802f4312d41ea2057e4f7843e41",
+     "lat": 38.0000448705517,
+     "lon": 127.00643270537238,
+     "pnu": "1162010100100140003",
+     "x": 956666.0056766231,
+     "y": 2000119.8919544765
+    },
+    {
+     "A10": "00015",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 104.93197641614825,
+      "concave": false,
+      "geometry_type": "MultiPolygon",
+      "multipart": true
+     },
+     "geometry": "0101000000065fe4fa43322d414a2b58adf7843e41",
+     "lat": 38.0000448447605,
+     "lon": 127.00688811813916,
+     "pnu": "1162010100100150000",
+     "x": 956705.9900235839,
+     "y": 2000119.6771266037
+    },
+    {
+     "A10": "00016",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 68.43820527766366,
+      "concave": true,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000001df1b3f78c322d4109a502fbf8843e41",
+     "lat": 38.000058333629475,
+     "lon": 127.0073036836286,
+     "pnu": "1162010100100160000",
+     "x": 956742.4837947224,
+     "y": 2000120.9805091044
+    },
+    {
+     "A10": "00017",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 28.46191766834818,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000050e98febdc322d418e292a44f7843e41",
+     "lat": 38.00004479052333,
+     "lon": 127.00775909505394,
+     "pnu": "1162010100100170000",
+     "x": 956782.4600823317,
+     "y": 2000119.266268346
+    },
+    {
+     "A10": "00018",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 15.02105409244541,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000006bfcd7e233332d41334c5b08f7843e41",
+     "lat": 38.00004475680587,
+     "lon": 127.00825435643576,
+     "pnu": "1162010100100180000",
+     "x": 956825.9430540925,
+     "y": 2000119.0326430916
+    },
+    {
+     "A10": "00019",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 55.005394137930125,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000008a67d3da83332d41d3575cd1f6843e41",
+     "lat": 38.00004472396067,
+     "lon": 127.00870976919992,
+     "pnu": "1162010100100190000",
+     "x": 956865.927394138,
+     "y": 2000118.8178152933
+    },
+    {
+     "A10": "00025",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 294.9113980876282,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000007627b3aa63352d41e8a36287f5843e41",
+     "lat": 38.00004448985587,
+     "lon": 127.01144224576746,
+     "pnu": "1162010100100250000",
+     "x": 957105.8333980876,
+     "y": 2000117.528848881
+    },
+    {
+     "A10": "00029",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 454.8486994669074,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000db1e998aa3362d41d4dc66abf4843e41",
+     "lat": 38.00004429851598,
+     "lon": 127.01326389679303,
+     "pnu": "1162010100100290000",
+     "x": 957265.7706994669,
+     "y": 2000116.6695383089
+    },
+    {
+     "A10": "00030",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 494.83302048861515,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000a50b9282f3362d41d1eb6774f4843e41",
+     "lat": 38.00004424627226,
+     "lon": 127.01371930954663,
+     "pnu": "1162010100100300000",
+     "x": 957305.7550204886,
+     "y": 2000116.454710711
+    },
+    {
+     "A10": "00011",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 264.8693746395875,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000014b6f11a04312d41c2035489f8843e41",
+     "lat": 38.00004493734432,
+     "lon": 127.00506646706877,
+     "pnu": "1162010100200110000",
+     "x": 956546.0526253604,
+     "y": 2000120.5364382123
+    },
+    {
+     "A10": "00012",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 224.88502248970326,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000005bb7ee1254312d41290d5552f8843e41",
+     "lat": 38.00004491684361,
+     "lon": 127.00552187983713,
+     "pnu": "1162010100200120000",
+     "x": 956586.0369775103,
+     "y": 2000120.3216102815
+    },
+    {
+     "A10": "00013",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 184.90067206928506,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000009a7eeb0aa4312d41e216561bf8843e41",
+     "lat": 38.0000448945794,
+     "lon": 127.00597729260501,
+     "pnu": "1162010100200130000",
+     "x": 956626.0213279307,
+     "y": 2000120.1067823698
+    },
+    {
+     "A10": "00007",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 424.806800532504,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000b36cfb3ac42f2d4131e14f65f9843e41",
+     "lat": 38.000045001712124,
+     "lon": 127.00324481599132,
+     "pnu": "1162010200100070000",
+     "x": 956386.1151994675,
+     "y": 2000121.3957501168
+    },
+    {
+     "A10": "00008",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 384.8224414655706,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000001356f93214302d415ce9502ef9843e41",
+     "lat": 38.00004498826542,
+     "lon": 127.0037002287612,
+     "pnu": "1162010200100080000",
+     "x": 956426.0995585344,
+     "y": 2000121.1809221124
+    },
+    {
+     "A10": "00009",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 344.838084126357,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000007a05f72a64302d41d9f151f7f8843e41",
+     "lat": 38.000044973055225,
+     "lon": 127.00415564153079,
+     "pnu": "1162010200100090000",
+     "x": 956466.0839158737,
+     "y": 2000120.9660941272
+    },
+    {
+     "A10": "00010",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": 304.8537285181228,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000cc7af422b4302d41a7fa52c0f8843e41",
+     "lat": 38.00004495608153,
+     "lon": 127.00461105429999,
+     "pnu": "1162010200100100000",
+     "x": 956506.0682714819,
+     "y": 2000120.7512661607
+    }
+   ],
+   "qa_sample_csv": "stratum,pnu,lot_type_code,land_use,sub_lot_number,geometry_type,boundary_distance_m\ngeneral_residential,1162010100100010000,1,다가구,0000,Polygon,664.7129912531236\ngeneral_residential,1162010100100020000,1,다세대,0000,Polygon,624.7286218085792\ngeneral_residential,1162010100100030000,1,연립주택,0000,Polygon,584.7442540947814\ngeneral_residential,1162010100100040000,1,아파트,0000,Polygon,544.7598881107988\ngeneral_residential,1162010100100050000,1,단독주택,0000,Polygon,504.77552385500167\ngeneral_residential,1162010100100060000,1,다가구,0000,Polygon,464.79116132867057\ngeneral_residential,1162010100100250000,1,단독주택,0000,Polygon,294.9113980876282\ngeneral_residential,1162010200100070000,1,다세대,0000,Polygon,424.806800532504\ngeneral_residential,1162010200100080000,1,연립주택,0000,Polygon,384.8224414655706\ngeneral_residential,1162010200100090000,1,아파트,0000,Polygon,344.838084126357\nmountain_lot,1162010100200110000,2,전,0000,Polygon,264.8693746395875\nmountain_lot,1162010100200120000,2,전,0000,Polygon,224.88502248970326\nmountain_lot,1162010100200130000,2,전,0000,Polygon,184.90067206928506\nsplit_merge_candidate,1162010100100140003,1,상업용,0003,Polygon,144.9163233769359\nsplit_merge_candidate,1162010100100150000,1,상업용,0000,MultiPolygon,104.93197641614825\nconcave_or_multipart,1162010100100160000,1,단독주택,0000,Polygon,68.43820527766366\nnear_district_boundary,1162010100100180000,1,다세대,0000,Polygon,15.02105409244541\nnear_district_boundary,1162010100100170000,1,상업용,0000,Polygon,28.46191766834818\nnear_district_boundary,1162010100100190000,1,상업용,0000,Polygon,55.005394137930125\n",
+   "quarantine": [
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100200000",
+     "reason": "missing",
+     "shapefile_rows": 0
+    },
+    {
+     "ledger_rows": 0,
+     "pnu": "1162010100100210000",
+     "reason": "missing",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 2,
+     "pnu": "1162010100100220000",
+     "reason": "duplicate",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100230000",
+     "reason": "year_mismatch",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100240000",
+     "reason": "price_area_mismatch",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100260000",
+     "reason": "invalid_attributes",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100270000",
+     "reason": "invalid_geometry",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100280000",
+     "reason": "invalid_geometry",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100320000",
+     "reason": "missing",
+     "shapefile_rows": 0
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100330000",
+     "reason": "lot_type_mismatch",
+     "shapefile_rows": 1
+    }
+   ]
+  },
+  "without_boundary": {
+   "attributes_sha256": "08238173ce4a19bdb3224fa025e44b163235eb9f5dcf99b5a8553336a9449f7d",
+   "coordinate_sha256": "99a3656d945a57cd28e5330bcf24f7084373abe96ce3be881120b444f4921f27",
+   "coverage_sha256": "086429415d75d7a9b5b800d3941713846d689eee3944c87c934cb18a20c6b566",
+   "inputs_sha256": {
+    "ledger": "c480e1a9f93e713563f5a13324d3ef95e53e744f290daa439c2c6e91fb8a871e"
+   },
+   "manifest": {
+    "grouped_coverage": {
+     "legal_dong": {
+      "10100": {
+       "quarantine_by_reason": {
+        "duplicate": 1,
+        "invalid_attributes": 1,
+        "invalid_geometry": 2,
+        "lot_type_mismatch": 1,
+        "missing": 3,
+        "price_area_mismatch": 1,
+        "year_mismatch": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.35714285714285715,
+        "spatial_coverage_rate": 0.6666666666666666,
+        "validated_join_rate": 0.7407407407407407
+       },
+       "rows_by_stage": {
+        "attributes": 18,
+        "ledger_distinct_keys": 27,
+        "ledger_scoped_rows": 28,
+        "ledger_valid_unique_keys": 25,
+        "one_to_one_keys_before_validation": 24,
+        "points": 18,
+        "quarantine": 10,
+        "shapefile_scoped_rows": 26,
+        "union_distinct_keys": 28,
+        "validated_join_keys": 20
+       }
+      },
+      "10200": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 4,
+        "ledger_distinct_keys": 4,
+        "ledger_scoped_rows": 4,
+        "ledger_valid_unique_keys": 4,
+        "one_to_one_keys_before_validation": 4,
+        "points": 4,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 4,
+        "union_distinct_keys": 4,
+        "validated_join_keys": 4
+       }
+      }
+     },
+     "residential_group": {
+      "mixed_residential_commercial": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 1,
+        "ledger_distinct_keys": 1,
+        "ledger_scoped_rows": 1,
+        "ledger_valid_unique_keys": 1,
+        "one_to_one_keys_before_validation": 1,
+        "points": 1,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 1,
+        "union_distinct_keys": 1,
+        "validated_join_keys": 1
+       }
+      },
+      "other_labeled": {
+       "quarantine_by_reason": {},
+       "rates": {
+        "quarantine_rate": 0.0,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 7,
+        "ledger_distinct_keys": 7,
+        "ledger_scoped_rows": 7,
+        "ledger_valid_unique_keys": 7,
+        "one_to_one_keys_before_validation": 7,
+        "points": 7,
+        "quarantine": 0,
+        "shapefile_scoped_rows": 7,
+        "union_distinct_keys": 7,
+        "validated_join_keys": 7
+       }
+      },
+      "residential": {
+       "quarantine_by_reason": {
+        "duplicate": 1,
+        "invalid_attributes": 1,
+        "invalid_geometry": 2,
+        "lot_type_mismatch": 1,
+        "missing": 2,
+        "price_area_mismatch": 1,
+        "year_mismatch": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.4090909090909091,
+        "spatial_coverage_rate": 0.5909090909090909,
+        "validated_join_rate": 0.6818181818181818
+       },
+       "rows_by_stage": {
+        "attributes": 13,
+        "ledger_distinct_keys": 22,
+        "ledger_scoped_rows": 23,
+        "ledger_valid_unique_keys": 20,
+        "one_to_one_keys_before_validation": 19,
+        "points": 13,
+        "quarantine": 9,
+        "shapefile_scoped_rows": 20,
+        "union_distinct_keys": 22,
+        "validated_join_keys": 15
+       }
+      },
+      "unknown": {
+       "quarantine_by_reason": {
+        "missing": 1
+       },
+       "rates": {
+        "quarantine_rate": 0.5,
+        "spatial_coverage_rate": 1.0,
+        "validated_join_rate": 1.0
+       },
+       "rows_by_stage": {
+        "attributes": 1,
+        "ledger_distinct_keys": 1,
+        "ledger_scoped_rows": 1,
+        "ledger_valid_unique_keys": 1,
+        "one_to_one_keys_before_validation": 1,
+        "points": 1,
+        "quarantine": 1,
+        "shapefile_scoped_rows": 2,
+        "union_distinct_keys": 2,
+        "validated_join_keys": 1
+       }
+      }
+     }
+    },
+    "max_round_trip_error_m": 1.6183404687859402e-09,
+    "qa_category_counts": {
+     "concave_or_multipart": 1,
+     "general_residential": 10,
+     "mountain_lot": 3,
+     "near_district_boundary": 0,
+     "split_merge_candidate": 2
+    },
+    "qa_category_eligible": {
+     "concave_or_multipart": 2,
+     "general_residential": 13,
+     "mountain_lot": 3,
+     "near_district_boundary": 0,
+     "split_merge_candidate": 2
+    },
+    "qa_category_shortfalls": {
+     "concave_or_multipart": 4,
+     "general_residential": 0,
+     "mountain_lot": 2,
+     "near_district_boundary": 5,
+     "split_merge_candidate": 3
+    },
+    "qa_category_targets": {
+     "concave_or_multipart": 5,
+     "general_residential": 10,
+     "mountain_lot": 5,
+     "near_district_boundary": 5,
+     "split_merge_candidate": 5
+    },
+    "qa_district_boundary_max_distance_m": 100.0,
+    "qa_district_boundary_status": "not_provided",
+    "qa_residential_land_use_labels": [
+     "다가구",
+     "다세대",
+     "단독주택",
+     "아파트",
+     "연립주택"
+    ],
+    "qa_sample_count": 16,
+    "quarantine_by_reason": {
+     "duplicate": 1,
+     "invalid_attributes": 1,
+     "invalid_geometry": 2,
+     "lot_type_mismatch": 1,
+     "missing": 3,
+     "price_area_mismatch": 1,
+     "year_mismatch": 1
+    },
+    "reference_period": "2026-01",
+    "round_trip_error_limit_m": 0.01,
+    "rows_by_stage": {
+     "attributes": 22,
+     "ledger_scoped_rows": 32,
+     "one_to_one_keys_before_validation": 28,
+     "points": 22,
+     "quarantine": 10,
+     "shapefile_scoped_rows": 30,
+     "union_distinct_keys": 32
+    },
+    "sigungu": "11620"
+   },
+   "points": [
+    {
+     "A10": "00001",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000c931036be42d2d41b2b649affa843e41",
+     "lat": 38.00004504535877,
+     "lon": 127.00051233936743,
+     "pnu": "1162010100100010000",
+     "x": 956146.2090087469,
+     "y": 2000122.684718531
+    },
+    {
+     "A10": "00002",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000060770263342e2d4102bd4a78fa843e41",
+     "lat": 38.000045042493085,
+     "lon": 127.00096775213844,
+     "pnu": "1162010100100020000",
+     "x": 956186.1933781914,
+     "y": 2000122.4698904161
+    },
+    {
+     "A10": "00003",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000e482015b842e2d419ec34b41fa843e41",
+     "lat": 38.0000450378639,
+     "lon": 127.00142316490934,
+     "pnu": "1162010100100030000",
+     "x": 956226.1777459052,
+     "y": 2000122.2550623189
+    },
+    {
+     "A10": "00004",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000005d540053d42e2d4183ca4c0afa843e41",
+     "lat": 38.00004503147119,
+     "lon": 127.00187857768012,
+     "pnu": "1162010100100040000",
+     "x": 956266.1621118892,
+     "y": 2000122.0402342386
+    },
+    {
+     "A10": "00005",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000d9ebfe4a242f2d41c7d14dd3f9843e41",
+     "lat": 38.00004502331501,
+     "lon": 127.00233399045074,
+     "pnu": "1162010100100050000",
+     "x": 956306.146476145,
+     "y": 2000121.8254061805
+    },
+    {
+     "A10": "00006",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000004d49fd42742f2d4153d94e9cf9843e41",
+     "lat": 38.000045013395315,
+     "lon": 127.00278940322116,
+     "pnu": "1162010100100060000",
+     "x": 956346.1308386713,
+     "y": 2000121.610578139
+    },
+    {
+     "A10": "00014",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000dd0be802f4312d41ea2057e4f7843e41",
+     "lat": 38.0000448705517,
+     "lon": 127.00643270537238,
+     "pnu": "1162010100100140003",
+     "x": 956666.0056766231,
+     "y": 2000119.8919544765
+    },
+    {
+     "A10": "00015",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "MultiPolygon",
+      "multipart": true
+     },
+     "geometry": "0101000000065fe4fa43322d414a2b58adf7843e41",
+     "lat": 38.0000448447605,
+     "lon": 127.00688811813916,
+     "pnu": "1162010100100150000",
+     "x": 956705.9900235839,
+     "y": 2000119.6771266037
+    },
+    {
+     "A10": "00016",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": true,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000001df1b3f78c322d4109a502fbf8843e41",
+     "lat": 38.000058333629475,
+     "lon": 127.0073036836286,
+     "pnu": "1162010100100160000",
+     "x": 956742.4837947224,
+     "y": 2000120.9805091044
+    },
+    {
+     "A10": "00017",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000050e98febdc322d418e292a44f7843e41",
+     "lat": 38.00004479052333,
+     "lon": 127.00775909505394,
+     "pnu": "1162010100100170000",
+     "x": 956782.4600823317,
+     "y": 2000119.266268346
+    },
+    {
+     "A10": "00018",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000006bfcd7e233332d41334c5b08f7843e41",
+     "lat": 38.00004475680587,
+     "lon": 127.00825435643576,
+     "pnu": "1162010100100180000",
+     "x": 956825.9430540925,
+     "y": 2000119.0326430916
+    },
+    {
+     "A10": "00019",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000008a67d3da83332d41d3575cd1f6843e41",
+     "lat": 38.00004472396067,
+     "lon": 127.00870976919992,
+     "pnu": "1162010100100190000",
+     "x": 956865.927394138,
+     "y": 2000118.8178152933
+    },
+    {
+     "A10": "00025",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000007627b3aa63352d41e8a36287f5843e41",
+     "lat": 38.00004448985587,
+     "lon": 127.01144224576746,
+     "pnu": "1162010100100250000",
+     "x": 957105.8333980876,
+     "y": 2000117.528848881
+    },
+    {
+     "A10": "00029",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000db1e998aa3362d41d4dc66abf4843e41",
+     "lat": 38.00004429851598,
+     "lon": 127.01326389679303,
+     "pnu": "1162010100100290000",
+     "x": 957265.7706994669,
+     "y": 2000116.6695383089
+    },
+    {
+     "A10": "00030",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000a50b9282f3362d41d1eb6774f4843e41",
+     "lat": 38.00004424627226,
+     "lon": 127.01371930954663,
+     "pnu": "1162010100100300000",
+     "x": 957305.7550204886,
+     "y": 2000116.454710711
+    },
+    {
+     "A10": "00011",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "010100000014b6f11a04312d41c2035489f8843e41",
+     "lat": 38.00004493734432,
+     "lon": 127.00506646706877,
+     "pnu": "1162010100200110000",
+     "x": 956546.0526253604,
+     "y": 2000120.5364382123
+    },
+    {
+     "A10": "00012",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000005bb7ee1254312d41290d5552f8843e41",
+     "lat": 38.00004491684361,
+     "lon": 127.00552187983713,
+     "pnu": "1162010100200120000",
+     "x": 956586.0369775103,
+     "y": 2000120.3216102815
+    },
+    {
+     "A10": "00013",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000009a7eeb0aa4312d41e216561bf8843e41",
+     "lat": 38.0000448945794,
+     "lon": 127.00597729260501,
+     "pnu": "1162010100200130000",
+     "x": 956626.0213279307,
+     "y": 2000120.1067823698
+    },
+    {
+     "A10": "00007",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000b36cfb3ac42f2d4131e14f65f9843e41",
+     "lat": 38.000045001712124,
+     "lon": 127.00324481599132,
+     "pnu": "1162010200100070000",
+     "x": 956386.1151994675,
+     "y": 2000121.3957501168
+    },
+    {
+     "A10": "00008",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000001356f93214302d415ce9502ef9843e41",
+     "lat": 38.00004498826542,
+     "lon": 127.0037002287612,
+     "pnu": "1162010200100080000",
+     "x": 956426.0995585344,
+     "y": 2000121.1809221124
+    },
+    {
+     "A10": "00009",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "01010000007a05f72a64302d41d9f151f7f8843e41",
+     "lat": 38.000044973055225,
+     "lon": 127.00415564153079,
+     "pnu": "1162010200100090000",
+     "x": 956466.0839158737,
+     "y": 2000120.9660941272
+    },
+    {
+     "A10": "00010",
+     "A11": "12.50",
+     "A25": null,
+     "A26": null,
+     "A27": null,
+     "A28": null,
+     "facts": {
+      "boundary_distance_m": null,
+      "concave": false,
+      "geometry_type": "Polygon",
+      "multipart": false
+     },
+     "geometry": "0101000000cc7af422b4302d41a7fa52c0f8843e41",
+     "lat": 38.00004495608153,
+     "lon": 127.00461105429999,
+     "pnu": "1162010200100100000",
+     "x": 956506.0682714819,
+     "y": 2000120.7512661607
+    }
+   ],
+   "qa_sample_csv": "stratum,pnu,lot_type_code,land_use,sub_lot_number,geometry_type,boundary_distance_m\ngeneral_residential,1162010100100010000,1,다가구,0000,Polygon,\ngeneral_residential,1162010100100020000,1,다세대,0000,Polygon,\ngeneral_residential,1162010100100030000,1,연립주택,0000,Polygon,\ngeneral_residential,1162010100100040000,1,아파트,0000,Polygon,\ngeneral_residential,1162010100100050000,1,단독주택,0000,Polygon,\ngeneral_residential,1162010100100060000,1,다가구,0000,Polygon,\ngeneral_residential,1162010100100180000,1,다세대,0000,Polygon,\ngeneral_residential,1162010100100250000,1,단독주택,0000,Polygon,\ngeneral_residential,1162010200100070000,1,다세대,0000,Polygon,\ngeneral_residential,1162010200100080000,1,연립주택,0000,Polygon,\nmountain_lot,1162010100200110000,2,전,0000,Polygon,\nmountain_lot,1162010100200120000,2,전,0000,Polygon,\nmountain_lot,1162010100200130000,2,전,0000,Polygon,\nsplit_merge_candidate,1162010100100140003,1,상업용,0003,Polygon,\nsplit_merge_candidate,1162010100100150000,1,상업용,0000,MultiPolygon,\nconcave_or_multipart,1162010100100160000,1,단독주택,0000,Polygon,\n",
+   "quarantine": [
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100200000",
+     "reason": "missing",
+     "shapefile_rows": 0
+    },
+    {
+     "ledger_rows": 0,
+     "pnu": "1162010100100210000",
+     "reason": "missing",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 2,
+     "pnu": "1162010100100220000",
+     "reason": "duplicate",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100230000",
+     "reason": "year_mismatch",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100240000",
+     "reason": "price_area_mismatch",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100260000",
+     "reason": "invalid_attributes",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100270000",
+     "reason": "invalid_geometry",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100280000",
+     "reason": "invalid_geometry",
+     "shapefile_rows": 1
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100320000",
+     "reason": "missing",
+     "shapefile_rows": 0
+    },
+    {
+     "ledger_rows": 1,
+     "pnu": "1162010100100330000",
+     "reason": "lot_type_mismatch",
+     "shapefile_rows": 1
+    }
+   ]
+  }
+ }
+}

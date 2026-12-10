@@ -1,0 +1,73 @@
+{
+  "schema": "kapa-spatial-provenance/1",
+  "status": "disabled-local-only",
+  "status_note": "No collector, scheduler, state ledger, snapshot or Hugging Face role uses these sources. Publication of attributes needs a separate P4 approval; coordinates and derived points stay domestic and local until the cross-border/survey-result question is answered in writing.",
+  "pilot": {
+    "sigungu": "11620",
+    "reference_period": "2026-01",
+    "run_date": "2026-12-09",
+    "ledger_rows": 1355,
+    "one_to_one_keys": 1355,
+    "points": 1355,
+    "quarantine": 0,
+    "max_round_trip_error_m": 3.0e-09,
+    "legal_dong_points": {"봉천동": 611, "신림동": 684, "남현동": 60},
+    "qa_sample": 30,
+    "outputs": "operator-local only; output digests are recorded in the local manifest, not in this repository"
+  },
+  "crs": {
+    "source": {"epsg": 5186, "name": "Korea 2000 / Central Belt 2010", "axis": "easting,northing (m)"},
+    "storage": {"epsg": 5179, "name": "Korea 2000 / Unified CS", "axis": "easting,northing (m)"},
+    "exchange": {"epsg": 4326, "name": "WGS 84", "axis": "lon,lat (degree)"},
+    "round_trip_limit_m": 0.01,
+    "representative_point": "point-on-surface of the largest polygon component, contained in the original polygon; never the centroid"
+  },
+  "sources": [
+    {
+      "id": "standard-land-ledger",
+      "role": "price and attribute ledger (A)",
+      "title": "국토교통부_표준지공시지가_20260101",
+      "provider": "국토교통부 부동산평가과",
+      "url": "https://www.data.go.kr/data/15004246/fileData.do",
+      "edition": {"reference_date": "2026-01-01", "announcement_date": "2026-01-23", "portal_modified": "2026-10-14T11:12:31+09:00", "retrieved_at": "2026-12-09T07:24:20Z"},
+      "file": {"name": "26 표준지공시지가.csv", "atch_file_id": "FILE_000000007720850", "bytes": 139505744, "sha256": "83489c2d06783f4b5f57a926578634dbc8e63c6f413f2b0296b8eae1232a881c", "encoding": "CP949", "rows": 600000, "columns": 43},
+      "local_extract": {"sigungu": "11620", "rows": 1355, "encoding": "UTF-8", "sha256_prefix": "8f91d196", "note": "national file deleted after extraction; full extract digest in the operator-local manifest"},
+      "licence": "이용허락범위 제한 없음 (portal page); attribution and edition required",
+      "attribution": "출처: 국토교통부, 「국토교통부_표준지공시지가_20260101」, 공공데이터포털(15004246), 2026-10-14 수정. 시군구 추출·열 선별·단위 정규화: KAPA(비공식).",
+      "redistribution": "public attribute release is a candidate only after P4 approval and column-lineage review",
+      "in_repository": false
+    },
+    {
+      "id": "standard-land-polygons",
+      "role": "polygon source (B)",
+      "title": "표준지공시지가공간정보(면) D152, 서울특별시",
+      "provider": "국토교통부(국가공간정보센터)",
+      "url": "https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?svcCde=NA&dsId=17",
+      "portal_reference": "https://www.data.go.kr/data/15052273/fileData.do",
+      "edition": {"release": "2026-05-20", "reference_year": "2026", "reference_month": "01", "retrieved": "2026-12-09, user browser login"},
+      "file": {"format": "ESRI Shapefile, DBF cp949", "seoul_dbf_records": 31455, "prj_sha256_raw": "c9e055f0ba3e7d3844883a41ed9dbfc060fabc1fbf09bef13d7de34c0ef788cc", "prj_label": "AL_D152_11_20260520.prj, Korea_2000_Korea_Central_Belt_2010"},
+      "crs_epsg": 5186,
+      "edition_check": "Gwanak PNU 1:1 1,355/1,355 with matching price and area against ledger A proves the 2026-01 reference edition",
+      "licence": "CC BY 2.0 KR",
+      "attribution": "국토교통부(국가공간정보센터), 「표준지공시지가공간정보」 서울특별시, 2026-05-20, 브이월드 dsId=17, CC BY 2.0 KR. 가공: KAPA — 시군구 선별, 좌표변환 및 필지 내부 대표점 생성. 측량·경계 확정용 아님.",
+      "redistribution": "domestic local use only; no foreign HF, cloud or CI storage of polygons, coordinates or derived points",
+      "in_repository": false
+    },
+    {
+      "id": "district-boundary",
+      "role": "QA only: near-boundary stratum",
+      "title": "VWorld 2D data API LT_C_ADSIGG_INFO, 시군구 11620",
+      "provider": "국토교통부(브이월드)",
+      "crs_epsg": 5179,
+      "licence": "VWorld terms of use; API responses may not be stored or redistributed",
+      "redistribution": "none; operator-local file only",
+      "in_repository": false
+    }
+  ],
+  "excluded": [
+    {"title": "표준지공시지가정보 CSV D153 (VWorld dsId=17)", "reason": "separate lineage; not equated with the data.go.kr ledger; kept locally, unused"},
+    {"title": "연속지적도_전국 (VWorld dsId=30563)", "reason": "CC BY-NC-ND; excluded from commercial and derivative use"},
+    {"title": "VWorld API responses, geocoder results, case addresses and judgments", "reason": "no storage or redistribution; P0 probe evidence (field names only) stays in the operator workspace"}
+  ],
+  "fixtures": "tests/fixtures/spatial is synthetic: invented PNUs, labels, prices and polygons near the EPSG:5186 false origin; no source rows or coordinates"
+}

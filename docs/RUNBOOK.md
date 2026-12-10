@@ -47,6 +47,12 @@ market을 공개하려면 위 visibility만 `public`으로 명시한다. 문자�
 
 오프라인 기준표는 `registry/lawd_codes.json`, 출처·hash·count는 `lawd_codes.provenance.json`이다. code.go.kr의 active 10자리 법정동 코드 앞 5자리를 고유화하고 시도 집계 `xx000`은 제외한다. 그 외 시 집계와 세종 36110은 유지한다. 별도 RTMS 사용 검증 없는 추가 제외는 하지 않는다. 폐지·분할 코드의 과거 처리와 RTMS별 지역 의미 검증은 미해결이다. 원본 ZIP/TSV를 로컬에 확보한 뒤 `uv run --locked python -I -B tools/build_lawd_codes.py <raw-file> --output-dir <directory> --download-date 2026-11-12`로 커밋된 기준표를 재생성한다. `--download-date`는 필수 YYYY-MM-DD 실제 다운로드 날짜이며 새 원본에는 그 원본의 날짜를 명시한다. 같은 원본 bytes와 2026-11-12를 주면 커밋된 JSON 두 파일을 byte-for-byte 재생성한다. 다운로드된 raw는 커밋하지 않는다. 재생성은 네트워크를 사용하지 않는다.
 
+## 수집 대상 목록과 공간 정규화(비활성)
+
+[수집 대상 목록 v0.1.0](data-targets/README.md)은 동결 문서다. 목록에 있어도 수집이 켜지지 않으며 활성 서비스는 registry의 아파트 매매·전월세 두 개뿐이다. 새 서비스는 새 목록 판, 별도 승인, 서비스별 writer·상태 DB·HF 경계 검토 후에만 추가하고 T4 기준선을 자동으로 바꾸지 않는다.
+
+[표준지 공간 정규화](SPATIAL.md)는 CLI·상태 DB·snapshot·HF와 연결되지 않은 로컬 도구다. 원자료·경계·산출물과 좌표는 저장소와 해외 저장소에 두지 않고 국내 로컬에만 둔다. 출처·판본·권리·좌표계·해시는 `src/kapa_runtime/spatial/provenance.json`에 기록한다.
+
 ## 실행
 
 저장소 루트에서 실행한다. 모든 명령은 JSON 한 개만 stdout에 출력하며 API 원문·키·상세 예외는 출력하지 않는다.
