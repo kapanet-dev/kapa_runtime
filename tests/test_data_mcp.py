@@ -44,7 +44,7 @@ def active(tmp_path, github_owner):
     manifest = build_manifest(release_id="synthetic", files=files, parser_version="synthetic/1",
         state="published", github_revisions={f"{github_owner}/kapa_runtime": "a" * 40,
             f"{github_owner}/kapa_skills": "c" * 40, f"{github_owner}/kapa_knowledge": "d" * 40,
-            f"{github_owner}/kapa_edu_1": None, f"{github_owner}/kapa_edu_2": None,
+            f"{github_owner}/kapa_exam": None,
             f"{github_owner}/kapa_mcp": None},
         hugging_face_revisions=[{"repo_id": "fixture/data", "commit_sha": "b" * 40}],
         coverage={"services": ["molit-apartment-sale"], "months": ["2026-10"]},
@@ -89,7 +89,7 @@ def test_read_does_not_verify_operator_workspace(active, monkeypatch, github_own
     before = {p.relative_to(active.data_root): p.read_bytes()
               for p in active.data_root.rglob("*") if p.is_file()}
     manifest, result = search_active(active, {})
-    assert manifest["github_revisions"][f"{github_owner}/kapa_edu_1"] is None
+    assert manifest["github_revisions"][f"{github_owner}/kapa_exam"] is None
     assert result["total"] == 2
     after = {p.relative_to(active.data_root): p.read_bytes()
              for p in active.data_root.rglob("*") if p.is_file()}

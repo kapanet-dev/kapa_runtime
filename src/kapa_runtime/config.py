@@ -30,7 +30,7 @@ class RuntimeSettings:
     hf_repos: dict[str, str] = field(default_factory=dict)
     hf_visibilities: dict[str, str] = field(default_factory=dict)
     hf_staging_names: dict[str, str] = field(default_factory=dict)
-    sibling_repos: tuple[str, ...] = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp")
+    sibling_repos: tuple[str, ...] = ("kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp")
     required_repos: tuple[str, ...] = ("kapa_knowledge", "kapa_skills")
 
     trusted_repo_owners: tuple[str, ...] = ()
@@ -56,7 +56,7 @@ class RuntimeSettings:
                        for owner in self.trusted_repo_owners)):
             raise ConfigurationError("invalid trusted repository owners")
         object.__setattr__(self, "trusted_repo_owners", tuple(self.trusted_repo_owners))
-        allowed = {"kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp"}
+        allowed = {"kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp"}
         for names in (self.sibling_repos, self.required_repos):
             if (not isinstance(names, (list, tuple))
                     or any(not isinstance(name, str) or name not in allowed for name in names)

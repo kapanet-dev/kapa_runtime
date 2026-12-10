@@ -16,7 +16,7 @@
 | kapa_runtime | 외부 API 자격증명, 수집·정규화, 데이터 릴리스, 로컬 상태 |
 | kapa_mcp | 기존 저장 자료 조회·근거 묶음·조판; 외부 키·HF 토큰·수집 코드 import 금지 |
 | kapa_knowledge / kapa_skills | 지식·법령 및 skills 원본과 의존 pin; runtime에는 읽기 전용 입력 |
-| kapa_edu_1 / kapa_edu_2 | 기존 교육 자료·빌드 계약; runtime에서 수정하지 않음 |
+| kapa_edu_1 / kapa_edu_2 | 기존 교육 자료·빌드 계약; runtime에서 수정하지 않음 (이후 `kapa_exam`으로 통합·대체, 보관됨) |
 | docs/design / docs/adr | 원본 v0.1 보존 / 실제 구현의 보완·변경 기록 |
 
 원본 설계 사본을 저장소에 포함해 단독 clone에서도 읽을 수 있게 한다. 기존 근거 묶음은 참조·digest로 합성하며 복제하지 않는다. data MCP는 기존 MCP에 권한을 추가하지 않고 별도 stdio 서버 `kapa-runtime-mcp`로 구현했다(선택 의존성 `mcp`). `list_data_capabilities`는 로컬 서비스 registry를 조회하고, `search_transactions`는 ACTIVE manifest와 로컬 장부에 결속되어 검증된 snapshot만 조회한다. 두 도구는 읽기 전용이며 자격증명·HF SDK를 불러오지 않고 네트워크 조회·수집·publish·activate를 수행하지 않는다.

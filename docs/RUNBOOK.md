@@ -74,13 +74,15 @@ rollback은 이전 활성 릴리스가 있을 때만 실행한다. 최초 운영
 
 ```json
 {
-  "sibling_repos": ["kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp"],
+  "sibling_repos": ["kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp"],
   "required_repos": ["kapa_knowledge", "kapa_skills"],
   "trusted_repo_owners": []
 }
 ```
 
-These are the defaults. Names must be unique members of this fixed sibling list;
+These are the defaults. Names must be unique members of this fixed sibling list (the removed
+`kapa_edu_1`/`kapa_edu_2`, replaced by `kapa_exam`, are rejected in configs and are
+accepted only when reading immutable historical manifests);
 required repositories must be included in `sibling_repos`. An explicit empty
 `required_repos` opts out of activation requirements and should be used only for
 isolated deployments that do not consume those inputs.
