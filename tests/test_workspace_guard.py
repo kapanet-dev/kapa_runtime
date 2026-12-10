@@ -62,7 +62,9 @@ def test_success_records_pins_and_unavailable_warnings(settings):
     for name in settings.required_repos:
         assert revisions[f"kapanet-dev/{name}"] == git(settings.workspace / name, "rev-parse", "HEAD")
     assert revisions["kapanet-dev/kapa_mcp"] is None
-    assert len(result["warnings"]) == 3
+    assert revisions["kapanet-dev/kapa_exam"] is None
+    assert "kapanet-dev/kapa_edu_1" not in revisions
+    assert len(result["warnings"]) == 2
     api = FakeHfApi()
     p.publish(settings, release_id="r1", api=api)
     validate_manifest(load_manifest(settings.manifests_dir / "r1.json"))
@@ -278,6 +280,24 @@ def test_repository_config_defaults_and_override(tmp_path):
     path.write_text(json.dumps({"workspace": ".", "sibling_repos": ["kapa_skills"],
                                "required_repos": ["kapa_skills"]}))
     assert RuntimeSettings.load(path).sibling_repos == ("kapa_skills",)
+
+
+def test_default_siblings_use_kapa_exam_not_legacy_repos():
+    default = RuntimeSettings(Path("."), Path("data")).sibling_repos
+    assert default == ("kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp")
+    assert "kapa_edu_1" not in default and "kapa_edu_2" not in default
+
+
+def test_kapa_exam_config_accepted_and_removed_repos_rejected(tmp_path):
+    path = tmp_path / "runtime.json"
+    path.write_text(json.dumps({"workspace": ".", "sibling_repos": ["kapa_exam", "kapa_skills"],
+                               "required_repos": ["kapa_skills"]}))
+    assert RuntimeSettings.load(path).sibling_repos == ("kapa_exam", "kapa_skills")
+    for removed in ("kapa_edu_1", "kapa_edu_2"):
+        path.write_text(json.dumps({"workspace": ".", "sibling_repos": [removed, "kapa_skills"],
+                                   "required_repos": ["kapa_skills"]}))
+        with pytest.raises(ConfigurationError, match="invalid workspace repository list"):
+            RuntimeSettings.load(path)
 
 
 def test_clean_repository_passes(tmp_path):

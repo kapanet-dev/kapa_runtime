@@ -36,7 +36,7 @@ GitHub는 지식과 코드의 기준 저장소, Hugging Face Private Datasets는
 
 ## 이번에 확인한 사실과 미확인 범위
 
-- 로컬에 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`, `kapa_mcp`, `_kapa_jobs`, `_orchestrator`가 있다.
+- 로컬에 `kapa_exam`(구 `kapa_edu_1`/`kapa_edu_2`), `kapa_skills`, `kapa_knowledge`, `kapa_mcp`, `_kapa_jobs`, `_orchestrator`가 있다.
 - `data_gov_key.txt`, `hf_token.txt`는 파일명과 존재만 확인했다. 내용·길이·해시·권한·유효성은 조회하지 않았다.
 - 사용자는 공공 API 연결을 완료했다고 알렸다. 개별 서비스의 승인, 호출 가능 여부와 한도는 아직 검증하지 않았다.
 - HF 계정·조직명, 토큰 권한, private 용량과 데이터셋 존재 여부는 확인하지 않았다. GitHub 조직명과 HF namespace가 같다고 가정하지 않는다.
