@@ -157,7 +157,7 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
-         legacy_license=False):
+         legacy_license=False, license_scope=LICENSE_SCOPE):
     configs = []
     attributions = []
     file_format = "Parquet" if ext == "parquet" else "CSV"
@@ -199,7 +199,7 @@ def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="
     front = f"---\nlanguage: [ko]\n{license_field}\nconfigs:\n" + "\n".join(configs) + "\n---\n"
     notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
     license_section = "" if legacy_license else (
-        f"## 라이선스\n\n{LICENSE_SCOPE}\n"
+        f"## 라이선스\n\n{license_scope}\n"
         "원본 한국부동산원 통계는 아래 R-ONE 서비스이용약관 및 출처 표시 조건을 따릅니다.\n\n"
     )
     return front + f"""# 한국부동산원 R-ONE 주간 아파트 가격지수
@@ -281,14 +281,14 @@ def render(raw, stage, card_data_revision=None, *, original_card=None):
     (stage / "metadata").mkdir()
     (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA, "tables": tables}))
     record("metadata/tables.json", len(tables))
-    namespace = CARD_EDITIONS[0][0]
+    namespace = CARD_EDITIONS[0]["namespace"]
     args = tables, release_id, weeks, ext, card_data_revision
     card_bytes = card(*args).encode("utf-8")
     if original_card is not None and card_bytes != original_card:
-        for historical_namespace, historical_license in CARD_EDITIONS[1:]:
-            candidate = card(*args, namespace=historical_namespace, legacy_license=historical_license).encode("utf-8")
+        for edition in CARD_EDITIONS[1:]:
+            candidate = card(*args, **edition).encode("utf-8")
             if candidate == original_card:
-                namespace = historical_namespace
+                namespace = edition["namespace"]
                 card_bytes = candidate
                 break
     (stage / "README.md").write_bytes(card_bytes)

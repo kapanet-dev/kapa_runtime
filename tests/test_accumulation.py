@@ -141,7 +141,14 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert parsed.data.license == 'agpl-3.0'
     assert set(parsed.data.to_dict()) == {'license', 'language', 'configs'}
     if not sharded and github_org == GITHUB_ORG:
-        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == 'ce1c27d386a56c52e6ebfc95ee2fc9ff35a3bd08f8dcf094e335b5ef46f74646'
+        # Only the license-scope organization name changed from the KAPA wording.
+        from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
+        assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
+        with monkeypatch.context() as old_wording:
+            old_wording.setattr(a, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA)
+            previous = a._dataset_card(manifest, shards.__getitem__)
+        assert hashlib.sha256(previous.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
     assert parsed.data.language == ['ko']
     assert parsed.data.to_dict()['configs'] == [
         {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]

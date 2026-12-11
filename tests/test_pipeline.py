@@ -87,7 +87,14 @@ def test_single_release_card_describes_location_detail(visibility, namespace, re
         assert 'https://huggingface.co/datasets/' not in card
         assert 'example.invalid' not in card
     if namespace == 'alternate-owner' and visibility == 'public':
-        assert sha256(card.encode('utf-8')).hexdigest() == '8d7b431f56c6da07383e743666c80a86947768b425b0208cb754082dd9196b23'
+        assert sha256(card.encode('utf-8')).hexdigest() == '3447167889db5d46ac0ebde94c29ab49ea8569038d7665655eb43b40cdccac1b'
+        # Only the license-scope organization name changed from the KAPA wording.
+        from unittest.mock import patch
+        from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
+        assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
+        with patch.object(p, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA):
+            previous = p.dataset_card(settings, meta, manifest)
+        assert sha256(previous.encode('utf-8')).hexdigest() == '8d7b431f56c6da07383e743666c80a86947768b425b0208cb754082dd9196b23'
 
 
 def test_happy_path(settings):

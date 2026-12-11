@@ -465,6 +465,26 @@ class TestRone(unittest.TestCase):
                 card_commit.finish_card_commit(repo, sha, read_at=read_at, commit=commit)
         self.assertEqual(calls, [sha])
 
+    def test_verify_accepts_kapa_wording_edition(self):
+        from hashlib import sha256
+        from kapa_runtime.dataset_card import LICENSE_SCOPE_KAPA
+
+        c.collect(self.raw, END, self.fixture.collector(), NOW)
+        plain = self.work / 'plain'
+        b.build(self.raw, plain)
+        self.assertIn('KAPANET-DEV의 ', (plain / 'README.md').read_text(encoding='utf-8'))
+        release_id, _, weeks, tables, _ = b.load_snapshot(self.raw)
+        original = b.card(tables, release_id, weeks, 'parquet', license_scope=LICENSE_SCOPE_KAPA).encode('utf-8')
+        name = 'manifests/release.json'
+        manifest = json.loads((plain / name).read_bytes())
+        next(f for f in manifest['files'] if f['path'] == 'README.md')['sha256'] = sha256(original).hexdigest()
+        (plain / 'README.md').write_bytes(original)
+        (plain / name).write_bytes(c.json_bytes(manifest))
+        b.build(self.raw, plain, verify=True)
+        (plain / 'README.md').write_bytes(original + b' ')
+        with self.assertRaisesRegex(ValueError, 'Public file digest/bytes differ'):
+            b.build(self.raw, plain, verify=True)
+
     def test_cli_build_then_verify_offline(self):
         c.collect(self.raw, END, self.fixture.collector(), NOW)
         args = ['--raw-dir', str(self.raw), '--output-dir', str(self.work / 'public'),

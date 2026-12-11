@@ -340,8 +340,8 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None):
         args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
         card = readme_bytes(*args, card_data_revision)
         if original_card is not None and card != original_card:
-            for namespace, legacy in CARD_EDITIONS[1:]:
-                candidate = readme_bytes(*args, card_data_revision, namespace=namespace, legacy_license=legacy)
+            for edition in CARD_EDITIONS[1:]:
+                candidate = readme_bytes(*args, card_data_revision, **edition)
                 if candidate == original_card:
                     card = candidate
                     break
@@ -429,7 +429,8 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
-           card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False):
+           card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
+           license_scope=LICENSE_SCOPE):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -450,7 +451,7 @@ def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
     example = market_example(sha, revision, citation, selected, sale_rows, namespace=namespace)
     license_field = "" if legacy_license else f"{LICENSE_METADATA}\n"
     notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
-    license_section = "" if legacy_license else f"## 라이선스\n\n{LICENSE_SCOPE}\n{MOLIT_TERMS}\n\n"
+    license_section = "" if legacy_license else f"## 라이선스\n\n{license_scope}\n{MOLIT_TERMS}\n\n"
     return f"""---
 language: [ko]
 {license_field}configs:
