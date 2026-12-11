@@ -10,7 +10,7 @@ Design baseline: [original v0.1](docs/design/README.md), `docs/design/01..08`, p
 - Credential files (`data_gov_key.txt`, `hf_token.txt`, `rone_key.txt`, `vworld_key.txt`, `edu_gh_token.txt`, `law_oc.txt`) are read **only** by `kapa_runtime.credentials` at runtime. Agents and tests must never open them, print env secrets, or embed key values. Tests use fake keys like `TESTKEY-not-real`.
 - No real network in tests. Use `httpx.MockTransport` and fake `HfApi` doubles. Real API / HF smoke runs are done by the orchestrator only.
 - No arbitrary URL fetch, generic SQL, arbitrary file read, or shell tools in any public API.
-- Existing repos (`kapa_edu_*`, `kapa_skills`, `kapa_knowledge`, `kapa_mcp`) are read-only inputs. Runtime data lives outside this repo under a configured `data_root` (default `<workspace>/_kapa_data`).
+- Existing repos (`kapa_exam`, `kapa_skills`, `kapa_knowledge`, `kapa_mcp`) are read-only inputs. Runtime data lives outside this repo under a configured `data_root` (default `<workspace>/_kapa_data`).
 - New files: `# SPDX-License-Identifier: AGPL-3.0-only`, UTF-8, LF. No personal absolute paths (`C:/Users/...`) in committed files.
 - Agents: edit only your assigned files, run tests with `uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider`, do **not** commit, push, comment or merge — the orchestrator does that.
 - Python 3.12, stdlib `decimal.Decimal` for money/area math, timezone-aware datetimes (Asia/Seoul for provider dates where needed).
