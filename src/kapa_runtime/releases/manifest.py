@@ -15,11 +15,14 @@ SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 GITHUB_ORG = "kapanet-dev"
 LEGACY_GITHUB_ORGS = ("kapanet", "pacappkor")  # Recorded in immutable pre-migration manifests.
-WORKSPACE_SIBLINGS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp")
+WORKSPACE_SIBLINGS = ("kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp")
+# Archived exam repos replaced by kapa_exam; still accepted in immutable historical manifests and configs.
+LEGACY_WORKSPACE_SIBLINGS = ("kapa_edu_1", "kapa_edu_2")
+ALLOWED_WORKSPACE_SIBLINGS = (*WORKSPACE_SIBLINGS, *LEGACY_WORKSPACE_SIBLINGS)
 _WORKSPACE_GITHUB_ORGS = {GITHUB_ORG, *LEGACY_GITHUB_ORGS}
-_MANAGED_GITHUB_NAMES = {*WORKSPACE_SIBLINGS, "kapa_runtime"}
+_MANAGED_GITHUB_NAMES = {*ALLOWED_WORKSPACE_SIBLINGS, "kapa_runtime"}
 _OPTIONAL_GITHUB_IDS = {f"{org}/{name}" for org in _WORKSPACE_GITHUB_ORGS
-                        for name in WORKSPACE_SIBLINGS}
+                        for name in ALLOWED_WORKSPACE_SIBLINGS}
 
 
 def historical_hf_repo_alias(repo_id: str) -> str | None:

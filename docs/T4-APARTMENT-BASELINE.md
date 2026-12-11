@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`c5be738bfab1ca240b970d7a8d93131e2342adfd` with uv 0.11.14, managed CPython
+`cf399f1d2de1448e09e22fd7bab87b342edc492f` (tag `t4-baseline/cf399f1`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -74,3 +74,16 @@ uv run --locked --extra test --managed-python --python 3.12.13 python -I -B test
 Review the inventory, operation traces, and provenance diff before replacing
 the checked-in package. A failing head comparison by itself is not a reason
 to update it.
+
+## Regeneration record
+
+- 2026-12-10, baseline `c5be738` → `cf399f1`: the job binding policy digest now
+  excludes `fixture_evidence` (evidence updates must not strand in-flight jobs).
+  Old package SHA-256 `23acf82fac9e78e45215380f0e8ed34c558bcf152592c89b4ca8fa20e26b99e5`, new `8ee694d19e5c3733bc756e5e20af5f7758214c1c37b812701efc8a6c23c530de`.
+  Control: the same harness run on a commit that differs from `cf399f1` only by
+  restoring the legacy full-policy digest reproduced the old package exactly,
+  apart from `provenance.baseline_sha`, `provenance.harness_sha256` and the seal.
+  All 486 changed values (policy digests in job rows and release manifests, and
+  the hashes, content-addressed paths and Hub operations derived from them) are
+  therefore caused by that digest change alone. The base commit is kept reachable
+  by the tag `t4-baseline/cf399f1`.

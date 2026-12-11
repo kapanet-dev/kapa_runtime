@@ -1,0 +1,659 @@
+{
+ "basePath": "",
+ "definitions": {
+  "getRTMSDataSvcAptTrade_response": {
+   "properties": {
+    "body": {
+     "description": "body",
+     "properties": {
+      "items": {
+       "description": "items",
+       "properties": {
+        "item": {
+         "description": "item",
+         "properties": {
+          "aptDong": {
+           "description": "아파트 동명",
+           "type": "string"
+          },
+          "aptNm": {
+           "description": "단지명",
+           "type": "string"
+          },
+          "buildYear": {
+           "description": "건축년도",
+           "type": "string"
+          },
+          "buyerGbn": {
+           "description": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+           "type": "string"
+          },
+          "cdealDay": {
+           "description": "해제사유발생일",
+           "type": "string"
+          },
+          "cdealType": {
+           "description": "해제여부",
+           "type": "string"
+          },
+          "dealAmount": {
+           "description": "거래금액(만원)",
+           "type": "string"
+          },
+          "dealDay": {
+           "description": "계약일",
+           "type": "string"
+          },
+          "dealMonth": {
+           "description": "계약월",
+           "type": "string"
+          },
+          "dealYear": {
+           "description": "계약년도",
+           "type": "string"
+          },
+          "dealingGbn": {
+           "description": "거래유형(중개 및 직거래 여부)",
+           "type": "string"
+          },
+          "estateAgentSggNm": {
+           "description": "중개사소재지(시군구 단위)",
+           "type": "string"
+          },
+          "excluUseAr": {
+           "description": "전용면적",
+           "type": "string"
+          },
+          "floor": {
+           "description": "층",
+           "type": "string"
+          },
+          "jibun": {
+           "description": "지번",
+           "type": "string"
+          },
+          "landLeaseholdGbn": {
+           "description": "토지임대부 아파트 여부",
+           "type": "string"
+          },
+          "rgstDate": {
+           "description": "등기일자",
+           "type": "string"
+          },
+          "sggCd": {
+           "description": "지역코드",
+           "type": "string"
+          },
+          "slerGbn": {
+           "description": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+           "type": "string"
+          },
+          "umdNm": {
+           "description": "법정동",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      },
+      "numOfRows": {
+       "description": "한 페이지 결과 수",
+       "type": "number"
+      },
+      "pageNo": {
+       "description": "페이지 번호",
+       "type": "number"
+      },
+      "totalCount": {
+       "description": "전체 결과 수",
+       "type": "number"
+      }
+     },
+     "type": "object"
+    },
+    "header": {
+     "description": "header",
+     "properties": {
+      "resultCode": {
+       "description": "결과코드",
+       "type": "string"
+      },
+      "resultMsg": {
+       "description": "결과메세지",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "host": "apis.data.go.kr/1613000/RTMSDataSvcAptTrade",
+ "info": {
+  "description": "「부동산 거래신고 등에 관한 법률」에 따라 신고된 자료로서 행정표준코드관리시스템(www.code.go.kr)의 법정동 코드 중 앞5자리(예시 : 서울 종로구 - 11110), 계약년월 6자리(예시 : 201801)로 해당 지역, 해당 기간의 아파트 매매 신고정보를 조회할 수 있습니다.\\n\\nAPI 설명 : 지역코드와 기간을 설정하여 해당지역, 해당기간의 아파트 매매 실거래가 자료를 제공하는 아파트 매매 실거래가 정보 조회. 세부사항 참고자료 참고.\\n\\n* 공개내용 중 개인정보보호를 위해 아파트의 층정보만 제공되며, 소유권 이전등기 완료된 건에 한하여 동정보가 추가적으로 공개됩니다.",
+  "title": "국토교통부_아파트 매매 실거래가 자료",
+  "version": "1.0.0"
+ },
+ "paths": {
+  "/getRTMSDataSvcAptTrade": {
+   "get": {
+    "consumes": [
+     "application/json"
+    ],
+    "description": "부동산 거래신고에 관한 법률에 따라 신고된 거래의 실거래 자료를 제공",
+    "operationId": "getRTMSDataSvcAptTrade",
+    "produces": [
+     "application/xml"
+    ],
+    "responses": {
+     "200": {
+      "description": "성공",
+      "schema": {
+       "properties": {
+        "body": {
+         "description": "body",
+         "properties": {
+          "items": {
+           "description": "items",
+           "properties": {
+            "item": {
+             "description": "item",
+             "properties": {
+              "aptDong": {
+               "description": "아파트 동명",
+               "properties": {},
+               "type": "string"
+              },
+              "aptNm": {
+               "description": "단지명",
+               "properties": {},
+               "type": "string"
+              },
+              "buildYear": {
+               "description": "건축년도",
+               "properties": {},
+               "type": "string"
+              },
+              "buyerGbn": {
+               "description": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+               "properties": {},
+               "type": "string"
+              },
+              "cdealDay": {
+               "description": "해제사유발생일",
+               "properties": {},
+               "type": "string"
+              },
+              "cdealType": {
+               "description": "해제여부",
+               "properties": {},
+               "type": "string"
+              },
+              "dealAmount": {
+               "description": "거래금액(만원)",
+               "properties": {},
+               "type": "string"
+              },
+              "dealDay": {
+               "description": "계약일",
+               "properties": {},
+               "type": "string"
+              },
+              "dealMonth": {
+               "description": "계약월",
+               "properties": {},
+               "type": "string"
+              },
+              "dealYear": {
+               "description": "계약년도",
+               "properties": {},
+               "type": "string"
+              },
+              "dealingGbn": {
+               "description": "거래유형(중개 및 직거래 여부)",
+               "properties": {},
+               "type": "string"
+              },
+              "estateAgentSggNm": {
+               "description": "중개사소재지(시군구 단위)",
+               "properties": {},
+               "type": "string"
+              },
+              "excluUseAr": {
+               "description": "전용면적",
+               "properties": {},
+               "type": "string"
+              },
+              "floor": {
+               "description": "층",
+               "properties": {},
+               "type": "string"
+              },
+              "jibun": {
+               "description": "지번",
+               "properties": {},
+               "type": "string"
+              },
+              "landLeaseholdGbn": {
+               "description": "토지임대부 아파트 여부",
+               "properties": {},
+               "type": "string"
+              },
+              "rgstDate": {
+               "description": "등기일자",
+               "properties": {},
+               "type": "string"
+              },
+              "sggCd": {
+               "description": "지역코드",
+               "properties": {},
+               "type": "string"
+              },
+              "slerGbn": {
+               "description": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+               "properties": {},
+               "type": "string"
+              },
+              "umdNm": {
+               "description": "법정동",
+               "properties": {},
+               "type": "string"
+              }
+             },
+             "type": "object"
+            }
+           },
+           "type": "object"
+          },
+          "numOfRows": {
+           "description": "한 페이지 결과 수",
+           "properties": {},
+           "type": "number"
+          },
+          "pageNo": {
+           "description": "페이지 번호",
+           "properties": {},
+           "type": "number"
+          },
+          "totalCount": {
+           "description": "전체 결과 수",
+           "properties": {},
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "header": {
+         "description": "header",
+         "properties": {
+          "resultCode": {
+           "description": "결과코드",
+           "properties": {},
+           "type": "string"
+          },
+          "resultMsg": {
+           "description": "결과메세지",
+           "properties": {},
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object",
+       "xml": {
+        "name": "response"
+       }
+      }
+     }
+    },
+    "summary": "아파트 매매 실거래가 공개 자료",
+    "tags": [
+     "API 목록"
+    ]
+   },
+   "parameters": [
+    {
+     "description": "지역코드, 각 지역별 코드 행정표준코드관리시스템(www.code.go.kr)의 법정동코드 10자리 중 앞 5자리",
+     "in": "query",
+     "name": "LAWD_CD",
+     "required": true,
+     "type": "number"
+    },
+    {
+     "description": "계약월, 실거래 자료의 계약년월(6자리)",
+     "in": "query",
+     "name": "DEAL_YMD",
+     "required": true,
+     "type": "number"
+    },
+    {
+     "description": "공공데이터포털에서 요청하는 인증키",
+     "in": "query",
+     "name": "serviceKey",
+     "required": true,
+     "type": "string"
+    }
+   ]
+  }
+ },
+ "schemes": [
+  "https",
+  "http"
+ ],
+ "swagger": "2.0",
+ "swaggerOprtinVOs": [
+  {
+   "gwSvcNm": "getRTMSDataSvcAptTrade",
+   "operationId": "getRTMSDataSvcAptTrade",
+   "oprtinDc": "부동산 거래신고에 관한 법률에 따라 신고된 거래의 실거래 자료를 제공",
+   "oprtinNm": "아파트 매매 실거래가 공개 자료",
+   "oprtinUrl": "https://rt.molit.go.kr/oasis/service/public/getRTMSDataSvcAptTrade",
+   "publicDataTyDetailCode": "PRDE02",
+   "reqList": [
+    {
+     "ck": true,
+     "paramtrBassValue": "11110",
+     "paramtrDc": "지역코드, 각 지역별 코드 행정표준코드관리시스템(www.code.go.kr)의 법정동코드 10자리 중 앞 5자리",
+     "paramtrDivision": "필수",
+     "paramtrNm": "LAWD_CD",
+     "paramtrTy": "number"
+    },
+    {
+     "ck": true,
+     "paramtrBassValue": "201512",
+     "paramtrDc": "계약월, 실거래 자료의 계약년월(6자리)",
+     "paramtrDivision": "필수",
+     "paramtrNm": "DEAL_YMD",
+     "paramtrTy": "number"
+    },
+    {
+     "ck": true,
+     "paramtrBassValue": "인증키(URL Encode)",
+     "paramtrDc": "공공데이터포털에서 요청하는 인증키",
+     "paramtrDivision": "필수",
+     "paramtrNm": "serviceKey",
+     "paramtrTy": "string"
+    }
+   ],
+   "resList": [
+    {
+     "arrayYn": "N",
+     "ck": true,
+     "paramtrDc": "header",
+     "paramtrDefNm": "#/definitions/oper-1-header",
+     "paramtrDivision": "필수",
+     "paramtrNm": "header",
+     "paramtrTy": "object",
+     "subDefNm": "oper-1-header",
+     "subParam": [
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "결과코드",
+       "paramtrDefNm": "",
+       "paramtrDivision": "필수",
+       "paramtrNm": "resultCode",
+       "paramtrTy": "string"
+      },
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "결과메세지",
+       "paramtrDefNm": "",
+       "paramtrDivision": "필수",
+       "paramtrNm": "resultMsg",
+       "paramtrTy": "string"
+      }
+     ]
+    },
+    {
+     "arrayYn": "N",
+     "ck": true,
+     "paramtrDc": "body",
+     "paramtrDefNm": "#/definitions/oper-1-body",
+     "paramtrDivision": "필수",
+     "paramtrNm": "body",
+     "paramtrTy": "object",
+     "subDefNm": "oper-1-body",
+     "subParam": [
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "items",
+       "paramtrDefNm": "#/definitions/oper-1-items",
+       "paramtrDivision": "필수",
+       "paramtrNm": "items",
+       "paramtrTy": "object",
+       "subDefNm": "oper-1-items",
+       "subParam": [
+        {
+         "arrayYn": "N",
+         "ck": true,
+         "paramtrDc": "item",
+         "paramtrDefNm": "#/definitions/oper-1-item",
+         "paramtrDivision": "필수",
+         "paramtrNm": "item",
+         "paramtrTy": "object",
+         "subDefNm": "oper-1-item",
+         "subParam": [
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "지역코드",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "sggCd",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "법정동",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "umdNm",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "단지명",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "aptNm",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "지번",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "jibun",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "전용면적",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "excluUseAr",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "계약년도",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "dealYear",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "계약월",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "dealMonth",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "계약일",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "dealDay",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "거래금액(만원)",
+           "paramtrDefNm": "",
+           "paramtrDivision": "필수",
+           "paramtrNm": "dealAmount",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "층",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "floor",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "건축년도",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "buildYear",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "해제여부",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "cdealType",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "해제사유발생일",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "cdealDay",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "거래유형(중개 및 직거래 여부)",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "dealingGbn",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "중개사소재지(시군구 단위)",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "estateAgentSggNm",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "등기일자",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "rgstDate",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "아파트 동명",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "aptDong",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "거래주체정보_매도자(개인/법인/공공기관/기타)",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "slerGbn",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "거래주체정보_매수자(개인/법인/공공기관/기타)",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "buyerGbn",
+           "paramtrTy": "string"
+          },
+          {
+           "arrayYn": "N",
+           "ck": true,
+           "paramtrDc": "토지임대부 아파트 여부",
+           "paramtrDefNm": "",
+           "paramtrDivision": "옵션",
+           "paramtrNm": "landLeaseholdGbn",
+           "paramtrTy": "string"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "전체 결과 수",
+       "paramtrDefNm": "",
+       "paramtrDivision": "필수",
+       "paramtrNm": "totalCount",
+       "paramtrTy": "number"
+      },
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "한 페이지 결과 수",
+       "paramtrDefNm": "",
+       "paramtrDivision": "필수",
+       "paramtrNm": "numOfRows",
+       "paramtrTy": "number"
+      },
+      {
+       "arrayYn": "N",
+       "ck": true,
+       "paramtrDc": "페이지 번호",
+       "paramtrDefNm": "",
+       "paramtrDivision": "필수",
+       "paramtrNm": "pageNo",
+       "paramtrTy": "number"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

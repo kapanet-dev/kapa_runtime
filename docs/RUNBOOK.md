@@ -35,7 +35,7 @@ Python 3.12와 `uv sync --locked --extra test`가 필요하다. 실제 호출은
 
 market을 공개하려면 위 visibility만 `public`으로 명시한다. 문자열 형식 `"market": "kapa-market"`은 기존 호환 private 설정이다. 다른 역할의 public 설정은 오류다. public 업로드 직전에도 모든 서비스의 `terms_reviewed=true`와 `terms_basis`를 다시 확인한다. 확인된 시장 자료 이용조건은 `이용허락범위 제한 없음`으로 기록하되 출처·검토일도 남긴다.
 
-`examples/operator-policy.example.json`을 data_root의 `operator-policy.json`으로 복사한다. 실제 서비스 승인·잔여 호출 예산을 확인하여 서비스별 `max_requests`를 설정한다(3~150, 재시도를 포함해 페이지당 3회 예약, 최대 페이지 수는 floor(max_requests/3)). 일일 한도는 data.go.kr API별 10,000회, VWorld 40,000회라는 사용자 보고(`user-reported-2026-11-10`)이며 제공기관 검증은 아니다. VWorld 수집은 미구현이다. P0 호출은 Asia/Seoul 달력일·서비스별로 전체 max_requests를 SQLite에 보수적으로 예약하고 초과하면 거부한다. 각 실제 페이지·재시도 요청 직전 날짜를 다시 확인하고 자정을 넘으면 새 날짜에도 전체 run 예산을 보수적으로 예약한다. 새 날짜 잔액 부족 시 요청 전에 중단한다. 실패·미사용분도 환급하지 않으며 다른 프로그램이 소비한 한도는 별도 확인한다. `quota=null`을 확인 완료로 간주하지 않는다. 외부 저장·재배포 이용조건을 검토한 뒤에만 `terms_reviewed=true`로 바꾸고 `terms_basis`에 이용조건, 출처 URL, reviewed_at을 기록한다. 이는 법적 검증을 의미하지 않으며 manifest의 legal_verified는 항상 false다. 테스트 성공 후 `fixture_evidence.github_revision`에 해당 깨끗한 전체 HEAD SHA, `passed=true`를 기록한다. 근거가 없으면 build는 중단된다.
+`examples/operator-policy.example.json`을 data_root의 `operator-policy.json`으로 복사한다. 실제 서비스 승인·잔여 호출 예산을 확인하여 서비스별 `max_requests`를 설정한다(3~150, 재시도를 포함해 페이지당 3회 예약, 최대 페이지 수는 floor(max_requests/3)). 일일 한도는 data.go.kr API별 10,000회, VWorld 40,000회라는 사용자 보고(`user-reported-2026-11-10`)이며 제공기관 검증은 아니다. VWorld 수집은 미구현이다. P0 호출은 Asia/Seoul 달력일·서비스별로 전체 max_requests를 SQLite에 보수적으로 예약하고 초과하면 거부한다. 각 실제 페이지·재시도 요청 직전 날짜를 다시 확인하고 자정을 넘으면 새 날짜에도 전체 run 예산을 보수적으로 예약한다. 새 날짜 잔액 부족 시 요청 전에 중단한다. 실패·미사용분도 환급하지 않으며 다른 프로그램이 소비한 한도는 별도 확인한다. `quota=null`을 확인 완료로 간주하지 않는다. 외부 저장·재배포 이용조건을 검토한 뒤에만 `terms_reviewed=true`로 바꾸고 `terms_basis`에 이용조건, 출처 URL, reviewed_at을 기록한다. 이는 법적 검증을 의미하지 않으며 manifest의 legal_verified는 항상 false다. 테스트 성공 후 `fixture_evidence.github_revision`에 해당 깨끗한 전체 HEAD SHA, `passed=true`를 기록한다. 근거가 없으면 build는 중단된다. `fixture_evidence`는 job binding의 policy digest에 포함되지 않으므로, `build_evidence_required`로 멈춘 진행 중 job도 이 값만 갱신하면 `job_binding_changed` 없이 재개된다(서비스·한도·terms_basis 등 다른 policy 변경은 여전히 거부). 이전 버전이 전체 policy digest로 묶은 기존 job도 그대로 재개된다.
 
 ## 수집 계획(3a)
 
@@ -46,6 +46,12 @@ market을 공개하려면 위 visibility만 `public`으로 명시한다. 문자�
 순서는 refresh → audit → backfill이다. 현재월은 매일, 직전 1~3개월은 관측 후 7일, 직전 4~12개월은 관측일의 다음 달 같은 날(월말 clamp)에 due다. due는 오늘 기준 window에서 재평가한다. refresh 안에서는 최신 월부터이며 각 월은 미관측 지역, 가장 오래된 관측일, 코드 오름차순으로 선택한다. audit은 12개월보다 오래된 관측 pair를 관측일 오름차순(동률은 최신월·코드)으로 선택하며 오늘 관측한 pair는 제외한다. 성공한 완전 관측일을 다음 호출의 coverage에 반영해야 순환이 진행된다. 실패·동일 입력 재계획은 cursor를 전진시키지 않으며 예산이 달라도 미처리 지역/pair가 우선된다. 기본 현재월 269지역 / 일 12 refresh slots = 약 22.42일, 올림 23일에 전체 1회 순환한다(매일 해당 slots의 관측 성공·coverage 반영 및 같은 현재월 유지 조건). 따라서 현재월 daily는 목표 cadence이지 전국 daily SLA 보장이 아니며, 현재월 backlog가 share를 채우는 동안 이전 월 refresh는 지연될 수 있다. backfill은 서울 전체 공통 기간을 먼저 채운 뒤 전국 나머지로 넘어가며 각 단계는 최신월·코드 오름차순이다. 각 pair는 한 번만 반환한다. coverage가 모두 있더라도 stale refresh와 audit은 생길 수 있다.
 
 오프라인 기준표는 `registry/lawd_codes.json`, 출처·hash·count는 `lawd_codes.provenance.json`이다. code.go.kr의 active 10자리 법정동 코드 앞 5자리를 고유화하고 시도 집계 `xx000`은 제외한다. 그 외 시 집계와 세종 36110은 유지한다. 별도 RTMS 사용 검증 없는 추가 제외는 하지 않는다. 폐지·분할 코드의 과거 처리와 RTMS별 지역 의미 검증은 미해결이다. 원본 ZIP/TSV를 로컬에 확보한 뒤 `uv run --locked python -I -B tools/build_lawd_codes.py <raw-file> --output-dir <directory> --download-date 2026-11-12`로 커밋된 기준표를 재생성한다. `--download-date`는 필수 YYYY-MM-DD 실제 다운로드 날짜이며 새 원본에는 그 원본의 날짜를 명시한다. 같은 원본 bytes와 2026-11-12를 주면 커밋된 JSON 두 파일을 byte-for-byte 재생성한다. 다운로드된 raw는 커밋하지 않는다. 재생성은 네트워크를 사용하지 않는다.
+
+## 수집 대상 목록과 공간 정규화(비활성)
+
+[수집 대상 목록 v0.1.0](data-targets/README.md)은 동결 문서다. 목록에 있어도 수집이 켜지지 않으며 활성 서비스는 registry의 아파트 매매·전월세 두 개뿐이다. 새 서비스는 새 목록 판, 별도 승인, 서비스별 writer·상태 DB·HF 경계 검토 후에만 추가하고 T4 기준선을 자동으로 바꾸지 않는다.
+
+[표준지 공간 정규화](SPATIAL.md)는 CLI·상태 DB·snapshot·HF와 연결되지 않은 로컬 도구다. 원자료·경계·산출물과 좌표는 저장소와 해외 저장소에 두지 않고 국내 로컬에만 둔다. 출처·판본·권리·좌표계·해시는 `src/kapa_runtime/spatial/provenance.json`에 기록한다.
 
 ## 실행
 
@@ -74,13 +80,15 @@ rollback은 이전 활성 릴리스가 있을 때만 실행한다. 최초 운영
 
 ```json
 {
-  "sibling_repos": ["kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp"],
+  "sibling_repos": ["kapa_exam", "kapa_skills", "kapa_knowledge", "kapa_mcp"],
   "required_repos": ["kapa_knowledge", "kapa_skills"],
   "trusted_repo_owners": []
 }
 ```
 
-These are the defaults. Names must be unique members of this fixed sibling list;
+These are the defaults. Names must be unique members of this fixed sibling list (the removed
+`kapa_edu_1`/`kapa_edu_2`, replaced by `kapa_exam`, are rejected in configs and are
+accepted only when reading immutable historical manifests);
 required repositories must be included in `sibling_repos`. An explicit empty
 `required_repos` opts out of activation requirements and should be used only for
 isolated deployments that do not consume those inputs.

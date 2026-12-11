@@ -33,7 +33,7 @@ kapa-runtime-mcp = "kapa_runtime.mcp.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-kapa_runtime = ["registry/*.json", "schemas/*.json"]
+kapa_runtime = ["registry/*.json", "schemas/*.json", "spatial/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

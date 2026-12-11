@@ -52,6 +52,23 @@ def test_workspace_org_ids_round_trip_without_rewriting(organization):
     assert manifest_digest(loaded) == hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+@pytest.mark.parametrize("sibling", ["kapa_exam", "kapa_edu_1", "kapa_edu_2"])
+@pytest.mark.parametrize("organization", ["kapanet-dev", "kapanet", "pacappkor"])
+def test_exam_and_legacy_exam_siblings_validate_in_manifests(organization, sibling):
+    m = candidate("published")
+    m["github_revisions"] = {f"{organization}/kapa_runtime": "a" * 40,
+                             f"{organization}/{sibling}": None}
+    text = json.dumps(m, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    assert dumps_manifest(loads_manifest(text)) == text
+
+
+def test_exam_sibling_noncanonical_name_rejected():
+    m = candidate("published")
+    m["github_revisions"] = {"kapanet-dev/KAPA_EXAM": None}
+    with pytest.raises(ManifestError):
+        validate_manifest(m)
+
+
 @pytest.mark.parametrize("first_org, second_org", [
     ("kapanet-dev", "kapanet"),
     ("kapanet-dev", "pacappkor"),
