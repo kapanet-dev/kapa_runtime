@@ -1,0 +1,473 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""R-ONE monthly land price change rates (지가변동률): resumable collector and private snapshot reader.
+
+Scope is the frozen data-target list v0.1.0 (``docs/data-targets/targets-0.1.0.json``): the three
+monthly tables "(월) 지역별/용도지역별/이용상황별 지가변동률", cycle ``MM`` from 200501, all
+classifications, only the change-rate item (the regional table's 누계 item is out of scope). A
+change rate is a percentage, never an index: no basis date or base value is derived for it.
+
+Only the operator runs a real collection. One request unit is one table-month (all regions and
+classes, paginated at 1,000 rows); the unit is journaled only after its pages are written and
+its semantic checks pass, using the same journal machinery as the weekly collector.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import re
+import shutil
+
+from kapa_runtime.credentials import redact as runtime_redact
+from kapa_runtime.storage.metadata import read_metadata
+
+from .common import atomic_write, checked_path
+from .rone_collect import (
+    API, DATA, KST, META, MISSING, NUMBER, CapReached, NumberToken, digest, encode_payload, journal_unit, json_bytes,
+    json_doc, open_journal, partial_dir, redact, require, safe_id, url, validate_cap,
+)
+
+# Identifiers, item names and catalogue links: frozen targets v0.1.0 (identifier, axes.I, sources);
+# item ID and survey name: the 2026-12-08 keyless R-ONE catalogue snapshot (item_id 100001).
+LAND_TABLES = {
+    "A_2024_00903": {"config": "land_region", "name": "(월) 지역별 지가변동률", "item_id": "100001",
+                     "item_name": "변동률", "axis": "CLS", "class_axis": None, "catalog": "15043975",
+                     "pages": 6},
+    "A_2024_00007": {"config": "land_zoning", "name": "(월) 용도지역별 지가변동률", "item_id": "100001",
+                     "item_name": "지가변동률", "axis": "GRP", "class_axis": "용도지역", "catalog": "15112264",
+                     "pages": 7},
+    "A_2024_00008": {"config": "land_use", "name": "(월) 이용상황별 지가변동률", "item_id": "100001",
+                     "item_name": "지가변동률", "axis": "GRP", "class_axis": "이용상황", "catalog": "15112265",
+                     "pages": 4},
+}
+SURVEY = "전국지가변동률조사"
+START_MONTH = "200501"
+PAGE_SIZE = 1000
+MIN_CALLS, MAX_CALLS = 1, 5000
+UNIT = "%"
+NATIONWIDE = "전국"
+JOURNAL_SCHEMA = "rone-land-journal/1"
+SNAPSHOT_KIND = "rone-land-monthly"
+SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
+META_FIELDS = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
+DATA_FIELDS = ("STATBL_ID", "DTACYCLE_CD", "WRTTIME_IDTFR_ID", "WRTTIME_DESC", "GRP_ID", "GRP_NM", "GRP_FULLNM",
+               "CLS_ID", "CLS_NM", "CLS_FULLNM", "ITM_ID", "ITM_NM", "ITM_FULLNM", "UI_NM", "DTA_VAL")
+COLUMNS = ("statbl_id", "statbl_nm", "dtacycle_cd", "itm_id", "itm_nm", "itm_fullnm", "grp_id", "grp_nm", "grp_fullnm",
+           "cls_id", "cls_nm", "cls_fullnm", "period_raw", "period_month", "period_desc_raw", "value_raw", "value",
+           "unit_raw", "missing_reason", "source_published_at", "observed_at", "release_id")
+LABEL = re.compile(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-]{1,100}")
+# A percentage table carries no index basis; these are the only header spellings accepted.
+RATE_HEADERS = (None, "", "%", "지수")
+
+
+# --- months -----------------------------------------------------------------------------------
+
+def month_date(period):
+    require(isinstance(period, str) and re.fullmatch(r"[0-9]{6}", period) is not None, "Expected YYYYMM")
+    require(1 <= int(period[4:]) <= 12 and int(period[:4]) >= 1900, "Invalid month")
+    return date(int(period[:4]), int(period[4:]), 1)
+
+
+def month_code(day):
+    return f"{day.year:04d}{day.month:02d}"
+
+
+def month_window(start, end):
+    first, last = month_date(start), month_date(end)
+    require(first <= last, "End month precedes the first month")
+    months, day = [], first
+    while day <= last:
+        months.append(month_code(day))
+        day = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return months
+
+
+def validate_end_month(end, now, start=None):
+    months = month_window(START_MONTH if start is None else start, end)
+    # The month must have ended in KST; that is necessary, not proof of publication (operator confirms).
+    today = now.astimezone(KST).date()
+    require(month_date(end) < today.replace(day=1), "End month has not ended yet")
+    return months
+
+
+def month_label_matches(label, period):
+    """WRTTIME_DESC spellings seen for monthly R-ONE tables; preserved raw, only checked here."""
+    if type(label) is not str or len(label) > 20:
+        return False
+    day = month_date(period)
+    text = label.strip()
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        try:
+            return date.fromisoformat(text).replace(day=1) == day
+        except ValueError:
+            return False
+    match = re.fullmatch(r"([0-9]{4})(?:[-./]|년 *)?([0-9]{1,2})(?:월|\.)?", text)
+    return match is not None and (int(match[1]), int(match[2])) == (day.year, day.month)
+
+
+# --- projection and validation ----------------------------------------------------------------
+
+def cycles(meta):
+    value = meta.get("DTACYCLE_CD")
+    require(type(value) is str and re.fullmatch(r" *[A-Z]{2}(?: *, *[A-Z]{2})* *", value) is not None,
+            "Invalid table cycle metadata")
+    return [c.strip() for c in value.split(",")]
+
+
+def validate_meta(meta, table):
+    spec = LAND_TABLES[table]
+    name = meta.get("STATBL_NM")
+    valid_names = (spec["name"], spec["name"].split(" ", 1)[1])
+    require(meta.get("STATBL_ID") == table and meta.get("TOP_ORG_NM") == "한국부동산원" and meta.get("OPEN_STATE") == "Y"
+            and type(name) is str and len(name) <= 64 and name.strip(" ") in valid_names,
+            f"Unexpected table metadata for {table}")
+    cycles(meta)
+    require(type(meta.get("STAT_ID")) is str and re.fullmatch(r"[A-Za-z0-9_]{1,40}", meta["STAT_ID"]) is not None,
+            "Invalid source STAT_ID")
+    header = meta.get("RPSTUI_NM")
+    require(header in RATE_HEADERS or (type(header) is str and header.strip(" ") in ("%", "지수")),
+            "Table header is not a percentage-rate header; refusing to treat an index as a change rate")
+
+
+def meta_row(rows, table):
+    """The table's single monthly metadata row (other cycles may be listed separately)."""
+    for row in rows:
+        validate_meta(row, table)
+    monthly = [row for row in rows if "MM" in cycles(row)]
+    require(len(monthly) == 1, "Cannot identify the table's single monthly (MM) metadata row")
+    return monthly[0]
+
+
+def identity(row, table, periods):
+    spec = LAND_TABLES[table]
+    require(row.get("STATBL_ID") == table and row.get("DTACYCLE_CD") == "MM"
+            and row.get("WRTTIME_IDTFR_ID") in periods, "R-ONE row outside requested table/cycle/month")
+    require(safe_id(row.get("ITM_ID")) == spec["item_id"], "R-ONE item filter did not match the frozen item")
+    if spec["axis"] == "CLS":
+        require(row.get("GRP_ID") in (None, "") and all(row.get(f) in (None, "") for f in ("GRP_NM", "GRP_FULLNM")),
+                "Unexpected group dimension")
+        group = ""
+    else:
+        group = safe_id(row.get("GRP_ID"))
+    return group, safe_id(row.get("CLS_ID")), row["WRTTIME_IDTFR_ID"]
+
+
+def land_payload(service, count, rows, table):
+    """Private projection of a validated monthly page (the weekly projection's envelope and rules)."""
+    require(table in LAND_TABLES, "Table outside the frozen R-ONE scope")
+    if service == META:
+        for row in rows:
+            validate_meta(row, table)
+        return encode_payload(service, count, rows, META_FIELDS, ("UI_NM", "RPSTUI_NM"))
+    require(service == DATA, "Unexpected R-ONE service")
+    spec = LAND_TABLES[table]
+    for row in rows:
+        period = row.get("WRTTIME_IDTFR_ID")
+        month_date(period)
+        identity(row, table, [period])
+        require(month_label_matches(row.get("WRTTIME_DESC"), period), "Invalid or mismatched source month label")
+        names = ["CLS_NM", "CLS_FULLNM", "ITM_NM", "ITM_FULLNM", "UI_NM"]
+        if spec["axis"] == "GRP":
+            names += ["GRP_NM", "GRP_FULLNM"]
+        for name in names:
+            value = row.get(name)
+            require(type(value) is str and LABEL.fullmatch(value) is not None,
+                    "Invalid source classification, item, or unit label")
+        require("DTA_VAL" in row, "Missing DTA_VAL field")
+        value = row["DTA_VAL"]
+        require(value is None or (type(value) is str and value in MISSING)
+                or (type(value) in (int, str, NumberToken) and len(str(value)) <= 128 and NUMBER.fullmatch(str(value))),
+                "Invalid raw source value")
+    return encode_payload(service, count, rows, DATA_FIELDS)
+
+
+def nationwide(row, table):
+    prefix = "CLS" if LAND_TABLES[table]["axis"] == "CLS" else "GRP"
+    return all(type(row.get(f)) is str and row[f].strip(" ") == NATIONWIDE for f in (f"{prefix}_NM", f"{prefix}_FULLNM"))
+
+
+def published(value):
+    return value is not None and not (type(value) is str and value in MISSING)
+
+
+def check_period(table, period, latest):
+    """Semantic checks of one complete table-month; raises before the unit is journaled."""
+    spec = LAND_TABLES[table]
+
+    def check(rows):
+        for row in rows:
+            require(row.get("ITM_NM") == row.get("ITM_FULLNM") == spec["item_name"], "Item name changed or missing")
+            require(row.get("UI_NM") == UNIT, "Unit is not percent")
+            require(month_label_matches(row.get("WRTTIME_DESC"), period), "Investigation month disagrees with period")
+        national = [row for row in rows if nationwide(row, table)]
+        require(bool(national), "Nationwide aggregate is missing from the table-month")
+        if spec["axis"] == "CLS":
+            require(len(national) == 1, "Ambiguous nationwide aggregate")
+        else:
+            classes = [safe_id(row.get("CLS_ID")) for row in national]
+            require(len(classes) == len(set(classes)), "Ambiguous nationwide aggregate")
+        # Older months may legitimately carry gaps; the requested latest month must be published.
+        require(not latest or all(published(row.get("DTA_VAL")) for row in national),
+                "Latest requested month lacks a published nationwide rate")
+        return len(rows)
+    return check
+
+
+# --- collection -------------------------------------------------------------------------------
+
+def resume_scope(start, end):
+    return {"schema": JOURNAL_SCHEMA, "start_month": start, "end_month": end, "cycle": "MM",
+            "tables": {t: s["item_id"] for t, s in LAND_TABLES.items()}, "page_size": PAGE_SIZE, "api": API}
+
+
+def meta_params(table):
+    return {"STATBL_ID": table, "pSize": 5}
+
+
+def data_params(table, period):
+    return {"STATBL_ID": table, "DTACYCLE_CD": "MM", "ITM_ID": LAND_TABLES[table]["item_id"],
+            "START_WRTTIME": period, "END_WRTTIME": period, "pSize": PAGE_SIZE}
+
+
+def unit_name(table, period):
+    return f"{table}-m{period}"
+
+
+def plan(end, start=None):
+    """Keyless call plan: the request shapes and the dense call estimate (no network, no key)."""
+    months = month_window(START_MONTH if start is None else start, end)
+    tables = {table: {"config": spec["config"], "periods": len(months), "first": months[0], "last": months[-1],
+                      "estimated_calls": 1 + len(months) * spec["pages"],
+                      "requests": [url(META, meta_params(table), 1, "***"),
+                                   url(DATA, data_params(table, months[0]), 1, "***")]}
+              for table, spec in LAND_TABLES.items()}
+    return {"tables": tables, "estimated_calls": sum(t["estimated_calls"] for t in tables.values())}
+
+
+def collect(raw_dir, end, client, observed, *, start=None):
+    """Collect into ``raw_dir``; an interrupted or budget-limited run resumes from ``.<raw_dir>.partial``.
+
+    The same journal rules as the weekly collector apply: a table-month is journaled only after
+    its pages are atomically written and its semantic checks pass; journaled units are re-validated
+    offline on resume; a table with remaining units first re-fetches its metadata, and if the table
+    definition or header changed, that table's months are discarded and collected again. A
+    different start/end month or scope on the same directory stops without calls. When this run's
+    call budget cannot cover the next unit, it stops cleanly and reports ``complete: false``.
+    """
+    start = START_MONTH if start is None else start
+    months = validate_end_month(end, observed, start)
+    validate_cap(client.cap, (MIN_CALLS, MAX_CALLS))
+    raw_dir = checked_path(raw_dir)
+    require(not raw_dir.exists(), "Raw target must be new")
+    raw_dir.parent.mkdir(parents=True, exist_ok=True)
+    work = partial_dir(raw_dir)
+    journal = open_journal(work, end, observed, resume_scope(start, end))
+    journal_path, stage = work / "journal.json", work / "pages"
+    units = journal["units"]
+    expected = [name for table in LAND_TABLES
+                for name in (f"{table}-meta", *(unit_name(table, p) for p in months))]
+    resumed = bool(units)
+    incomplete = {t for t in LAND_TABLES if any(unit_name(t, p) not in units for p in months)}
+
+    def unit(prefix, service, params, check, **options):
+        return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
+
+    def months_done():
+        return sum(not name.endswith("-meta") for name in journal["units"])
+
+    before = months_done()
+    snapshots = {}
+    try:
+        for table in LAND_TABLES:
+            refs, _, _ = unit(f"{table}-meta", META, meta_params(table), lambda rows, t=table: meta_row(rows, t),
+                              live=resumed and table in incomplete, budget=1, one_page=True,
+                              invalidates=[unit_name(table, p) for p in months])
+            snapshots[table] = {"meta": refs, "periods": {}}
+        for table, spec in LAND_TABLES.items():
+            for period in months:
+                refs, _, _ = unit(unit_name(table, period), DATA, data_params(table, period),
+                                  check_period(table, period, period == end), budget=spec["pages"],
+                                  identity=lambda row, t=table, p=period: identity(row, t, [p]))
+                snapshots[table]["periods"][period] = refs
+    except CapReached:
+        # A budget that cannot fit the metadata re-checks plus one table-month never finishes.
+        require(months_done() > before,
+                "--max-calls is too small to complete one table-month in this run")
+        return {"requests": client.call_count, "complete": False,
+                "remaining_units": sum(name not in journal["units"] for name in expected)}
+    manifest = json_bytes({"schema_version": 1, "kind": SNAPSHOT_KIND, "start_month": start, "end_month": end,
+                           "observed_at": journal["observed_at"], "tables": snapshots})
+    text = manifest.decode("utf-8")
+    require(runtime_redact(text, [client.key]) == text and redact(text, client.key.reveal()) == text,
+            "Residual credential in snapshot index")
+    atomic_write(stage / "snapshot.json", manifest)
+    wanted = {"snapshot.json"} | {ref["name"] for snapshot in snapshots.values()
+                                  for refs in (snapshot["meta"], *snapshot["periods"].values()) for ref in refs}
+    for path in stage.iterdir():
+        if path.name not in wanted:
+            require(path.is_file() and not path.is_symlink(), "Unexpected entry in R-ONE page directory")
+            path.unlink()
+    stage.rename(raw_dir)
+    shutil.rmtree(work)
+    return {"requests": client.call_count, "complete": True, "remaining_units": 0}
+
+
+# --- private snapshot -> public rows ----------------------------------------------------------
+
+def load(raw):
+    """Validate a complete land snapshot's index and inventory; data pages are read lazily."""
+    from .rone import read_pages
+
+    raw = checked_path(raw)
+    manifest_path = checked_path(raw / "snapshot.json")
+    require(manifest_path.resolve().parent == raw, "Invalid raw snapshot path")
+    manifest_raw = read_metadata(manifest_path, as_bytes=True)
+    snapshot = json_doc(manifest_raw.decode("utf-8"))
+    require(isinstance(snapshot, dict) and snapshot.get("schema_version") == 1 and snapshot.get("kind") == SNAPSHOT_KIND
+            and isinstance(snapshot.get("tables"), dict) and set(snapshot["tables"]) == set(LAND_TABLES),
+            "Unexpected land snapshot version/scope")
+    require(snapshot.get("start_month") == START_MONTH, "Land snapshot does not start at the frozen first month")
+    observed = datetime.fromisoformat(snapshot["observed_at"])
+    require(observed.utcoffset() == timedelta(0), "Snapshot observation timestamp is not UTC")
+    end = snapshot["end_month"]
+    months = validate_end_month(end, observed)
+    names, tables = {"snapshot.json"}, {}
+    for table, spec in LAND_TABLES.items():
+        entry = snapshot["tables"][table]
+        require(isinstance(entry, dict) and isinstance(entry.get("periods"), dict)
+                and list(entry["periods"]) == months, "Land snapshot months disagree with scope")
+        meta = meta_row(read_pages(raw, entry["meta"], f"{table}-meta", META, 5, set()), table)
+        for refs, prefix in [(entry["meta"], f"{table}-meta"),
+                             *((entry["periods"][p], unit_name(table, p)) for p in months)]:
+            require(isinstance(refs, list) and bool(refs), "Missing raw page list")
+            for page, ref in enumerate(refs, 1):
+                name = f"{prefix}-{page:03d}.json"
+                require(isinstance(ref, dict) and ref.get("name") == name and name not in names,
+                        "Invalid or repeated raw filename")
+                names.add(name)
+        tables[table] = {"meta": meta, "periods": entry["periods"]}
+    require({p.name for p in raw.iterdir()} == names, "Unexpected files or missing files in private land snapshot")
+    observed_iso = observed.astimezone(timezone.utc).isoformat(timespec="seconds")
+    return {"raw": raw, "release_id": f"{end}-{digest(manifest_raw)[:20]}", "observed_at": observed_iso,
+            "retrieved_on_kst": observed.astimezone(KST).date().isoformat(), "months": months, "tables": tables}
+
+
+def _order(row):
+    return (len(row["grp_id"] or ""), row["grp_id"] or "", len(row["cls_id"]), row["cls_id"])
+
+
+def iter_months(snapshot, table):
+    """Yield (period, public rows) for one table, each month re-validated from hashed pages."""
+    from .rone import exact_value, read_pages
+
+    meta = snapshot["tables"][table]["meta"]
+    end = snapshot["months"][-1]
+    for period, refs in snapshot["tables"][table]["periods"].items():
+        rows = read_pages(snapshot["raw"], refs, unit_name(table, period), DATA, PAGE_SIZE, set(),
+                          identity=lambda row: identity(row, table, [period]))
+        check_period(table, period, period == end)(rows)
+        out = []
+        for row in rows:
+            group, cls, _ = identity(row, table, [period])
+            raw_value, value, missing = exact_value(row["DTA_VAL"])
+            out.append(dict(zip(COLUMNS, (
+                table, meta["STATBL_NM"], "MM", LAND_TABLES[table]["item_id"], row["ITM_NM"], row["ITM_FULLNM"],
+                group or None, row.get("GRP_NM") or None, row.get("GRP_FULLNM") or None, cls, row["CLS_NM"],
+                row["CLS_FULLNM"], period, month_date(period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"],
+                missing, None, snapshot["observed_at"], snapshot["release_id"],
+            ), strict=True)))
+        yield period, sorted(out, key=_order)
+
+
+def summarize(snapshot):
+    """One validation pass: per-table counts and the exact decimal shape shared by all three files."""
+    scale = places = 0
+    summary = {}
+    for table, spec in LAND_TABLES.items():
+        rows = missing = 0
+        groups, classes, nation_rows = set(), set(), 0
+        for _, batch in iter_months(snapshot, table):
+            for row in batch:
+                rows += 1
+                missing += row["value"] is None
+                groups.add(row["grp_id"])
+                classes.add(row["cls_id"])
+                if row["value"] is not None:
+                    t = row["value"].as_tuple()
+                    scale = max(scale, -t.exponent)
+                    places = max(places, len(t.digits) + t.exponent)
+        meta = snapshot["tables"][table]["meta"]
+        summary[table] = {
+            "statbl_id": table, "statbl_nm": meta["STATBL_NM"], "dtacycle_cd": "MM", "stat_id": meta["STAT_ID"],
+            "config": spec["config"], "itm_id": spec["item_id"], "itm_nm": spec["item_name"], "unit_raw": UNIT,
+            "header_raw": meta.get("RPSTUI_NM"), "region_axis": spec["axis"], "class_axis": spec["class_axis"],
+            "period_start": snapshot["months"][0], "period_end": snapshot["months"][-1],
+            "period_count": len(snapshot["months"]), "rows": rows, "missing_rows": missing,
+            "region_count": len(classes) if spec["axis"] == "CLS" else len(groups),
+            "class_count": None if spec["axis"] == "CLS" else len(classes),
+            "survey": SURVEY, "source_table_url": f"{SOURCE}{table}.do",
+            "source_catalog_url": f"https://www.data.go.kr/data/{spec['catalog']}/fileData.do",
+            "retrieved_on_kst": snapshot["retrieved_on_kst"], "release_id": snapshot["release_id"],
+            "observed_at": snapshot["observed_at"],
+        }
+    precision = max(1, places + scale)
+    require(precision <= 76, "Exact values exceed Parquet decimal capacity")
+    return summary, (precision, scale)
+
+
+def write_parquet(path, snapshot, table, shape, *, batch_rows=65536):
+    """Stream one table to Parquet in month order; deterministic for a pinned PyArrow."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    precision, scale = shape
+    types = {"period_month": pa.date32(), "value": (pa.decimal128 if precision <= 38 else pa.decimal256)(precision, scale),
+             "source_published_at": pa.timestamp("s", tz="UTC"), "observed_at": pa.timestamp("s", tz="UTC")}
+    schema = pa.schema([(c, types.get(c, pa.string())) for c in COLUMNS])
+    observed = datetime.fromisoformat(snapshot["observed_at"])
+    buffer = []
+    with pq.ParquetWriter(path, schema, compression="zstd", use_dictionary=True) as writer:
+        for _, rows in iter_months(snapshot, table):
+            buffer.extend({**row, "observed_at": observed} for row in rows)
+            if len(buffer) >= batch_rows:
+                writer.write_table(pa.Table.from_pylist(buffer, schema=schema))
+                buffer = []
+        if buffer:
+            writer.write_table(pa.Table.from_pylist(buffer, schema=schema))
+
+
+def compare(previous, current):
+    """Compare two land snapshots month by month (streaming); differences are not approved corrections."""
+    old, new = load(previous), load(current)
+    require(new["months"][-1] >= old["months"][-1], "Cannot compare backwards snapshots")
+    fields = ("STATBL_NM", "STAT_ID", "RPSTUI_NM")
+    for table in LAND_TABLES:
+        require(all(old["tables"][table]["meta"].get(f) == new["tables"][table]["meta"].get(f) for f in fields),
+                "Series definition changed; manual review required")
+    entered = expired = 0
+    revised = []
+
+    def cells(rows):
+        return {(r["grp_id"], r["cls_id"]): (r["value"], r["missing_reason"]) for r in rows}
+
+    for table in LAND_TABLES:
+        # Both snapshots are month-ordered: walk them in lockstep, one month of each in memory.
+        older = iter_months(old, table)
+        pending = next(older, None)
+        for period, rows in iter_months(new, table):
+            while pending is not None and pending[0] < period:
+                expired += len(pending[1])
+                pending = next(older, None)
+            before = {}
+            if pending is not None and pending[0] == period:
+                before = cells(pending[1])
+                pending = next(older, None)
+            after = cells(rows)
+            entered += len(after.keys() - before.keys())
+            expired += len(before.keys() - after.keys())
+            revised.extend((table, period, *k) for k in sorted(before.keys() & after.keys(),
+                                                               key=lambda k: (k[0] or "", k[1]))
+                           if before[k] != after[k])
+        while pending is not None:
+            expired += len(pending[1])
+            pending = next(older, None)
+    return {"entered_rows": entered, "expired_rows": expired, "revised_count": len(revised),
+            "revised_keys": [list(k) for k in revised[:100]]}

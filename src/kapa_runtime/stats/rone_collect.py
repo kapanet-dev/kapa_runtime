@@ -34,6 +34,10 @@ class StaleCheckpoint(Invalid):
     """A journaled page is missing or no longer matches its recorded digest."""
 
 
+class CapReached(Invalid):
+    """This run's call budget cannot cover the next request; nothing unvalidated was journaled."""
+
+
 def require(ok, message):
     if not ok:
         raise Invalid(message)
@@ -274,6 +278,9 @@ def redact(text, key):
 
 def private_payload(service, count, rows, table):
     """Store the response's validated data fields only; no arbitrary echo fields."""
+    if table not in TABLES:
+        from .rone_land import land_payload  # Monthly tables validate their own shapes.
+        return land_payload(service, count, rows, table)
     if service == META:
         fields = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
         for row in rows:
@@ -298,11 +305,16 @@ def private_payload(service, count, rows, table):
                     or (type(value) in (int, str, NumberToken) and len(str(value)) <= 128 and NUMBER.fullmatch(str(value))),
                     "Invalid raw source value")
 
+    return encode_payload(service, count, rows, fields)
+
+
+def encode_payload(service, count, rows, fields, percent_fields=("UI_NM",)):
+    """The canonical private projection: only ``fields``, original number spellings, fixed envelope."""
     for row in rows:
         for field in fields:
             value = row.get(field)
             if isinstance(value, str):
-                require("\\u" not in value.lower() and ("%" not in value or (field == "UI_NM" and value == "%")),
+                require("\\u" not in value.lower() and ("%" not in value or (field in percent_fields and value == "%")),
                         "Unexpected encoding marker in R-ONE projected field")
 
     def encode(value):
@@ -313,13 +325,16 @@ def private_payload(service, count, rows, table):
             '{"row":[' + ",".join(items) + ']}]}\n')
 
 
-def validate_cap(cap):
-    require(type(cap) is int and MIN_CALLS <= cap <= MAX_CALLS, "--max-calls must be an integer from 8 through 20")
+def validate_cap(cap, bounds=(MIN_CALLS, MAX_CALLS)):
+    low, high = bounds
+    require(type(cap) is int and low <= cap <= high, f"--max-calls must be an integer from {low} through {high}")
 
 
 class Collector:
-    def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep):
-        validate_cap(cap)
+    def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep,
+                 cap_bounds=(MIN_CALLS, MAX_CALLS)):
+        self.cap_bounds = cap_bounds
+        validate_cap(cap, cap_bounds)
         value = key.reveal()
         require(value.isascii() and value.isprintable() and not any(c.isspace() for c in value)
                 and len(value) <= 1024 and "*" not in value, "Invalid R-ONE credential")
@@ -330,8 +345,9 @@ class Collector:
         self.call_count, self.last_finished = 0, None
 
     def fetch(self, stage, filename, service, params, page):
-        validate_cap(self.cap)
-        require(self.call_count < self.cap, "R-ONE call cap reached")
+        validate_cap(self.cap, self.cap_bounds)
+        if self.call_count >= self.cap:
+            raise CapReached("R-ONE call cap reached")
         if self.last_finished is not None:
             while (delay := 1.0 - (self.clock() - self.last_finished)) > 0:
                 self.pause(delay)
@@ -370,8 +386,8 @@ class Collector:
             total = page_count(count, len(batch), params["pSize"], len(rows), total, expected)
             remain = total - len(rows) - len(batch)
             require(not one_page or not remain, "Metadata endpoint returned more than one page")
-            require(replay is not None or (remain + params["pSize"] - 1) // params["pSize"] <= self.cap - self.call_count,
-                    "Cannot finish pagination within R-ONE call cap")
+            if replay is None and (remain + params["pSize"] - 1) // params["pSize"] > self.cap - self.call_count:
+                raise CapReached("Cannot finish pagination within R-ONE call cap")
             if identity:
                 for row in batch:
                     key = identity(row)
@@ -418,6 +434,36 @@ def scoped_identity(row, table, weeks, item, cls):
 JOURNAL_SCHEMA = "rone-collect-journal/1"
 
 
+def journal_unit(journal, journal_path, client, stage, prefix, service, params, check=lambda rows: None, *,
+                 live=False, invalidates=(), budget=0, **checks):
+    """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it.
+
+    ``budget`` is the number of calls a live fetch is expected to need; if this run cannot
+    afford it, stop with ``CapReached`` before calling instead of abandoning a half-fetched unit.
+    """
+    request = {"service": service, "params": params}
+    entry = journal["units"].get(prefix)
+    if not live and isinstance(entry, dict) and entry.get("request") == request:
+        try:
+            refs, rows = client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
+            return refs, rows, check(rows)
+        except Invalid:
+            pass  # Missing, changed or no longer acceptable: fetch the unit again.
+    if budget > client.cap - client.call_count:
+        raise CapReached("R-ONE call cap reached before the next request unit")
+    # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
+    # and a kill mid-refetch must still let the next run see what dependents were built on.
+    refs, rows = client.pages(stage, prefix, service, params, **checks)
+    result = check(rows)  # Raises before journaling: a rejected response is never replayed.
+    if isinstance(entry, dict) and entry.get("pages") != refs:
+        # Dependents were derived from the superseded response; drop them in the same write.
+        for dependent in invalidates:
+            journal["units"].pop(dependent, None)
+    journal["units"][prefix] = {"request": request, "pages": refs}
+    atomic_write(journal_path, json_bytes(journal))
+    return refs, rows, result
+
+
 def resume_scope(end):
     """Everything that determines the requests and bytes; the per-run call cap is a budget, not scope."""
     return {"schema": JOURNAL_SCHEMA, "end_week": end, "tables": list(TABLES), "regions": list(REGIONS),
@@ -428,8 +474,9 @@ def partial_dir(raw_dir):
     return checked_path(raw_dir.parent / f".{raw_dir.name}.partial")
 
 
-def open_journal(work, end, observed):
+def open_journal(work, end, observed, scope=None):
     """Start a new journal or reopen one whose scope is identical; anything else stops."""
+    scope = resume_scope(end) if scope is None else scope
     journal_path, pages = work / "journal.json", work / "pages"
     if work.exists():
         require(work.is_dir() and not work.is_symlink(), "Resume work path is not a directory")
@@ -438,7 +485,7 @@ def open_journal(work, end, observed):
                 journal = json_doc(journal_path.read_bytes().decode("utf-8"))
             except (OSError, UnicodeDecodeError):
                 raise Invalid("Unreadable R-ONE resume journal") from None
-            require(isinstance(journal, dict) and journal.get("scope") == resume_scope(end),
+            require(isinstance(journal, dict) and journal.get("scope") == scope,
                     "R-ONE resume parameters differ from the interrupted run; refusing to mix snapshots")
             require(isinstance(journal.get("units"), dict) and type(journal.get("observed_at")) is str,
                     "Invalid R-ONE resume journal")
@@ -460,7 +507,7 @@ def open_journal(work, end, observed):
     else:
         work.mkdir()
     pages.mkdir(exist_ok=True)
-    journal = {"scope": resume_scope(end),
+    journal = {"scope": scope,
                "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "units": {}}
     atomic_write(journal_path, json_bytes(journal))
     return journal
@@ -489,30 +536,8 @@ def collect(raw_dir, end, client, observed):
     resumed = bool(journal["units"])
     incomplete = {table for table in TABLES if any(f"{table}-{s}" not in journal["units"] for s in suffixes)}
 
-    def save():
-        atomic_write(journal_path, json_bytes(journal))
-
-    def unit(prefix, service, params, check=lambda rows: None, *, live=False, invalidates=(), **checks):
-        """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it."""
-        request = {"service": service, "params": params}
-        entry = journal["units"].get(prefix)
-        if not live and isinstance(entry, dict) and entry.get("request") == request:
-            try:
-                refs, rows = client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
-                return refs, rows, check(rows)
-            except Invalid:
-                pass  # Missing, changed or no longer acceptable: fetch the unit again.
-        # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
-        # and a kill mid-refetch must still let the next run see what dependents were built on.
-        refs, rows = client.pages(stage, prefix, service, params, **checks)
-        result = check(rows)  # Raises before journaling: a rejected response is never replayed.
-        if isinstance(entry, dict) and entry.get("pages") != refs:
-            # Dependents were derived from the superseded response; drop them in the same write.
-            for dependent in invalidates:
-                journal["units"].pop(dependent, None)
-        journal["units"][prefix] = {"request": request, "pages": refs}
-        save()
-        return refs, rows, result
+    def unit(prefix, service, params, check=lambda rows: None, **options):
+        return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
 
     def check_meta(table):
         def check(rows):

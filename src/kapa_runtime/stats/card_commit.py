@@ -13,6 +13,7 @@ from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone
 from .common import CARD_EDITIONS, full_sha
 from .rone_collect import TABLES, json_bytes, json_doc, window
+from .rone_land import LAND_TABLES
 
 
 MARKET = 'kapanet-dev/kapa-market-stats'
@@ -21,31 +22,37 @@ RONE = 'kapanet-dev/rone-stats'
 
 def _rone_cards(read, sha):
     manifest = json_doc(read('manifests/release.json').decode('utf-8'))
+    with_land = manifest['schema_version'] == rone.SCHEMA_LAND
     if (not same_historical_hf_repo_id(manifest['dataset'], RONE)
-            or manifest['schema_version'] != rone.SCHEMA or manifest['format'] != 'parquet'):
+            or manifest['schema_version'] not in (rone.SCHEMA, rone.SCHEMA_LAND) or manifest['format'] != 'parquet'):
         raise ValueError('unexpected_rone_release')
     entries = {entry['path']: entry for entry in manifest['files']}
-    expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in TABLES)}
+    land_ids = list(LAND_TABLES) if with_land else []
+    expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in (*TABLES, *land_ids))}
     if set(entries) != expected or len(entries) != len(manifest['files']):
         raise ValueError('unexpected_rone_inventory')
     metadata = read('metadata/tables.json')
     if entries['metadata/tables.json']['sha256'] != sha256(metadata).hexdigest():
         raise ValueError('metadata_digest_mismatch')
     tables = json_doc(metadata.decode('utf-8'))['tables']
+    if set(tables) != {*TABLES, *land_ids}:
+        raise ValueError('unexpected_rone_inventory')
+    land = {t: tables.pop(t) for t in land_ids} or None
     weeks = window(entries['README.md']['period_end'])
     if weeks[0] != entries['README.md']['period_start']:
         raise ValueError('invalid_window')
     args = tables, manifest['release_id'], weeks, manifest['format']
+    extra = {'land': land} if with_land else {}
     # Select only a known template with the original namespace and manifest digest.
     # The caller also checks the complete card bytes at the pinned first commit.
     original_namespace = manifest['dataset'].split('/')[0]
     entry = entries['README.md']
-    for edition in CARD_EDITIONS:
+    for edition in rone.LAND_CARD_EDITIONS if with_land else CARD_EDITIONS:
         if edition['namespace'] != original_namespace:
             continue
-        before = rone.card(*args, **edition).encode('utf-8')
+        before = rone.card(*args, **extra, **edition).encode('utf-8')
         if entry['sha256'] == sha256(before).hexdigest():
-            after = rone.card(*args, sha, **edition).encode('utf-8')
+            after = rone.card(*args, sha, **extra, **edition).encode('utf-8')
             entry['sha256'] = sha256(after).hexdigest()
             return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
     raise ValueError('card_digest_mismatch')
