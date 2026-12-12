@@ -290,6 +290,8 @@ def land_sections(text, land, namespace, revision, ext, file_format):
     start, end, count = periods.pop()
     first, last = (f"{p[:4]}-{p[4:]}" for p in (start, end))
     retrieved = region["retrieved_on_kst"]
+    filled = sum(t["labels_from_classification_list"] for t in land.values())
+    unresolved = sum(t["labels_unresolved"] for t in land.values())
     rows = "\n".join(
         f"| `{t['config']}` | [{t['statbl_nm']}, {t['statbl_id']}]({t['source_table_url']}) | {shape} | "
         f"{t['rows']:,} | {first}~{last} ({count}개월) |"
@@ -307,6 +309,7 @@ def land_sections(text, land, namespace, revision, ext, file_format):
 - **단위는 %이고 지수가 아니다.** `value`는 그 달의 전월 대비 지가변동률(%)이다. 기준시점·기준값이 없으므로 `base_period`·`base_value` 열이 없다. 지역별 표의 `누계` 항목은 수록하지 않았다(`itm_id` {region['itm_id']} 변동률만).
 - **축을 섞지 않는다.** 지역별 표는 지역이 분류(`cls_id`·`cls_nm`·`cls_fullnm`)이고 `grp_*`는 비어 있다. 용도지역별·이용상황별 표는 지역이 그룹(`grp_*`)이고 용도지역 또는 이용상황이 분류(`cls_*`)다. ID 체계는 표마다 다르므로 표끼리 ID나 이름으로 결합하지 않는다. `*_fullnm`의 `>`는 원표의 상하위 표기다.
 - **기간·결측:** `period_raw`는 원 시점(YYYYMM), `period_month`는 그 달 1일, `period_desc_raw`는 원 응답의 시점 표기다. 행정구역 개편 등으로 달마다 지역 목록이 다를 수 있으며 원표에 없는 달·지역은 채우지 않았다. 비공표·결측은 `value`가 비어 있고 `missing_reason`에 유형이 남는다. 0은 0%다.
+- **이름이 빈 분류:** 원표 응답에서 일부 분류(예: 새로 생기거나 개편된 지역)의 이름(`*_nm`·`*_fullnm`)이 비어 있을 수 있다. 이런 행은 같은 표의 R-ONE 분류 목록에서 그 ID의 이름이 하나로 확인될 때만 채우고 `cls_label_source`·`grp_label_source`에 `classification_list`로 표시한다. 목록에서도 확인되지 않으면 이름을 비워 두고 `unresolved`로 표시한다. 원표 이름이 있으면 `source`다. 이 판에서 목록으로 채운 이름 {filled:,}건, 확인되지 않은 이름 {unresolved:,}건. 분류 목록은 수집 시점의 명칭이므로 과거 시점의 명칭과 다를 수 있다. ID·값·단위·시점은 원표 그대로다.
 - **개정:** 이 판은 원표 수집일 {retrieved}(KST, `observed_at`은 UTC 수집시각)의 공표값이다. 한국부동산원이 과거 값을 정정하면 다음 판과 다를 수 있다. 판 사이의 차이를 공식 정정으로 단정하지 말고 원표와 대조한다. 결측 대체·재계산·연결을 하지 않았다. `source_published_at`은 공표시각이 확인되지 않아 비어 있다.
 - **시점수정에 쓸 때:** 「감정평가에 관한 규칙」 제14조 제2항 제2호는 공시지가기준법의 시점수정에 비교표준지가 있는 시·군·구의 같은 용도지역 지가변동률(`land_zoning`)을 적용하도록 하고, 그것이 불가능하거나 적절하지 않으면 공법상 제한이 같거나 비슷한 용도지역, 이용상황별(`land_use`) 또는 해당 시·군·구의 평균(`land_region`) 지가변동률을, 지가변동률을 적용할 수 없거나 적절하지 않으면 생산자물가상승률을 적용하도록 정한다(2023. 9. 14. 시행본 기준). 적용 전에 기준시점에 적용되는 조문과 감정평가 실무기준 원문을 확인한다. 이 자료는 법적 검증이나 적용 판단을 대신하지 않는다.
 - **여러 달을 누적할 때는 더하지 않고 곱한다:** (1 + r₁/100) × (1 + r₂/100) × … − 1. 시작·끝이 달 중간이면 일수 안분 등 실무기준과 관행을 따른다. 아직 공표되지 않은 달은 이 자료에 없으며 추정값을 넣지 않았다.
