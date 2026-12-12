@@ -941,6 +941,47 @@ class _HubWriter:
         """Physical comparison only; matching bytes confer no scan/policy approval."""
         return self._check_inventory(sha, payloads, cache_dir, inspect_content=False)
 
+    def _verify_inventory_metadata(self, sha, payloads, cache_dir):
+        """Recheck a commit already byte-verified under a journal receipt.
+
+        Complete tree enumeration plus batched pinned metadata: each LFS/Xet path
+        must report the expected SHA-256 and size. A path without LFS proof is
+        compared by bytes (exact-commit receipts first). Any missing proof or
+        disagreement takes the full physical comparison, keeping its outcomes.
+        """
+        self._private()
+        if not isinstance(sha, str) or not SHA.fullmatch(sha):
+            raise PublishError("Full restoration revision required")
+        values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+        if (not isinstance(values, list) or not all(isinstance(n, str) for n in values)
+                or len(set(values)) != len(values) or set(values) != set(payloads)):
+            return self._verify_inventory_bytes(sha, payloads, cache_dir)
+        for name in values:
+            relative_path(name)
+        self._prefetch_metadata(sha, payloads)
+        unproven = []
+        for name, expected in sorted(payloads.items()):
+            size, digest = fp.identity(expected)
+            info = self._path_infos.get((sha, name))
+            lfs = getattr(info, 'lfs', None)
+            oid = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
+            lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+            if info is None or getattr(info, 'size', None) != size:
+                return self._verify_inventory_bytes(sha, payloads, cache_dir)
+            if lfs is None:
+                unproven.append(name)
+            elif oid != digest or lfs_size not in (None, size):
+                return self._verify_inventory_bytes(sha, payloads, cache_dir)
+        for name in unproven:
+            expected = payloads[name]
+            try:
+                actual = self._download(name, sha, cache_dir, fp.identity(expected)[1])
+            except PublishError:
+                return self._verify_inventory_bytes(sha, payloads, cache_dir)
+            if fp.identity(actual) != fp.identity(expected):
+                return self._verify_inventory_bytes(sha, payloads, cache_dir)
+        return None
+
     def _check_inventory(self, sha, payloads, cache_dir, *, inspect_content):
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
@@ -1007,10 +1048,17 @@ class _HubWriter:
         except Exception:
             return VerificationReport(manifest_digest(m), (), (), ("privacy_check_failed",))
         from .manifest_v2 import resolve_snapshot_inventory
+        # S selection files carry their trusted SHA-256 in the manifest. Bind the
+        # resolver read to that digest so the same exact-commit download receipt
+        # serves the later file check instead of a second transfer.
+        bound = {r['path']: r['sha256'] for r in m.get('selection_files', [])} if is_s else {}
+        def load(name):
+            if name in bound:
+                return self._download(name, commit_sha, cache_dir, bound[name])
+            return download_bytes(self.api, self.repo_id, name, revision=commit_sha,
+                                  cache_dir=cache_dir, token=self._read_token)
         try:
-            selected = resolve_snapshot_inventory(m, lambda name: download_bytes(
-                self.api, self.repo_id, name, revision=commit_sha, cache_dir=cache_dir,
-                token=self._read_token))
+            selected = resolve_snapshot_inventory(m, load)
             selected = selected + [dict(path=r['path'], sha256=r['sha256'], rows=0)
                                    for r in m.get('coverage_shards', [])]
         except Exception:

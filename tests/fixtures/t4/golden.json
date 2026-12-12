@@ -1,9 +1,9 @@
 {
-  "package_sha256": "076b1ac4e917289fa1ff321ed2531e5d43cf343ff635435c2faf7053e4cae37a",
+  "package_sha256": "a295ed76627feb086c313d22b591f924f17997cb91a202a776f3f44e137de3c2",
   "provenance": {
-    "baseline_sha": "449e33d67ca37b281388e4a70edd67e895f9b22c",
+    "baseline_sha": "b8720b8bb129d44efa7ee2f6d5a055aa9e6598a4",
     "format": "t4-apartment-replay/3",
-    "harness_sha256": "54c5ee4945aea86776a9819687e47a9f3908df582e6e2ac1b8bb61b7fa3d556a",
+    "harness_sha256": "60b88181a62f110ea2d3a7bf6c45f996f763e7841ff45a00f71472c0099104fe",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
@@ -1621,7 +1621,7 @@
       "state_sha256": "6fc13f6bc676268d0d68c37eaa5216ca2db7810e14438a0dce0b895dda15dc4a"
     },
     "s-active": {
-      "checkpoint_sha256": "166147d603afb758acfea7b7c8b200d8c784828b22c14db879fec4b548585212",
+      "checkpoint_sha256": "28a5f7c26abdd5bcc88056a3bcb2cf89b04e24fd8bb3d46cea91dfbe7da5b65a",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -1645,12 +1645,9 @@
         "accumulation/frozen/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "accumulation/frozen/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/layout-s-baseline/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
-        "cache/layout-s-baseline/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
-        "cache/layout-s-baseline/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/layout-s-baseline/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/layout-s-baseline/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "cache/layout-s-baseline/manifests/release.json": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
-        "cache/layout-s-baseline/manifests/selection/sido=11.parquet": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
         "cache/legacy-target/manifests/release.json": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/migration-layout-s/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/migration-layout-s/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
@@ -1797,62 +1794,68 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328": "0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328",
+        "state/publication-spool/08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209": "08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209",
+        "state/publication-spool/09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e": "09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
+        "state/publication-spool/0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230": "0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
-        "state/publication-spool/150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051": "150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051",
         "state/publication-spool/16c72879f002f064e6cb3a84e19838f150377eec779c14a8530df1e8d9ca8269": "16c72879f002f064e6cb3a84e19838f150377eec779c14a8530df1e8d9ca8269",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827": "2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827",
         "state/publication-spool/2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4": "2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4",
-        "state/publication-spool/36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33": "36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33",
+        "state/publication-spool/33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120": "33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120",
+        "state/publication-spool/361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713": "361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713",
+        "state/publication-spool/3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a": "3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a",
         "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "state/publication-spool/40db24c30654432d1bc205bbbdb2a0bde7c6f4eb065d9e547b5db99ff37e7387": "40db24c30654432d1bc205bbbdb2a0bde7c6f4eb065d9e547b5db99ff37e7387",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
         "state/publication-spool/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "state/publication-spool/48bf3b5c7e62cfeb141ddde440567de93022af493d52353094f2cc1e9dcd48bc": "48bf3b5c7e62cfeb141ddde440567de93022af493d52353094f2cc1e9dcd48bc",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a": "54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "state/publication-spool/5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0": "5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
-        "state/publication-spool/7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002": "7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
-        "state/publication-spool/83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1": "83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
-        "state/publication-spool/8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0": "8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0",
+        "state/publication-spool/909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12": "909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12",
         "state/publication-spool/9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42": "9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908": "a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908",
+        "state/publication-spool/aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169": "aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "state/publication-spool/b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204": "b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
-        "state/publication-spool/bb6983a458a8c8092705a01d737ad516516b000b0fc73c84fefe68920f4279cb": "bb6983a458a8c8092705a01d737ad516516b000b0fc73c84fefe68920f4279cb",
+        "state/publication-spool/b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62": "b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
+        "state/publication-spool/c3a08afd5fba54069d757a96042e7692ac616c7b2bbc7c2933842b3efc52f616": "c3a08afd5fba54069d757a96042e7692ac616c7b2bbc7c2933842b3efc52f616",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
-        "state/publication-spool/ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b": "ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
+        "state/publication-spool/e4046f7b868c795d80e731afea882e7c596930da13f1dce04753a6402fec02aa": "e4046f7b868c795d80e731afea882e7c596930da13f1dce04753a6402fec02aa",
         "state/publication-spool/e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5": "e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "state/publication-spool/e6920d58aaa783672fb642ec02d6bd03097dcd9b986c269244d430fc1a9ab053": "e6920d58aaa783672fb642ec02d6bd03097dcd9b986c269244d430fc1a9ab053",
-        "state/publication-spool/e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c": "e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
         "state/publication-spool/f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371": "f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371",
+        "state/publication-spool/f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85": "f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85",
+        "state/publication-spool/f4da8c4e09d52a97c0ced55fc53b99a6b49effeb693e2ad081e30ec220a24083": "f4da8c4e09d52a97c0ced55fc53b99a6b49effeb693e2ad081e30ec220a24083",
         "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
-        "state/publication-spool/f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099": "f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099",
         "state/publication-spool/ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98"
       },
       "hub_commits": [
@@ -2382,114 +2385,6 @@
           }
         ],
         [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/current/rent/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/current/sale/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/current/sale/sido=11/year=2026.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/releases/2026/p0.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/releases/2026/s.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "data/releases/2026/v2-batch.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "repo_info",
           {
             "repo_id": "owner/data-staging",
@@ -2502,31 +2397,6 @@
           {
             "repo_id": "owner/data-staging",
             "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
             "token": "TESTKEY-not-real"
           }
         ],
@@ -2573,31 +2443,6 @@
           {
             "repo_id": "owner/data-staging",
             "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
             "token": "TESTKEY-not-real"
           }
         ],
@@ -2828,31 +2673,6 @@
           }
         ],
         [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000c",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000c",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data",
@@ -2895,31 +2715,6 @@
           {
             "repo_id": "owner/data",
             "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000c",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000c",
             "token": "TESTKEY-not-real"
           }
         ],
@@ -3129,18 +2924,6 @@
           {
             "cache_dir": "cache/s",
             "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000c",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s",
-            "filename": "manifests/selection/sido=11.parquet",
             "force_download": true,
             "repo_id": "owner/data",
             "repo_type": "dataset",
@@ -3566,6 +3349,10 @@
         ],
         [
           "runtime.sqlite3",
+          "CREATE TABLE IF NOT EXISTS verified_downloads (repo_id TEXT NOT NULL, commit_sha TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (repo_id, commit_sha, path))"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data,digest FROM batch_publications WHERE job_id='s'"
         ],
         [
@@ -3630,7 +3417,43 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0\",\"size\":12345}}','71f92cd4df2aa5ba0df085735d87f8bdc0e175e04073feac43e78867d309678e')"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/sale/sido=11/year=2026.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/s.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204\",\"size\":12550}}','713184247517635ddcee29f80e5267e276f13a6a13aecfea845b04dba815afba')"
         ],
         [
           "runtime.sqlite3",
@@ -4106,7 +3929,83 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"bb6983a458a8c8092705a01d737ad516516b000b0fc73c84fefe68920f4279cb\",\"size\":12394}}','efd6543ff438a7e7756dba525ddb030b522ae90ca896deef2eab81e1d99ee65b')"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','README.md','ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98',8304)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/current/sale/sido=11/year=2026.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/current/sale/sido=11/year=2026.parquet','f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/releases/2026/s.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/releases/2026/s.parquet','40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4',15732)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/release.json','6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d',3468)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000c' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/selection/sido=11.parquet','47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8',6773)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"f4da8c4e09d52a97c0ced55fc53b99a6b49effeb693e2ad081e30ec220a24083\",\"size\":12599}}','9a8dbf66c319a94507bba9d3238f19ffcee2f84fff48138ca60fd7de78b94991')"
         ],
         [
           "runtime.sqlite3",
@@ -4346,6 +4245,10 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"e4046f7b868c795d80e731afea882e7c596930da13f1dce04753a6402fec02aa\",\"size\":12773}}','dcd100a9a64cc2bcf08e6b27a29054f020c2e1d06f656043f906c577c4c78a08')"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
         ],
         [
@@ -4582,7 +4485,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"e6920d58aaa783672fb642ec02d6bd03097dcd9b986c269244d430fc1a9ab053\",\"size\":16186}}','508af947bd81dd731b853d01e242e036277c7d976efb037da2173322aeadc9a9')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"c3a08afd5fba54069d757a96042e7692ac616c7b2bbc7c2933842b3efc52f616\",\"size\":16565}}','0877a19c49ce9fa2d7f956643e06954b302ff4d7cec86fd53d97375a1925aa84')"
         ],
         [
           "rows.sqlite",
@@ -5813,10 +5716,10 @@
           "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000016' ORDER BY raw"
         ]
       ],
-      "state_sha256": "7e7de0d0cd7b77519a8b7303d61c5b69116270b9028cf90aabaafd45b9b86d2b"
+      "state_sha256": "66e5b3b2a19e1bea7575a03314ec89b5d540951ee45f2a80b8c75a8bf7dc8199"
     },
     "s-collection-interrupted": {
-      "checkpoint_sha256": "d59f6295d6039a6580abae613929fad43da2c79b0ebeb633e9edb1c0ce7eece1",
+      "checkpoint_sha256": "1735f48444db1a091898bf895b82f37e0c6743c927e5bb3765b3282b8b5d06af",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -5951,51 +5854,55 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328": "0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328",
+        "state/publication-spool/08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209": "08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209",
+        "state/publication-spool/09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e": "09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
+        "state/publication-spool/0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230": "0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
-        "state/publication-spool/150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051": "150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827": "2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827",
         "state/publication-spool/2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4": "2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4",
-        "state/publication-spool/36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33": "36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33",
+        "state/publication-spool/33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120": "33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120",
+        "state/publication-spool/361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713": "361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713",
+        "state/publication-spool/3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a": "3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a": "54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "state/publication-spool/5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0": "5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
-        "state/publication-spool/7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002": "7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
-        "state/publication-spool/83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1": "83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
+        "state/publication-spool/909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12": "909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908": "a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908",
+        "state/publication-spool/aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169": "aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
+        "state/publication-spool/b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62": "b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
-        "state/publication-spool/ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b": "ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5": "e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "state/publication-spool/e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c": "e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
-        "state/publication-spool/f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099": "f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099"
+        "state/publication-spool/f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85": "f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85"
       },
       "hub_commits": [
         {
@@ -6784,10 +6691,10 @@
           "INSERT INTO attempts VALUES ('00000000000000000000000000000018','s','11110','202611','molit-apartment-rent','00000000000000000000000000000017',NULL,'running','{}')"
         ]
       ],
-      "state_sha256": "d8ba659f4334d39ee52274d56de72491dd63ee47d703b562d3819cb8e1b24522"
+      "state_sha256": "fba10ecc653aefba9c1c7be834decf4f3a76e37cc986d4e5774cc3b8f1984b32"
     },
     "s-interrupted": {
-      "checkpoint_sha256": "fcc099b0b57880499d6ea805db3104659f94e9b5cd36b5e20a3103bdc3a2a9ff",
+      "checkpoint_sha256": "21aab796d5e96a364a58f422d051ef73c5a329966f22fc8c8074f2f2e83d8440",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -6811,12 +6718,9 @@
         "accumulation/frozen/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "accumulation/frozen/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/layout-s-baseline/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
-        "cache/layout-s-baseline/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
-        "cache/layout-s-baseline/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/layout-s-baseline/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/layout-s-baseline/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "cache/layout-s-baseline/manifests/release.json": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
-        "cache/layout-s-baseline/manifests/selection/sido=11.parquet": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
         "cache/legacy-target/manifests/release.json": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/migration-layout-s/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/migration-layout-s/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
@@ -6953,60 +6857,65 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328": "0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328",
+        "state/publication-spool/08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209": "08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209",
+        "state/publication-spool/09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e": "09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
+        "state/publication-spool/0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230": "0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
-        "state/publication-spool/150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051": "150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051",
         "state/publication-spool/16c72879f002f064e6cb3a84e19838f150377eec779c14a8530df1e8d9ca8269": "16c72879f002f064e6cb3a84e19838f150377eec779c14a8530df1e8d9ca8269",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827": "2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827",
         "state/publication-spool/2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4": "2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4",
-        "state/publication-spool/36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33": "36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33",
+        "state/publication-spool/33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120": "33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120",
+        "state/publication-spool/361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713": "361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713",
+        "state/publication-spool/3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a": "3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a",
         "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
         "state/publication-spool/40db24c30654432d1bc205bbbdb2a0bde7c6f4eb065d9e547b5db99ff37e7387": "40db24c30654432d1bc205bbbdb2a0bde7c6f4eb065d9e547b5db99ff37e7387",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
         "state/publication-spool/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "state/publication-spool/48bf3b5c7e62cfeb141ddde440567de93022af493d52353094f2cc1e9dcd48bc": "48bf3b5c7e62cfeb141ddde440567de93022af493d52353094f2cc1e9dcd48bc",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a": "54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "state/publication-spool/5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0": "5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
-        "state/publication-spool/7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002": "7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
-        "state/publication-spool/83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1": "83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
-        "state/publication-spool/8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0": "8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0",
+        "state/publication-spool/909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12": "909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12",
         "state/publication-spool/9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42": "9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908": "a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908",
+        "state/publication-spool/aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169": "aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "state/publication-spool/b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204": "b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
+        "state/publication-spool/b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62": "b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
-        "state/publication-spool/ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b": "ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5": "e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "state/publication-spool/e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c": "e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
         "state/publication-spool/f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371": "f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371",
+        "state/publication-spool/f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85": "f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85",
         "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
-        "state/publication-spool/f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099": "f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099",
         "state/publication-spool/ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98"
       },
       "hub_commits": [
@@ -7548,18 +7457,6 @@
           }
         ],
         [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/releases/2026/p0.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "get_paths_info",
           {
             "expand": true,
@@ -8044,18 +7941,6 @@
           }
         ],
         [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data-staging",
@@ -8087,42 +7972,6 @@
           "hf_hub_download",
           {
             "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/current/rent/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/current/sale/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
             "filename": "data/releases/2026/p0.parquet",
             "force_download": true,
             "repo_id": "owner/data-staging",
@@ -8136,30 +7985,6 @@
           {
             "cache_dir": "cache/layout-s-baseline",
             "filename": "data/releases/2026/v2-batch.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/selection/sido=11.parquet",
             "force_download": true,
             "repo_id": "owner/data-staging",
             "repo_type": "dataset",
@@ -8243,18 +8068,6 @@
           }
         ],
         [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/releases/2026/p0.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "get_paths_info",
           {
             "expand": true,
@@ -8739,18 +8552,6 @@
           }
         ],
         [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data",
@@ -8782,42 +8583,6 @@
           "hf_hub_download",
           {
             "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/current/rent/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "data/current/sale/sido=11/year=2025.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
             "filename": "data/releases/2026/p0.parquet",
             "force_download": true,
             "repo_id": "owner/data",
@@ -8831,30 +8596,6 @@
           {
             "cache_dir": "cache/layout-s-baseline",
             "filename": "data/releases/2026/v2-batch.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/selection/sido=11.parquet",
             "force_download": true,
             "repo_id": "owner/data",
             "repo_type": "dataset",
@@ -9402,31 +9143,6 @@
           }
         ],
         [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data-staging",
@@ -9469,31 +9185,6 @@
           {
             "repo_id": "owner/data-staging",
             "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/s-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000b",
             "token": "TESTKEY-not-real"
           }
         ],
@@ -11048,6 +10739,10 @@
         ],
         [
           "runtime.sqlite3",
+          "CREATE TABLE IF NOT EXISTS verified_downloads (repo_id TEXT NOT NULL, commit_sha TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (repo_id, commit_sha, path))"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data,digest FROM batch_publications WHERE job_id='s'"
         ],
         [
@@ -11240,6 +10935,22 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data-staging' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
         ],
         [
@@ -11248,6 +10959,22 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
         ],
         [
@@ -11256,11 +10983,55 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
         ],
         [
           "runtime.sqlite3",
           "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data-staging','{\"gitattributes_sha256\":null}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
         ],
         [
           "rows.sqlite",
@@ -11576,6 +11347,22 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
         ],
         [
@@ -11584,6 +11371,22 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
         ],
         [
@@ -11592,11 +11395,55 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
         ],
         [
           "runtime.sqlite3",
           "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
         ],
         [
           "rows.sqlite",
@@ -11757,6 +11604,30 @@
         [
           "rows.sqlite",
           "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a' ORDER BY raw"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/selection/sido=11.parquet'"
         ],
         [
           "runtime.sqlite3",
@@ -11896,6 +11767,18 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT * FROM releases WHERE release_id='migration'"
         ],
         [
@@ -11937,6 +11820,82 @@
         [
           "runtime.sqlite3",
           "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"40db24c30654432d1bc205bbbdb2a0bde7c6f4eb065d9e547b5db99ff37e7387\",\"size\":12188}}','2b48fe9a01c1e06685c91dc6879e8c85319b6ebf5150977f3b1afa46afda3784')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','README.md','ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98',8304)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data-staging' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/current/sale/sido=11/year=2026.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/current/sale/sido=11/year=2026.parquet','f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/s.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/releases/2026/s.parquet','40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4',15732)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/release.json','6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d',3468)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='000000000000000000000000000000000000000b' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/selection/sido=11.parquet','47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8',6773)"
         ],
         [
           "runtime.sqlite3",
@@ -12180,6 +12139,10 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"48bf3b5c7e62cfeb141ddde440567de93022af493d52353094f2cc1e9dcd48bc\",\"size\":12442}}','5da49545ade2cb6849b1d1a7a0c428281def7e7786417fb13f8cddbe2862788a')"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
         ],
         [
@@ -12428,6 +12391,18 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT * FROM releases WHERE release_id='migration'"
         ],
         [
@@ -12468,13 +12443,13 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"8cb6adae76328a9bf3f1c0d073f1c0821edbab0473ca335e105e79793468f4a0\",\"size\":12345}}','71f92cd4df2aa5ba0df085735d87f8bdc0e175e04073feac43e78867d309678e')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"b2bbea6fc52f9aa72dc16968034e2a24555cea7e2af09e5c95960bc4439b8204\",\"size\":12550}}','713184247517635ddcee29f80e5267e276f13a6a13aecfea845b04dba815afba')"
         ]
       ],
-      "state_sha256": "9bc99512022900db38c13cc18e1d8d234dad38e3fa8c7943bfab5fcb5e8ea4a0"
+      "state_sha256": "311b38adab0f35936d17c71378fcee3df5685911d5025a9f894ba5934b4202fb"
     },
     "s-migrated": {
-      "checkpoint_sha256": "af6bb8a499394cc564a18327776e01b4442d47e9406aa15fbdfb3d9048e91835",
+      "checkpoint_sha256": "baa8af258e5b756df83bfeb667f7ad243fc7fb2e0412b5d926656803207fe1f4",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -12607,51 +12582,55 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328": "0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328",
+        "state/publication-spool/08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209": "08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209",
+        "state/publication-spool/09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e": "09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
+        "state/publication-spool/0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230": "0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
-        "state/publication-spool/150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051": "150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827": "2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827",
         "state/publication-spool/2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4": "2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4",
-        "state/publication-spool/36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33": "36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33",
+        "state/publication-spool/33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120": "33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120",
+        "state/publication-spool/361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713": "361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713",
+        "state/publication-spool/3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a": "3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a": "54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "state/publication-spool/5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0": "5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
-        "state/publication-spool/7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002": "7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
-        "state/publication-spool/83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1": "83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
+        "state/publication-spool/909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12": "909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "state/publication-spool/a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908": "a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908",
+        "state/publication-spool/aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169": "aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
+        "state/publication-spool/b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62": "b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
-        "state/publication-spool/ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b": "ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5": "e612c60f6ef8592c2d764db450a6c22252464328c04336e7e36c8c2eee949ff5",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
-        "state/publication-spool/e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c": "e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
-        "state/publication-spool/f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099": "f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099"
+        "state/publication-spool/f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85": "f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85"
       },
       "hub_commits": [
         {
@@ -14873,31 +14852,6 @@
           }
         ],
         [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000007",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/migration-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000007",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data-staging",
@@ -15258,31 +15212,6 @@
           {
             "repo_id": "owner/data-staging",
             "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/migration-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
             "token": "TESTKEY-not-real"
           }
         ],
@@ -15739,31 +15668,6 @@
           }
         ],
         [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000009",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/migration-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000009",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data",
@@ -16136,31 +16040,6 @@
           }
         ],
         [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "manifests/selection/sido=11.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/migration-layout-s",
-            "filename": "manifests/selection/sido=11.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
           "list_repo_files",
           {
             "repo_id": "owner/data",
@@ -16338,18 +16217,6 @@
           {
             "cache_dir": "cache/migration",
             "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/migration",
-            "filename": "manifests/selection/sido=11.parquet",
             "force_download": true,
             "repo_id": "owner/data",
             "repo_type": "dataset",
@@ -18137,6 +18004,10 @@
         ],
         [
           "runtime.sqlite3",
+          "CREATE TABLE IF NOT EXISTS verified_downloads (repo_id TEXT NOT NULL, commit_sha TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (repo_id, commit_sha, path))"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data,digest FROM batch_publications WHERE job_id='migration'"
         ],
         [
@@ -18309,6 +18180,58 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='quality/summary.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','quality/summary.json','b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27',414)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data-staging' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','README.md','1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820',7391)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb',10207)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08',9765)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000005','manifests/release.json','5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74',5338)"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT * FROM releases WHERE release_id='v2-batch'"
         ],
         [
@@ -18410,6 +18333,74 @@
         [
           "runtime.sqlite3",
           "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='quality/summary.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','quality/summary.json','b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27',414)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','README.md','1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820',7391)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb',10207)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08',9765)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000006','manifests/release.json','5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74',5338)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='manifests/release.json'"
         ],
         [
           "runtime.sqlite3",
@@ -18565,6 +18556,14 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000005' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT * FROM releases WHERE release_id='v2-batch'"
         ],
         [
@@ -18605,6 +18604,106 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','README.md','aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98',8236)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data-staging' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb',10207)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08',9765)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','manifests/release.json','23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b',2638)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','manifests/selection/sido=11.parquet','88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16',6672)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000007' AND path='quality/summary.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','quality/summary.json','b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27',414)"
+        ],
+        [
+          "runtime.sqlite3",
           "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"2ef2b4b67ed8cd37f4e17629a037c9ba519d573ff968755ba9d10f1525c1f1c4\",\"size\":17125}}','a59c41e0e6aebfc146540731cf98bafc3b9a708cf21eb5828904fffa0320eceb')"
         ],
         [
@@ -18616,6 +18715,14 @@
           "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data-staging','{\"gitattributes_sha256\":null}')"
         ],
         [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08',9765)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000007','quality/summary.json','b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27',414)"
+        ],
+        [
           "rows.sqlite",
           "PRAGMA journal_mode=OFF;"
         ],
@@ -18777,7 +18884,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"a6c4125fd419ac051bf3aef4c87cc084aa07136a56d226803022ec0ac8bdc908\",\"size\":18505}}','cd0b3782c53a1422cead54a33aaeaffe1667091bacb3695456c45c4e8103f08d')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"b96e4731f66829fcc22bc0d74669aadf5488c3c55480333ce645e62a76593a62\",\"size\":17330}}','3d8ee1c099c37c95eb176bc4c598f9c1a3582d58bdaefcfae9f6ba6099a1b51c')"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"09d336d092bbd1b437057f072f98383ad6b83c6e793dc7c45781879a2d54bd9e\",\"size\":18710}}','6b68de6fdca2570b6283c313cbbd67e3383e3322b2a873fce607a42c14a9ba35')"
         ],
         [
           "runtime.sqlite3",
@@ -18829,11 +18940,71 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"e79c5045cb48958b448bf31eea5dc3070bd1e9b4ee0ad886212199c041c3795c\",\"size\":18613}}','f06229fac5daf324fb0a6ee05e763628634f819371ac057a0f1cfd80f52d97e1')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"33af26117e35b9c9243c5e0d640429fa3353cec9648c87c52d114d7f1442e120\",\"size\":18818}}','fd09ab61f5aa8c83425e4dbc1553f2afe06597355c5e00d55b53769bcafc9edf')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"7a367542803538c83eeb246d2f59834a7be9cf809e87f1f3ea759be87afe3002\",\"size\":18662}}','bc8a00a36c5f2c8abcd468d1964c4424e6775db194ccffe1ae6d8c21c74bf72a')"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','README.md','aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98',8236)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data-staging' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','manifests/release.json','23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b',2638)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','0000000000000000000000000000000000000008','manifests/selection/sido=11.parquet','88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16',6672)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"0544399f637c0dc95ede50eb1b5d5c6076fb46d03f4c8116f2b244f81fd70328\",\"size\":18867}}','7de54ff6abbd2f930e3e79a8f144ad7365e4c284fee33886b3a507d4d36a7409')"
         ],
         [
           "runtime.sqlite3",
@@ -19005,6 +19176,358 @@
         ],
         [
           "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"0d6c3ef452a90a5f6093e81a0d69389abd494e1a5b8e58c2955f553bba121230\",\"size\":19050}}','3611d82002c4bda7ad5b3697bf77573cd1d96b3abaadb08f926a507b5fa877d7')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT data,digest FROM batch_publications WHERE job_id='migration'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000006' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT * FROM releases WHERE release_id='v2-batch'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT release_id FROM releases ORDER BY release_id"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT * FROM releases WHERE release_id='migration'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT * FROM releases WHERE release_id='p0'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT * FROM releases WHERE release_id='v2'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT * FROM releases WHERE release_id='v2-batch'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT release_id FROM public_promotions ORDER BY release_id"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT job_id FROM batch_publications"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"aea4a64d76f72bc06f03f3f557f96bd09c1a496cd4a7e87a36486a424cbf5169\",\"size\":19158}}','bf172e1f6a0263cd20673dde4630872e2ca4a4b53ab7fcae1846ece39fde8c45')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='README.md'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','README.md','aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98',8236)"
+        ],
+        [
+          "runtime.sqlite3",
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb',10207)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet','e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08',9765)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/current/rent/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='data/releases/2026/v2-batch.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='manifests/release.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','manifests/release.json','23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b',2638)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='manifests/selection/sido=11.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','manifests/selection/sido=11.parquet','88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16',6672)"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='0000000000000000000000000000000000000009' AND path='quality/summary.json'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','quality/summary.json','b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27',414)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"f45e7995bb43ad1963b7e66ca1b669923951ca91a822c24babb3b4abb23daa85\",\"size\":19207}}','4c0b464956ca473ac3b31b35d580bf6a64fddce0ac75bc03e9037848a323f77d')"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','0000000000000000000000000000000000000009','data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet','671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e',4769)"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA journal_mode=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA synchronous=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA temp_store=FILE;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA cache_size=-2048;"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE TABLE rows (oid TEXT, raw BLOB);"
+        ],
+        [
+          "rows.sqlite",
+          "BEGIN"
+        ],
+        [
+          "rows.sqlite",
+          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000004',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030340000000000000041536537366337353534623931326337646132303661356533376563613431613131646465303166336564373132313836633666656135663537633664336130326100000000000000415361316630396262626339643037613962326238626264366161613433376539393965643166646333396462386361383663336535353931663766343538633239000000000000000a5361706172746d656e7400000000000000055372656e74000000000000000b44323032352d31302d30380000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d37370000000000000008537061727469616c000000000000001653ed95a9ec84b1ec9e84eb8c80ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085134322e3132353000000000000000014e00000000000000085331306b2d4b525700000000000000014e000000000000000249330000000000000005493230323000000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303423706167653d31266974656d3d3100000000000000105331313131302d53594e544845544943000000000000000b53756e7265736f6c766564000000000000000a49323030303030303030000000000000000749373530303030000000000000000c5332352e31307e32372e3130000000000000000753eab0b1ec8ba0000000000000000a4931393030303030303000000000000000074937303030303000000000000000b5537b22726f61646e6d223a22eab080ec8381eab8b820393939222c22726f61646e6d626364223a2230222c22726f61646e6d626f6e62756e223a223030393939222c22726f61646e6d627562756e223a223030303030222c22726f61646e6d6364223a2239393939393939222c22726f61646e6d736571223a2231222c22726f61646e6d7367676364223a223131313130222c227367674364223a223131313130222c2275736552525269676874223a6e756c6c7d0000000000000015536d6f6c69742d61706172746d656e742d72656e7400000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415361313632653637656332323235313436303265636633613932633766323830633931646562336137386364313032356233623835323730333537663765633333')"
+        ],
+        [
+          "rows.sqlite",
+          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000002',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030320000000000000041533666623664313631336132333630343836353338386633666365616566333162303765306537363233663866353730373631333164373762313336353038373300000000000000415338656137653137313638353533306532313436636264386336346537356661356633383161396131373265663035396333653362636338656533633864396637000000000000000a5361706172746d656e7400000000000000055373616c65000000000000000b44323032352d31302d30370000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d38380000000000000008537061727469616c000000000000001953ed95a9ec84b1ed858cec8aa4ed8ab8ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085138312e323334300000000000000008533132332c34353600000000000000085331306b2d4b5257000000000000000b4931323334353630303030000000000000000249390000000000000005493230313900000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303223706167653d31266974656d3d3100000000000000014e000000000000000b53756e7265736f6c76656400000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000ab537b22617074446f6e67223a22393039222c22627579657247626e223a22eab09cec9db8222c226465616c696e6747626e223a22eca491eab09ceab1b0eb9e98222c226573746174654167656e745367674e6d223a22eab080ec8381eab5ac222c226c616e644c65617365686f6c6447626e223a224e222c227267737444617465223a6e756c6c2c227367674364223a223131313130222c22736c657247626e223a22eab09cec9db8227d0000000000000015536d6f6c69742d61706172746d656e742d73616c6500000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415337653662653332336431363765313761616132356161393836633038356433633637653466643438323536303035636261323066333661323437666265386432')"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000004'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000004' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000002'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA journal_mode=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA synchronous=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA temp_store=FILE;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA cache_size=-2048;"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE TABLE rows (oid TEXT, raw BLOB);"
+        ],
+        [
+          "rows.sqlite",
+          "BEGIN"
+        ],
+        [
+          "rows.sqlite",
+          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000002',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030320000000000000041533666623664313631336132333630343836353338386633666365616566333162303765306537363233663866353730373631333164373762313336353038373300000000000000415338656137653137313638353533306532313436636264386336346537356661356633383161396131373265663035396333653362636338656533633864396637000000000000000a5361706172746d656e7400000000000000055373616c65000000000000000b44323032352d31302d30370000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d38380000000000000008537061727469616c000000000000001953ed95a9ec84b1ed858cec8aa4ed8ab8ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085138312e323334300000000000000008533132332c34353600000000000000085331306b2d4b5257000000000000000b4931323334353630303030000000000000000249390000000000000005493230313900000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303223706167653d31266974656d3d3100000000000000014e000000000000000b53756e7265736f6c76656400000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000ab537b22617074446f6e67223a22393039222c22627579657247626e223a22eab09cec9db8222c226465616c696e6747626e223a22eca491eab09ceab1b0eb9e98222c226573746174654167656e745367674e6d223a22eab080ec8381eab5ac222c226c616e644c65617365686f6c6447626e223a224e222c227267737444617465223a6e756c6c2c227367674364223a223131313130222c22736c657247626e223a22eab09cec9db8227d0000000000000015536d6f6c69742d61706172746d656e742d73616c6500000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415337653662653332336431363765313761616132356161393836633038356433633637653466643438323536303035636261323066333661323437666265386432')"
+        ],
+        [
+          "rows.sqlite",
+          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000004',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030340000000000000041536537366337353534623931326337646132303661356533376563613431613131646465303166336564373132313836633666656135663537633664336130326100000000000000415361316630396262626339643037613962326238626264366161613433376539393965643166646333396462386361383663336535353931663766343538633239000000000000000a5361706172746d656e7400000000000000055372656e74000000000000000b44323032352d31302d30380000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d37370000000000000008537061727469616c000000000000001653ed95a9ec84b1ec9e84eb8c80ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085134322e3132353000000000000000014e00000000000000085331306b2d4b525700000000000000014e000000000000000249330000000000000005493230323000000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303423706167653d31266974656d3d3100000000000000105331313131302d53594e544845544943000000000000000b53756e7265736f6c766564000000000000000a49323030303030303030000000000000000749373530303030000000000000000c5332352e31307e32372e3130000000000000000753eab0b1ec8ba0000000000000000a4931393030303030303000000000000000074937303030303000000000000000b5537b22726f61646e6d223a22eab080ec8381eab8b820393939222c22726f61646e6d626364223a2230222c22726f61646e6d626f6e62756e223a223030393939222c22726f61646e6d627562756e223a223030303030222c22726f61646e6d6364223a2239393939393939222c22726f61646e6d736571223a2231222c22726f61646e6d7367676364223a223131313130222c227367674364223a223131313130222c2275736552525269676874223a6e756c6c7d0000000000000015536d6f6c69742d61706172746d656e742d72656e7400000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415361313632653637656332323235313436303265636633613932633766323830633931646562336137386364313032356233623835323730333537663765633333')"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000004'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000004' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000002'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA journal_mode=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA synchronous=OFF;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA temp_store=FILE;"
+        ],
+        [
+          "rows.sqlite",
+          "PRAGMA cache_size=-2048;"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE TABLE rows (oid TEXT, raw BLOB);"
+        ],
+        [
+          "rows.sqlite",
+          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d' ORDER BY raw"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a'"
+        ],
+        [
+          "rows.sqlite",
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a' ORDER BY raw"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"54217c2599c69c005936e98eb489f0dd9286465459afcb1fae419d5ba2d3916a\",\"size\":19381}}','a18f0e737ba012beaaca9c3d201ccf7ffc80d4704bd64bf902b398b0e26299f1')"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"5e16ab48fcbef09a10c366a89c0667f46043eee25a89ee56f783081c07a5d6f0\",\"size\":20752}}','b5d2c80852b5bb1b20fe1966ca86a5073b234af022a8d2a38a485b52bf6e2ba8')"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data,digest FROM batch_publications WHERE job_id='migration'"
         ],
         [
@@ -19053,239 +19576,71 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"2e017757e6b608091f63e6cada5ccedd92d8b8a42b9dcb375766563ca2355827\",\"size\":18770}}','8b98afd3b71e0bb2c299532697a92110754d0b42e318dd412fd8eb741274052d')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"909d03edd0a61e3c01d2fbb01e8510b34a32fbf7294108ce3541cf5f447fff12\",\"size\":20860}}','bf017f80e72e483e6f07b0308c73243c1f7f93b43e74921c555142a63697dc94')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"f8b672cd65e3ac48293f4545ee439ad11606d47e3e0c638d8dda6c61faa7c099\",\"size\":18819}}','af87fd1430ada2e35d4f06b24a87151555af68b306bad32a8afc2cbaae456e0b')"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','README.md','aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98',8236)"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA journal_mode=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA synchronous=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA temp_store=FILE;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA cache_size=-2048;"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE TABLE rows (oid TEXT, raw BLOB);"
-        ],
-        [
-          "rows.sqlite",
-          "BEGIN"
-        ],
-        [
-          "rows.sqlite",
-          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000004',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030340000000000000041536537366337353534623931326337646132303661356533376563613431613131646465303166336564373132313836633666656135663537633664336130326100000000000000415361316630396262626339643037613962326238626264366161613433376539393965643166646333396462386361383663336535353931663766343538633239000000000000000a5361706172746d656e7400000000000000055372656e74000000000000000b44323032352d31302d30380000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d37370000000000000008537061727469616c000000000000001653ed95a9ec84b1ec9e84eb8c80ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085134322e3132353000000000000000014e00000000000000085331306b2d4b525700000000000000014e000000000000000249330000000000000005493230323000000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303423706167653d31266974656d3d3100000000000000105331313131302d53594e544845544943000000000000000b53756e7265736f6c766564000000000000000a49323030303030303030000000000000000749373530303030000000000000000c5332352e31307e32372e3130000000000000000753eab0b1ec8ba0000000000000000a4931393030303030303000000000000000074937303030303000000000000000b5537b22726f61646e6d223a22eab080ec8381eab8b820393939222c22726f61646e6d626364223a2230222c22726f61646e6d626f6e62756e223a223030393939222c22726f61646e6d627562756e223a223030303030222c22726f61646e6d6364223a2239393939393939222c22726f61646e6d736571223a2231222c22726f61646e6d7367676364223a223131313130222c227367674364223a223131313130222c2275736552525269676874223a6e756c6c7d0000000000000015536d6f6c69742d61706172746d656e742d72656e7400000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415361313632653637656332323235313436303265636633613932633766323830633931646562336137386364313032356233623835323730333537663765633333')"
-        ],
-        [
-          "rows.sqlite",
-          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000002',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030320000000000000041533666623664313631336132333630343836353338386633666365616566333162303765306537363233663866353730373631333164373762313336353038373300000000000000415338656137653137313638353533306532313436636264386336346537356661356633383161396131373265663035396333653362636338656533633864396637000000000000000a5361706172746d656e7400000000000000055373616c65000000000000000b44323032352d31302d30370000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d38380000000000000008537061727469616c000000000000001953ed95a9ec84b1ed858cec8aa4ed8ab8ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085138312e323334300000000000000008533132332c34353600000000000000085331306b2d4b5257000000000000000b4931323334353630303030000000000000000249390000000000000005493230313900000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303223706167653d31266974656d3d3100000000000000014e000000000000000b53756e7265736f6c76656400000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000ab537b22617074446f6e67223a22393039222c22627579657247626e223a22eab09cec9db8222c226465616c696e6747626e223a22eca491eab09ceab1b0eb9e98222c226573746174654167656e745367674e6d223a22eab080ec8381eab5ac222c226c616e644c65617365686f6c6447626e223a224e222c227267737444617465223a6e756c6c2c227367674364223a223131313130222c22736c657247626e223a22eab09cec9db8227d0000000000000015536d6f6c69742d61706172746d656e742d73616c6500000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415337653662653332336431363765313761616132356161393836633038356433633637653466643438323536303035636261323066333661323437666265386432')"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000004'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000004' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000002'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA journal_mode=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA synchronous=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA temp_store=FILE;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA cache_size=-2048;"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE TABLE rows (oid TEXT, raw BLOB);"
-        ],
-        [
-          "rows.sqlite",
-          "BEGIN"
-        ],
-        [
-          "rows.sqlite",
-          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000002',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030320000000000000041533666623664313631336132333630343836353338386633666365616566333162303765306537363233663866353730373631333164373762313336353038373300000000000000415338656137653137313638353533306532313436636264386336346537356661356633383161396131373265663035396333653362636338656533633864396637000000000000000a5361706172746d656e7400000000000000055373616c65000000000000000b44323032352d31302d30370000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d38380000000000000008537061727469616c000000000000001953ed95a9ec84b1ed858cec8aa4ed8ab8ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085138312e323334300000000000000008533132332c34353600000000000000085331306b2d4b5257000000000000000b4931323334353630303030000000000000000249390000000000000005493230313900000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303223706167653d31266974656d3d3100000000000000014e000000000000000b53756e7265736f6c76656400000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000014e00000000000000ab537b22617074446f6e67223a22393039222c22627579657247626e223a22eab09cec9db8222c226465616c696e6747626e223a22eca491eab09ceab1b0eb9e98222c226573746174654167656e745367674e6d223a22eab080ec8381eab5ac222c226c616e644c65617365686f6c6447626e223a224e222c227267737444617465223a6e756c6c2c227367674364223a223131313130222c22736c657247626e223a22eab09cec9db8227d0000000000000015536d6f6c69742d61706172746d656e742d73616c6500000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415337653662653332336431363765313761616132356161393836633038356433633637653466643438323536303035636261323066333661323437666265386432')"
-        ],
-        [
-          "rows.sqlite",
-          "INSERT INTO rows VALUES ('00000000-0000-0000-0000-000000000004',x'6b6170612d726f772f310000000000000000255330303030303030302d303030302d303030302d303030302d3030303030303030303030340000000000000041536537366337353534623931326337646132303661356533376563613431613131646465303166336564373132313836633666656135663537633664336130326100000000000000415361316630396262626339643037613962326238626264366161613433376539393965643166646333396462386361383663336535353931663766343538633239000000000000000a5361706172746d656e7400000000000000055372656e74000000000000000b44323032352d31302d30380000000000000006533131313130000000000000001153eab080ec8381eb8f99203939392d37370000000000000008537061727469616c000000000000001653ed95a9ec84b1ec9e84eb8c80ec9584ed8c8ced8ab8000000000000000a536578636c757369766500000000000000085134322e3132353000000000000000014e00000000000000085331306b2d4b525700000000000000014e000000000000000249330000000000000005493230323000000000000000014e00000000000000014e000000000000001154313739343435323430303030303030300000000000000011543137393434353234303030303030303000000000000000335330303030303030302d303030302d303030302d303030302d30303030303030303030303423706167653d31266974656d3d3100000000000000105331313131302d53594e544845544943000000000000000b53756e7265736f6c766564000000000000000a49323030303030303030000000000000000749373530303030000000000000000c5332352e31307e32372e3130000000000000000753eab0b1ec8ba0000000000000000a4931393030303030303000000000000000074937303030303000000000000000b5537b22726f61646e6d223a22eab080ec8381eab8b820393939222c22726f61646e6d626364223a2230222c22726f61646e6d626f6e62756e223a223030393939222c22726f61646e6d627562756e223a223030303030222c22726f61646e6d6364223a2239393939393939222c22726f61646e6d736571223a2231222c22726f61646e6d7367676364223a223131313130222c227367674364223a223131313130222c2275736552525269676874223a6e756c6c7d0000000000000015536d6f6c69742d61706172746d656e742d72656e7400000000000000075332303235313000000000000000115431373934343532343030303030303030000000000000000353703000000000000000415361313632653637656332323235313436303265636633613932633766323830633931646562336137386364313032356233623835323730333537663765633333')"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000004'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000004' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-000000000002'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA journal_mode=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA synchronous=OFF;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA temp_store=FILE;"
-        ],
-        [
-          "rows.sqlite",
-          "PRAGMA cache_size=-2048;"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE TABLE rows (oid TEXT, raw BLOB);"
-        ],
-        [
-          "rows.sqlite",
-          "CREATE INDEX IF NOT EXISTS row_order ON rows(oid,raw)"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000d' ORDER BY raw"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a'"
-        ],
-        [
-          "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000000a' ORDER BY raw"
+          "DELETE FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha NOT IN (SELECT commit_sha FROM verified_downloads WHERE repo_id='owner/data' GROUP BY commit_sha ORDER BY MAX(rowid) DESC LIMIT 6)"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"83dbfcd4f9482f4cf759abcd9ae3c3c6b53fdeda0babc8354ad51f0751cacae1\",\"size\":20190}}','97ea70237fdfa69e35aa7975c02ce884dea021b104f5538241583a02bdf1d222')"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/current/rent/sido=11/year=2025.parquet'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT data,digest FROM batch_publications WHERE job_id='migration'"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/current/rent/sido=11/year=2025.parquet','0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69',11806)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/current/sale/sido=11/year=2025.parquet'"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/current/sale/sido=11/year=2025.parquet','e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8',11367)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2-batch'"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/p0.parquet'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT release_id FROM releases ORDER BY release_id"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/p0.parquet','a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d',16487)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='migration'"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/v2-batch.parquet'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='p0'"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','data/releases/2026/v2-batch.parquet','88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e',8484)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2-batch'"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','manifests/release.json','23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b',2638)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT release_id FROM public_promotions ORDER BY release_id"
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/selection/sido=11.parquet'"
         ],
         [
           "runtime.sqlite3",
-          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='batch_publications'"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000a','manifests/selection/sido=11.parquet','88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16',6672)"
         ],
         [
           "runtime.sqlite3",
-          "SELECT job_id FROM batch_publications"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"ce8fccc03a567db9b30dd5313150bd73a29c11c5d3bc481ba7754115becd4a8b\",\"size\":20298}}','fa402c973a9e5d09878a05ef5257a814e569c27c5664158e1cb0e6345dd1dd1c')"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"150fa42cb61cdaed4aabc127f852be235179ef5c982f2e3bbaef8076ea2a4051\",\"size\":20347}}','499db7d5658325c90aa4e1509adbb3c0f426653ff7b146d2a8e4f7b8ffa28259')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"3c5e446dc7993d2e8f026cb9f6c84906bce9147da8c3f470a13c2a114f6c398a\",\"size\":20909}}','c630248fc7fdf7e1c5d27a38b5bdfe4bb3ef1e19d70b3149374ac396ec3c4317')"
         ],
         [
           "runtime.sqlite3",
@@ -19457,7 +19812,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"36fe00d788112e9392fa79b2434ff9fba0618142e7f8c92aacbb1b07bffceb33\",\"size\":23309}}','c63275611526442b0b20ee157444866fa782465eeafdc9f609f5db83910eeae3')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"361d37c997219553b67062ccc865c0b156f20941dc4957a720f8d6fa39729713\",\"size\":21083}}','acd446234398b2c005d378c2853e0795ebfcb609fb9e429b03b65858571c6f4c')"
+        ],
+        [
+          "runtime.sqlite3",
+          "INSERT OR REPLACE INTO batch_publications VALUES ('migration','{\"document_blob\":{\"sha256\":\"08f55d3155f3a082e4d8b48018563e68b4744decbfd8d65b959d1618c0678209\",\"size\":24045}}','d507da167fc29324f644ec8df6fbee82d14f8252718b32b6c7407a73e70558ea')"
         ],
         [
           "rows.sqlite",
@@ -20476,7 +20835,7 @@
           "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
         ]
       ],
-      "state_sha256": "2e49a6dc6c3b9854b7ab7830a1ca5ab3cc5ae227bd88233506ca50c052ecf92b"
+      "state_sha256": "660e1ae17ae7fea7d27a07897d4eb01ccb5832e2b4981431a042a3294989fca2"
     },
     "v2-active": {
       "checkpoint_sha256": "109ac0bc8690244cf9229c42dd1f01c4d6e179aa9d3b662475d151e12062078e",

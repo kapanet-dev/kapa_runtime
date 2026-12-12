@@ -56,6 +56,37 @@ def _retry_after(exc):
     return delay
 
 
+def _inventory_key(payloads):
+    """Order-independent digest of an exact {path: SHA-256} inventory."""
+    from . import file_payload as fp
+    body = json.dumps(sorted(fp.hashes(payloads).items()), separators=(',', ':'))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _verified_receipt(journal, repo, sha, payloads):
+    """A pass receipt names this exact repo, commit and complete inventory."""
+    wanted = dict(repo=repo, sha=sha, inventory_digest=_inventory_key(payloads))
+    return any(isinstance(r, dict) and {k: r.get(k) for k in wanted} == wanted
+               for r in journal.get('verified_receipts', []))
+
+
+def record_verified(store, job, journal, phase, writer, sha, payloads, report):
+    """Persist that a full pinned verification of ``payloads`` passed at ``sha``.
+
+    Only a report whose complete verified tree equals the inventory can issue a
+    receipt. Receipts let a resumed run replace the byte re-download of this
+    exact commit by a metadata recheck; they never authorize another commit.
+    """
+    from . import file_payload as fp
+    if {name: digest for name, digest, _ in report.verified_inventory} != fp.hashes(payloads):
+        return False
+    receipt = dict(phase=phase, repo=writer.repo_id, sha=sha, inventory_digest=_inventory_key(payloads))
+    if receipt not in journal.setdefault('verified_receipts', []):
+        journal['verified_receipts'].append(receipt)
+        _save(store, job, journal)
+    return True
+
+
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
             sleep=time.sleep, repair=None, withdrawal=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
@@ -73,7 +104,11 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
         if is_s and not prior and not writer._proves_attempt(head, parent, record.get('markers', [record.get('marker')])):
             stop('unacknowledged_foreign_head')
         try:
-            if journal.get('kind') == 'layout-s':
+            if is_s and record.get('sha') == head and _verified_receipt(journal, writer.repo_id, head, payloads):
+                # Already fully verified at this immutable commit by an earlier
+                # invocation: recheck tree + pinned metadata, not every byte.
+                writer._verify_inventory_metadata(head, payloads, cache)
+            elif journal.get('kind') == 'layout-s':
                 writer._verify_inventory_bytes(head, payloads, cache)
             else:
                 writer._verify_inventory(head, payloads, cache)
@@ -265,6 +300,8 @@ def finalize_published_s(settings, store, job, journal, final, api):
     for phase, ref in (('staging', final['staging_revision']), ('public', final['hugging_face_revisions'][0])):
         writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
         p._require(ref['repo_id'] == writer.repo_id == journal[phase]['repo'], 'publication_target_changed')
+        if writer.verification_session is not None:
+            writer.verification_session.bind_ledger(store, sources=(spool,))
         record = journal.get(latest(journal, phase), {})
         p._require(ref['commit_sha'] == record.get('sha'), 'layout_s_recovery_unresolved')
         if payloads is None:

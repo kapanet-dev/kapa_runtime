@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 
 from . import file_payload as fp, layout_s as s
-from .batch import _save, _load, _envelope, _commit, _check_replay_targets
+from .batch import _save, _load, _envelope, _commit, _check_replay_targets, record_verified
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
                  _verify_s_baseline, _error_reason, _s_withdrawal_intent)
 from .s_recovery import (verification_failure, acknowledge_unknowns, repair_commit,
@@ -359,6 +359,10 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     staging.verification_session = public.verification_session
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')
+    if public.verification_session is not None and not dry_run:
+        # Exact-commit download receipts survive an interrupted invocation, and
+        # the frozen spool is a second content-addressed source (ADR-0014).
+        public.verification_session.bind_ledger(store, sources=(spool,))
     journal = _load(store, job_id)
     if journal is not None:
         _check_replay_targets(settings, journal)
@@ -538,6 +542,7 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
         # envelope failure on the same byte-identical commit. Finalization drops
         # the journal; only explicit operator review resets retained counters.
         writer._require_head(sha)
+        record_verified(store, job_id, journal, phase, writer, sha, expected, report)
         return report
 
     def cleanup_parent(phase):
