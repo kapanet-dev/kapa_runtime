@@ -368,3 +368,39 @@ def test_rone_pre_journal_unexpected_entry_stops(work, stray):
     with pytest.raises(c.Invalid, match="Unrecognized files"):
         c.collect(work / "raw", END, fixture.collector(), NOW)
     assert fixture.calls == [] and tree(partial) == before
+
+
+class UnstableDiscovery(FixtureTransport):
+    """The first fetch of the first discovery unit repeats a page-1 row on page 2 (a row is lost)."""
+
+    def __init__(self, bad=1):
+        super().__init__()
+        self.bad, self.attempts = bad, 0
+
+    def get(self, url):
+        payload = super().get(url)
+        if "SttsApiTblData.do" in url and "CLS_ID" not in url and f"STATBL_ID={next(iter(c.TABLES))}" in url:
+            self.attempts += "pIndex=1" in url.split("&")
+            if self.attempts <= self.bad and "pIndex=2" in url.split("&"):
+                doc = json.loads(payload)
+                first = json.loads(super().get(url.replace("pIndex=2", "pIndex=1")))
+                self.calls.pop()  # the helper lookup above is not a request
+                doc[c.DATA][1]["row"][0] = first[c.DATA][1]["row"][0]
+                payload = json.dumps(doc, ensure_ascii=True)
+        return payload
+
+
+def test_rone_weekly_unstable_pages_are_refetched_and_output_unchanged(work):
+    expected = reference_snapshot(work)
+    flaky = UnstableDiscovery()
+    assert c.collect(work / "raw", END, flaky.collector(), NOW) == 12  # one whole-unit retry (2 pages)
+    assert tree(work / "raw") == expected
+
+
+def test_rone_weekly_unstable_pages_exhaust_attempts(work):
+    flaky = UnstableDiscovery(bad=c.PAGE_ATTEMPTS)
+    with pytest.raises(c.PageInstability, match="discovery"):
+        c.collect(work / "raw", END, flaky.collector(), NOW)
+    assert flaky.attempts == c.PAGE_ATTEMPTS
+    journal = json.loads((work / ".raw.partial" / "journal.json").read_bytes())
+    assert sorted(journal["units"]) == sorted(f"{t}-meta" for t in c.TABLES)
