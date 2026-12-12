@@ -21,7 +21,7 @@ from kapa_runtime.storage.metadata import read_metadata
 
 from .common import atomic_write, checked_path
 from .rone_collect import (
-    API, DATA, KST, META, MISSING, NUMBER, CapReached, NumberToken, digest, encode_payload, journal_unit, json_bytes,
+    API, DATA, KST, META, MISSING, NUMBER, CapReached, Invalid, NumberToken, StaleCheckpoint, digest, encode_payload, journal_unit, json_bytes,
     json_doc, open_journal, partial_dir, redact, require, safe_id, url, validate_cap,
 )
 
@@ -51,9 +51,15 @@ META_FIELDS = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STAT
 DATA_FIELDS = ("STATBL_ID", "DTACYCLE_CD", "WRTTIME_IDTFR_ID", "WRTTIME_DESC", "GRP_ID", "GRP_NM", "GRP_FULLNM",
                "CLS_ID", "CLS_NM", "CLS_FULLNM", "ITM_ID", "ITM_NM", "ITM_FULLNM", "UI_NM", "DTA_VAL")
 COLUMNS = ("statbl_id", "statbl_nm", "dtacycle_cd", "itm_id", "itm_nm", "itm_fullnm", "grp_id", "grp_nm", "grp_fullnm",
-           "cls_id", "cls_nm", "cls_fullnm", "period_raw", "period_month", "period_desc_raw", "value_raw", "value",
+           "cls_id", "cls_nm", "cls_fullnm", "grp_label_source", "cls_label_source", "period_raw", "period_month", "period_desc_raw", "value_raw", "value",
            "unit_raw", "missing_reason", "source_published_at", "observed_at", "release_id")
 LABEL = re.compile(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-]{1,100}")
+# R-ONE's keyless classification list (statistics-table item list per axis tag), as used for the
+# frozen 2026-12-08 catalogue reference (`_orchestrator/rone-stats/rone_catalog.py`, catalog-dimensions.json):
+# POST statblId=<table>&itmTag=C|G -> {"data": [{statblId, itmTag, datano, viewItmNm, viewItmFullnm, ...}]}.
+CLASSIFICATION_LIST = "https://www.reb.or.kr/r-one/portal/stat/statEasyItmJson.do"
+# Label provenance per row and axis.
+LABEL_SOURCE, LABEL_FILLED, LABEL_UNRESOLVED = "source", "classification_list", "unresolved"
 # A percentage table carries no index basis; these are the only header spellings accepted.
 RATE_HEADERS = (None, "", "%", "지수")
 
@@ -164,12 +170,12 @@ def land_payload(service, count, rows, table):
         month_date(period)
         identity(row, table, [period])
         require(month_label_matches(row.get("WRTTIME_DESC"), period), "Invalid or mismatched source month label")
-        names = ["CLS_NM", "CLS_FULLNM", "ITM_NM", "ITM_FULLNM", "UI_NM"]
-        if spec["axis"] == "GRP":
-            names += ["GRP_NM", "GRP_FULLNM"]
-        for name in names:
+        labels = ["CLS_NM", "CLS_FULLNM"] + (["GRP_NM", "GRP_FULLNM"] if spec["axis"] == "GRP" else [])
+        for name in ["ITM_NM", "ITM_FULLNM", "UI_NM", *labels]:
             value = row.get(name)
-            require(type(value) is str and LABEL.fullmatch(value) is not None,
+            # Only a region/class label may be null in the source (newly created regions); its ID is still
+            # strict, and the build fills it from the classification list or marks it unresolved.
+            require((name in labels and value is None) or (type(value) is str and LABEL.fullmatch(value) is not None),
                     "Invalid source classification, item, or unit label")
         require("DTA_VAL" in row, "Missing DTA_VAL field")
         value = row["DTA_VAL"]
@@ -177,6 +183,100 @@ def land_payload(service, count, rows, table):
                 or (type(value) in (int, str, NumberToken) and len(str(value)) <= 128 and NUMBER.fullmatch(str(value))),
                 "Invalid raw source value")
     return encode_payload(service, count, rows, DATA_FIELDS)
+
+
+def label_axes(table):
+    """(row field prefix, classification-list tag) for every labelled axis of a table."""
+    return (("CLS", "C"),) if LAND_TABLES[table]["axis"] == "CLS" else (("GRP", "G"), ("CLS", "C"))
+
+
+def null_labels(rows, table):
+    return any(row.get(f"{prefix}_{part}") is None for row in rows
+               for prefix, _ in label_axes(table) for part in ("NM", "FULLNM"))
+
+
+def dictionary_payload(text, table, tag):
+    """Canonical private projection of one classification list: [id, name, full name] in source order."""
+    doc = json_doc(text)
+    require(isinstance(doc, dict) and isinstance(doc.get("data"), list) and bool(doc["data"]),
+            "Invalid or empty R-ONE classification list")
+    rows, skipped = [], 0
+    for row in doc["data"]:
+        require(isinstance(row, dict) and row.get("statblId") == table and row.get("itmTag") == tag,
+                "Classification list does not belong to the requested table/axis")
+        code = safe_id(row.get("datano"))
+        name, full = row.get("viewItmNm"), row.get("viewItmFullnm")
+        if all(type(v) is str and LABEL.fullmatch(v) is not None for v in (name, full)):
+            rows.append([code, name, full])
+        else:
+            skipped += 1  # An unusable label never fills a row; the ID then stays unresolved.
+    return json_bytes({"statblId": table, "itmTag": tag, "rows": rows, "skipped": skipped})
+
+
+def parse_dictionary(payload, table, tag):
+    doc = json_doc(payload.decode("utf-8"))
+    require(isinstance(doc, dict) and doc.get("statblId") == table and doc.get("itmTag") == tag
+            and isinstance(doc.get("rows"), list) and type(doc.get("skipped")) is int
+            and json_bytes(doc) == payload, "Invalid checkpointed classification list")
+    names = {}
+    for entry in doc["rows"]:
+        require(isinstance(entry, list) and len(entry) == 3 and all(type(v) is str for v in entry),
+                "Invalid checkpointed classification list")
+        names.setdefault(safe_id(entry[0]), set()).add((entry[1], entry[2]))
+    # Only an ID with exactly one name pair can fill a label.
+    return {code: pairs.pop() for code, pairs in names.items() if len(pairs) == 1}
+
+
+def dictionary_prefix(table):
+    return f"{table}-classes"
+
+
+def dictionary_request(table):
+    return {"service": "statEasyItmJson", "url": CLASSIFICATION_LIST,
+            "params": {"statblId": table, "itmTag": [tag for _, tag in label_axes(table)]}}
+
+
+def load_dictionary(stage, refs, table):
+    tags = [tag for _, tag in label_axes(table)]
+    require(isinstance(refs, list) and len(refs) == len(tags), "Invalid classification list reference")
+    result = {}
+    for page, (ref, tag) in enumerate(zip(refs, tags), 1):
+        name = f"{dictionary_prefix(table)}-{page:03d}.json"
+        require(isinstance(ref, dict) and ref.get("name") == name and type(ref.get("sha256")) is str,
+                "Invalid classification list reference")
+        path = checked_path(stage / name)
+        payload = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        if payload is None or digest(payload) != ref["sha256"]:
+            raise StaleCheckpoint("Checkpointed classification list is missing or changed")
+        result[tag] = parse_dictionary(payload, table, tag)
+    return result
+
+
+def dictionary_unit(journal, journal_path, client, stage, table):
+    """Fetch (or replay) the table's classification lists as one journaled unit, after validation."""
+    prefix, request = dictionary_prefix(table), dictionary_request(table)
+    entry = journal["units"].get(prefix)
+    if isinstance(entry, dict) and entry.get("request") == request:
+        try:
+            load_dictionary(stage, entry.get("pages"), table)
+            return entry["pages"]
+        except Invalid:
+            pass
+    tags = request["params"]["itmTag"]
+    if len(tags) > client.cap - client.call_count:
+        raise CapReached("R-ONE call cap reached before the classification list")
+    refs = []
+    for page, tag in enumerate(tags, 1):
+        payload = dictionary_payload(client.fetch_form(CLASSIFICATION_LIST, {"statblId": table, "itmTag": tag}),
+                                     table, tag)
+        text = payload.decode("utf-8")
+        require(runtime_redact(text, [client.key]) == text, "Residual credential in classification list")
+        name = f"{prefix}-{page:03d}.json"
+        atomic_write(stage / name, payload)
+        refs.append({"name": name, "sha256": digest(payload)})
+    journal["units"][prefix] = {"request": request, "pages": refs}
+    atomic_write(journal_path, json_bytes(journal))
+    return refs
 
 
 def nationwide(row, table):
@@ -270,26 +370,37 @@ def collect(raw_dir, end, client, observed, *, start=None):
     def unit(prefix, service, params, check, **options):
         return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
 
-    def months_done():
-        return sum(not name.endswith("-meta") for name in journal["units"])
+    def progress_units():
+        """Journaled table-months and classification lists; metadata re-reads alone are not progress."""
+        return {name: json_bytes(entry) for name, entry in journal["units"].items()
+                if re.fullmatch(r"[A-Z0-9_]+-(?:m[0-9]{6}|classes)", name) is not None}
 
-    before = months_done()
+    before = progress_units()
     snapshots = {}
     try:
         for table in LAND_TABLES:
             refs, _, _ = unit(f"{table}-meta", META, meta_params(table), lambda rows, t=table: meta_row(rows, t),
                               live=resumed and table in incomplete, budget=1, one_page=True,
-                              invalidates=[unit_name(table, p) for p in months])
+                              invalidates=[dictionary_prefix(table), *(unit_name(table, p) for p in months)])
             snapshots[table] = {"meta": refs, "periods": {}}
         for table, spec in LAND_TABLES.items():
+            labels_needed = False
             for period in months:
-                refs, _, _ = unit(unit_name(table, period), DATA, data_params(table, period),
-                                  check_period(table, period, period == end), budget=spec["pages"],
-                                  identity=lambda row, t=table, p=period: identity(row, t, [p]))
+                refs, rows, _ = unit(unit_name(table, period), DATA, data_params(table, period),
+                                     check_period(table, period, period == end), budget=spec["pages"],
+                                     identity=lambda row, t=table, p=period: identity(row, t, [p]))
                 snapshots[table]["periods"][period] = refs
+                labels_needed = labels_needed or null_labels(rows, table)
+            if labels_needed:
+                # Some region/class labels are null in the source: record the table's classification
+                # lists so the build can fill them with explicit provenance. Absent otherwise, so a
+                # snapshot without null labels is byte-identical to one from the earlier collector.
+                snapshots[table]["classes"] = dictionary_unit(journal, journal_path, client, stage, table)
     except CapReached:
-        # A budget that cannot fit the metadata re-checks plus one table-month never finishes.
-        require(months_done() > before,
+        # A budget that cannot fit the metadata re-checks plus one table-month (or a pending
+        # classification list) never finishes; any newly journaled month or list is progress.
+        after = progress_units()
+        require(any(before.get(name) != entry for name, entry in after.items()),
                 "--max-calls is too small to complete one table-month in this run")
         return {"requests": client.call_count, "complete": False,
                 "remaining_units": sum(name not in journal["units"] for name in expected)}
@@ -300,7 +411,8 @@ def collect(raw_dir, end, client, observed, *, start=None):
             "Residual credential in snapshot index")
     atomic_write(stage / "snapshot.json", manifest)
     wanted = {"snapshot.json"} | {ref["name"] for snapshot in snapshots.values()
-                                  for refs in (snapshot["meta"], *snapshot["periods"].values()) for ref in refs}
+                                  for refs in (snapshot["meta"], snapshot.get("classes", []),
+                                               *snapshot["periods"].values()) for ref in refs}
     for path in stage.iterdir():
         if path.name not in wanted:
             require(path.is_file() and not path.is_symlink(), "Unexpected entry in R-ONE page directory")
@@ -333,7 +445,12 @@ def load(raw):
     for table, spec in LAND_TABLES.items():
         entry = snapshot["tables"][table]
         require(isinstance(entry, dict) and isinstance(entry.get("periods"), dict)
-                and list(entry["periods"]) == months, "Land snapshot months disagree with scope")
+                and list(entry["periods"]) == months and set(entry) <= {"meta", "periods", "classes"},
+                "Land snapshot months disagree with scope")
+        classes = None
+        if "classes" in entry:
+            classes = load_dictionary(raw, entry["classes"], table)
+            names.update(ref["name"] for ref in entry["classes"])
         meta = meta_row(read_pages(raw, entry["meta"], f"{table}-meta", META, 5, set()), table)
         for refs, prefix in [(entry["meta"], f"{table}-meta"),
                              *((entry["periods"][p], unit_name(table, p)) for p in months)]:
@@ -343,7 +460,7 @@ def load(raw):
                 require(isinstance(ref, dict) and ref.get("name") == name and name not in names,
                         "Invalid or repeated raw filename")
                 names.add(name)
-        tables[table] = {"meta": meta, "periods": entry["periods"]}
+        tables[table] = {"meta": meta, "periods": entry["periods"], "classes": classes}
     require({p.name for p in raw.iterdir()} == names, "Unexpected files or missing files in private land snapshot")
     observed_iso = observed.astimezone(timezone.utc).isoformat(timespec="seconds")
     return {"raw": raw, "release_id": f"{end}-{digest(manifest_raw)[:20]}", "observed_at": observed_iso,
@@ -364,14 +481,31 @@ def iter_months(snapshot, table):
         rows = read_pages(snapshot["raw"], refs, unit_name(table, period), DATA, PAGE_SIZE, set(),
                           identity=lambda row: identity(row, table, [period]))
         check_period(table, period, period == end)(rows)
+        classes = snapshot["tables"][table]["classes"]
+        require(classes is not None or not null_labels(rows, table),
+                "Null classification label without a recorded classification list")
         out = []
         for row in rows:
             group, cls, _ = identity(row, table, [period])
             raw_value, value, missing = exact_value(row["DTA_VAL"])
+            labels = {}
+            for prefix, tag in label_axes(table):
+                code = group if prefix == "GRP" else cls
+                pair = [row.get(f"{prefix}_NM"), row.get(f"{prefix}_FULLNM")]
+                source = LABEL_SOURCE
+                if None in pair:
+                    known = classes[tag].get(code)
+                    if known is None:
+                        source = LABEL_UNRESOLVED
+                    else:
+                        pair = [given if given is not None else listed for given, listed in zip(pair, known)]
+                        source = LABEL_FILLED
+                labels[prefix] = (*pair, source)
+            grp_nm, grp_full, grp_source = labels.get("GRP", (None, None, None))
+            cls_nm, cls_full, cls_source = labels["CLS"]
             out.append(dict(zip(COLUMNS, (
                 table, meta["STATBL_NM"], "MM", LAND_TABLES[table]["item_id"], row["ITM_NM"], row["ITM_FULLNM"],
-                group or None, row.get("GRP_NM") or None, row.get("GRP_FULLNM") or None, cls, row["CLS_NM"],
-                row["CLS_FULLNM"], period, month_date(period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"],
+                group or None, grp_nm, grp_full, cls, cls_nm, cls_full, grp_source, cls_source, period, month_date(period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"],
                 missing, None, snapshot["observed_at"], snapshot["release_id"],
             ), strict=True)))
         yield period, sorted(out, key=_order)
@@ -382,12 +516,15 @@ def summarize(snapshot):
     scale = places = 0
     summary = {}
     for table, spec in LAND_TABLES.items():
-        rows = missing = 0
+        rows = missing = filled = unresolved = 0
         groups, classes, nation_rows = set(), set(), 0
         for _, batch in iter_months(snapshot, table):
             for row in batch:
                 rows += 1
                 missing += row["value"] is None
+                for axis in ("grp_label_source", "cls_label_source"):
+                    filled += row[axis] == LABEL_FILLED
+                    unresolved += row[axis] == LABEL_UNRESOLVED
                 groups.add(row["grp_id"])
                 classes.add(row["cls_id"])
                 if row["value"] is not None:
@@ -401,6 +538,7 @@ def summarize(snapshot):
             "header_raw": meta.get("RPSTUI_NM"), "region_axis": spec["axis"], "class_axis": spec["class_axis"],
             "period_start": snapshot["months"][0], "period_end": snapshot["months"][-1],
             "period_count": len(snapshot["months"]), "rows": rows, "missing_rows": missing,
+            "labels_from_classification_list": filled, "labels_unresolved": unresolved,
             "region_count": len(classes) if spec["axis"] == "CLS" else len(groups),
             "class_count": None if spec["axis"] == "CLS" else len(classes),
             "survey": SURVEY, "source_table_url": f"{SOURCE}{table}.do",

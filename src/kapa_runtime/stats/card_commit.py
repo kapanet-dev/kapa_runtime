@@ -12,7 +12,7 @@ import io
 from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone
 from .common import CARD_EDITIONS, full_sha
-from .rone_collect import TABLES, json_bytes, json_doc, window
+from .rone_collect import TABLES, Invalid, json_bytes, json_doc, window
 from .rone_land import LAND_TABLES
 
 
@@ -50,7 +50,10 @@ def _rone_cards(read, sha):
     for edition in rone.LAND_CARD_EDITIONS if with_land else CARD_EDITIONS:
         if edition['namespace'] != original_namespace:
             continue
-        before = rone.card(*args, **extra, **edition).encode('utf-8')
+        try:
+            before = rone.card(*args, **extra, **edition).encode('utf-8')
+        except Invalid:
+            continue  # This edition needs metadata the original commit does not have (older edition).
         if entry['sha256'] == sha256(before).hexdigest():
             after = rone.card(*args, sha, **extra, **edition).encode('utf-8')
             entry['sha256'] = sha256(after).hexdigest()

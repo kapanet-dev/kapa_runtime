@@ -75,6 +75,11 @@ class FakeRone:
         self.header = {REGION: "지수", ZONING: "%", USE: None}
         self.override = {}  # (table, period) -> callable(rows) -> rows
         self.kill_at = None
+        # Classification lists (statEasyItmJson) per (table, tag): [(datano, name, full name)].
+        self.classes = {(REGION, "C"): [(c, n, f) for c, n, f in REGIONS] + [(510288, "신설동", "서울>종로구>신설동")],
+                        (ZONING, "G"): [(g, n, f) for g, n, f in GROUPS] + [(900099, "신설시", "경기>신설시")],
+                        (ZONING, "C"): [(c, n, n) for c, n in CLASSES[ZONING]],
+                        (USE, "G"): [(g, n, f) for g, n, f in GROUPS], (USE, "C"): [(c, n, n) for c, n in CLASSES[USE]]}
 
     def meta(self, table):
         spec = land.LAND_TABLES[table]
@@ -126,12 +131,23 @@ class FakeRone:
         size, index = int(query["pSize"]), int(query["pIndex"])
         return envelope(service, rows[(index - 1) * size:index * size], len(rows))
 
+    def post(self, url, form):
+        if self.kill_at is not None and len(self.calls) + 1 == self.kill_at:
+            self.calls.append(("killed", url))
+            raise Killed()
+        assert url == land.CLASSIFICATION_LIST and "KEY" not in form and set(form) == {"statblId", "itmTag"}
+        self.calls.append(("classes", dict(form)))
+        table, tag = form["statblId"], form["itmTag"]
+        rows = [dict(statblId=table, itmTag=tag, datano=code, itmId=7, viewItmNm=name, viewItmFullnm=full)
+                for code, name, full in self.classes[(table, tag)]]
+        return json.dumps({"data": rows, "echo": KEY}, ensure_ascii=False)
+
     def pause(self, amount):
         self.time += amount
 
     def collector(self, cap=land.MAX_CALLS):
         return c.Collector(Secret(KEY), cap, self.get, clock=lambda: self.time, pause=self.pause,
-                           cap_bounds=(land.MIN_CALLS, land.MAX_CALLS))
+                           cap_bounds=(land.MIN_CALLS, land.MAX_CALLS), post=self.post)
 
     def data_calls(self):
         return [(q["STATBL_ID"], q["START_WRTTIME"], q["pIndex"]) for s, q in self.calls if s == c.DATA]
@@ -409,7 +425,7 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
 
     assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (plain / p).read_bytes(),
                                           commit=commit) == "e" * 40
-    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 1}
+    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2}
     with pytest.raises(c.Invalid):
         b.card({}, "x", c.window(END_WEEK), "parquet", land={})  # land data needs a land edition
 
@@ -472,3 +488,260 @@ def test_cli_collect_build_verify_offline(tmp_path, monkeypatch):
     lines = [json.loads(x) for x in out.getvalue().splitlines()]
     assert lines[0]["complete"] is True and KEY not in out.getvalue()
     assert lines[2]["land_changes"]["revised_count"] == 0
+
+
+# --- null classification labels (new regions from a later month) ------------------------------
+
+def new_regions(rows):
+    """Two regions that appear only from this month on, with null labels (as R-ONE returned for 201210)."""
+    sample = next(r for r in rows if r["CLS_ID"] == 500009)
+    return rows + [sample | {"CLS_ID": code, "CLS_NM": None, "CLS_FULLNM": None, "DTA_VAL": number("0.3")}
+                   for code in (510287, 510288)]
+
+
+def null_zoning_group(rows):
+    sample = [r for r in rows if r["GRP_ID"] == 900008]
+    return rows + [r | {"GRP_ID": 900099, "GRP_NM": None, "GRP_FULLNM": None} for r in sample] + [
+        r | {"GRP_ID": 900100, "GRP_NM": None, "GRP_FULLNM": None} for r in sample[:1]]
+
+
+def labelled_fake():
+    fake = FakeRone()
+    for month in MONTHS[2:]:
+        fake.override[(REGION, month)] = new_regions
+    fake.override[(ZONING, MONTHS[1])] = null_zoning_group
+    return fake
+
+
+def test_null_labels_are_filled_from_the_classification_list_or_marked(tmp_path):
+    weekly_raw = weekly(tmp_path)
+    fake = labelled_fake()
+    _, result = collect(tmp_path, fake)
+    assert result["complete"]
+    lists = [q for s, q in fake.calls if s == "classes"]
+    assert lists == [{"statblId": REGION, "itmTag": "C"}, {"statblId": ZONING, "itmTag": "G"},
+                     {"statblId": ZONING, "itmTag": "C"}]  # only tables with null labels, once each
+    snapshot = json.loads((tmp_path / "land" / "snapshot.json").read_text(encoding="utf-8"))
+    assert "classes" in snapshot["tables"][REGION] and "classes" not in snapshot["tables"][USE]
+    page = (tmp_path / "land" / f"{REGION}-classes-001.json").read_text(encoding="utf-8")
+    assert KEY not in page and "itmId" not in page
+    b.build(weekly_raw, tmp_path / "out", land_raw=tmp_path / "land")
+    b.build(weekly_raw, tmp_path / "out", verify=True, land_raw=tmp_path / "land")
+
+    region = pq.read_table(tmp_path / f"out/data/{REGION}/current.parquet").to_pylist()
+    new = {(r["period_raw"], r["cls_id"]): r for r in region if r["cls_id"].startswith("5102")}
+    assert set(new) == {(m, code) for m in MONTHS[2:] for code in ("510287", "510288")}
+    filled = new[(END, "510288")]
+    assert (filled["cls_nm"], filled["cls_fullnm"], filled["cls_label_source"]) == (
+        "신설동", "서울>종로구>신설동", "classification_list")
+    missing = new[(END, "510287")]
+    assert (missing["cls_nm"], missing["cls_fullnm"], missing["cls_label_source"]) == (None, None, "unresolved")
+    assert missing["value_raw"] == "0.3" and missing["value"] == Decimal("0.3")  # values kept as published
+    assert all(r["cls_label_source"] == "source" and r["grp_label_source"] is None
+               for r in region if not r["cls_id"].startswith("5102"))
+
+    zoning = pq.read_table(tmp_path / f"out/data/{ZONING}/current.parquet").to_pylist()
+    groups = {(r["grp_id"], r["grp_label_source"], r["grp_nm"]) for r in zoning if r["grp_label_source"] != "source"}
+    assert groups == {("900099", "classification_list", "신설시"), ("900100", "unresolved", None)}
+    assert {r["cls_label_source"] for r in zoning} == {"source"}
+
+    tables = json.loads((tmp_path / "out/metadata/tables.json").read_text(encoding="utf-8"))["tables"]
+    assert (tables[REGION]["labels_from_classification_list"], tables[REGION]["labels_unresolved"]) == (2, 2)
+    assert (tables[ZONING]["labels_from_classification_list"], tables[ZONING]["labels_unresolved"]) == (2, 1)
+    assert tables[USE]["labels_unresolved"] == 0
+    readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
+    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 4건, 확인되지 않은 이름 3건" in readme
+
+
+@pytest.mark.parametrize("fault, message", [
+    (lambda rows: [r | {"CLS_ID": None, "CLS_NM": None, "CLS_FULLNM": None} if r["CLS_ID"] == 500009 else r
+                   for r in rows], "Invalid source ID"),
+    (lambda rows: [r | {"CLS_NM": ""} if r["CLS_ID"] == 500009 else r for r in rows], "label"),
+    (lambda rows: [r | {"CLS_NM": 7} if r["CLS_ID"] == 500009 else r for r in rows], "label"),
+    (lambda rows: [r | {"ITM_NM": None} for r in rows], "label"),
+    (lambda rows: [r | {"UI_NM": None} for r in rows], "label"),
+    (lambda rows: [r | {"DTA_VAL": "n/a"} if r["CLS_ID"] == 500009 else r for r in rows], "raw source value"),
+    (lambda rows: [r | {"WRTTIME_DESC": None} for r in rows], "month label"),
+])
+def test_only_region_and_class_labels_may_be_null(tmp_path, fault, message):
+    fake = FakeRone()
+    fake.override[(REGION, MONTHS[1])] = fault
+    with pytest.raises(c.Invalid, match=message):
+        collect(tmp_path, fake)
+    journal = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))
+    assert f"{REGION}-m{MONTHS[1]}" not in journal["units"]
+
+
+def test_classification_list_is_validated_before_journaling(tmp_path):
+    fake = labelled_fake()
+    fake.classes[(REGION, "C")] = [(500001, "전국", "전국")]
+    original = fake.post
+    fake.post = lambda url, form: original(url, form).replace(f'"statblId": "{REGION}"', '"statblId": "OTHER"')
+    with pytest.raises(c.Invalid, match="requested table"):
+        collect(tmp_path, fake)
+    journal = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))
+    assert f"{REGION}-classes" not in journal["units"] and f"{REGION}-m{END}" in journal["units"]
+    fake.post = original
+    done = len(fake.calls)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"]
+    later = fake.calls[done:]
+    assert [s for s, _ in later].count("classes") == 3
+    # Region months were replayed offline: only the list (and the later tables) were fetched.
+    assert not [q for s, q in later if s == c.DATA and q["STATBL_ID"] == REGION]
+
+
+def test_ambiguous_list_entry_never_fills(tmp_path):
+    weekly_raw = weekly(tmp_path)
+    fake = labelled_fake()
+    fake.classes[(REGION, "C")] += [(510288, "다른동", "서울>종로구>다른동")]
+    collect(tmp_path, fake)
+    b.build(weekly_raw, tmp_path / "out", land_raw=tmp_path / "land")
+    region = pq.read_table(tmp_path / f"out/data/{REGION}/current.parquet").to_pylist()
+    assert {r["cls_label_source"] for r in region if r["cls_id"] == "510288"} == {"unresolved"}
+
+
+def test_journal_from_previous_collector_resumes_into_null_label_months(tmp_path):
+    """A run stopped by the old strict label check resumes under the same scope; no month is re-fetched."""
+    reference = labelled_fake()
+    collect(tmp_path, reference, name="reference")
+    fake = labelled_fake()
+    first_null = 3 + pages_for(REGION) * 2 + 1  # first page of the first month with null labels
+    fake.kill_at = first_null  # stands in for the old collector refusing that month
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    units = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))["units"]
+    assert sorted(units) == sorted([f"{t}-meta" for t in land.LAND_TABLES] + [f"{REGION}-m{m}" for m in MONTHS[:2]])
+    fake.kill_at, done = None, len(fake.calls)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+    refetched = {(q["STATBL_ID"], q["START_WRTTIME"]) for s, q in fake.calls[done:] if s == c.DATA}
+    assert not {(REGION, m) for m in MONTHS[:2]} & refetched
+
+
+def test_kill_after_null_month_before_list_resumes_with_list_only(tmp_path):
+    collect(tmp_path, labelled_fake(), name="reference")
+    fake = labelled_fake()
+    original = fake.post
+
+    def killed_once(url, form):
+        fake.post = original
+        raise Killed()  # the process dies on the region classification list request
+    fake.post = killed_once
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    fake.kill_at, done = None, len(fake.calls)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+    assert not [q for s, q in fake.calls[done:] if s == c.DATA and q["STATBL_ID"] == REGION]
+
+
+def test_resume_that_only_completes_a_classification_list_is_progress(tmp_path):
+    """Killed after the region's last month but before its list; the next small-budget run journals
+    the list and then runs out before the next table-month: that is progress, not 'too small'."""
+    collect(tmp_path, labelled_fake(), name="reference")
+    fake = labelled_fake()
+    original = fake.post
+
+    def killed_once(url, form):
+        fake.post = original
+        raise Killed()
+    fake.post = killed_once
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    # 2 metadata re-reads (zoning, land use are incomplete) + 1 list call; the next zoning month needs more.
+    _, result = collect(tmp_path, fake, cap=3)
+    assert result["complete"] is False and result["requests"] == 3
+    units = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))["units"]
+    assert f"{REGION}-classes" in units and f"{ZONING}-m{MONTHS[0]}" not in units
+    # Metadata re-reads alone are still not progress.
+    with pytest.raises(c.Invalid, match="too small"):
+        collect(tmp_path, fake, cap=2)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+
+
+# --- card editions: #61 (edition 1) stays recoverable, new builds use edition 2 -----------------
+
+# README/tables.json digests produced by the #61 code (main 4aca225) for this fixture, unpinned and
+# pinned to "d" * 40. Edition 1 must reproduce them byte-exactly from #61-era metadata.
+CARD_61 = "4b80774c6a6a78e12abc2a2994dbd5fa0c339b60431c555945a865a2ec887c35"
+CARD_61_PINNED = "6e76dd6d000aebdb6ddfbcda9a74a1edddbe593fa420d6295b578115a913fd0b"
+TABLES_61 = "54ef06cf2540e2f5942f83b3f246bcede8a778400eda8f5b60d6de45a79c8332"
+LABEL_FIELDS = ("labels_from_classification_list", "labels_unresolved")
+
+
+def era61_commit(tmp_path):
+    """A rone-stats/2 data commit as #61 wrote it: no label-count fields, edition-1 card."""
+    from hashlib import sha256
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    out = tmp_path / "era61"
+    b.build(weekly_raw, out, land_raw=tmp_path / "land")
+    doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))
+    for table in land.LAND_TABLES:
+        for field in LABEL_FIELDS:
+            del doc["tables"][table][field]
+    tables_bytes = c.json_bytes(doc)
+    manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
+    tables = {t: doc["tables"][t] for t in c.TABLES}
+    land_meta = {t: doc["tables"][t] for t in land.LAND_TABLES}
+    weeks = c.window(next(f for f in manifest["files"] if f["path"] == "README.md")["period_end"])
+    readme = b.card(tables, manifest["release_id"], weeks, "parquet", land=land_meta,
+                    **b.LAND_CARD_EDITIONS[1]).encode("utf-8")
+    (out / "metadata/tables.json").write_bytes(tables_bytes)
+    (out / "README.md").write_bytes(readme)
+    for entry in manifest["files"]:
+        if entry["path"] in ("README.md", "metadata/tables.json"):
+            entry["sha256"] = sha256((out / entry["path"]).read_bytes()).hexdigest()
+    (out / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+    return weekly_raw, out, tables, land_meta, manifest, weeks
+
+
+def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_path):
+    from hashlib import sha256
+
+    _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
+    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2},
+                                    {"namespace": "kapanet-dev", "land_card": 1})
+    assert sha256((out / "README.md").read_bytes()).hexdigest() == CARD_61
+    assert sha256((out / "metadata/tables.json").read_bytes()).hexdigest() == TABLES_61
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "이름이 빈 분류" not in readme
+    with pytest.raises(c.Invalid, match="predates"):
+        b.card(tables, manifest["release_id"], weeks, "parquet", land=land_meta, **b.LAND_CARD_EDITIONS[0])
+
+    sha = "d" * 40
+    committed = {}
+
+    def commit(repo, files, *, parent_commit):
+        assert parent_commit == sha
+        committed.update(files)
+        return "e" * 40
+
+    assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (out / p).read_bytes(),
+                                          commit=commit) == "e" * 40
+    assert sha256(committed["README.md"]).hexdigest() == CARD_61_PINNED
+    pinned = {f["path"]: f for f in json.loads(committed["manifests/release.json"])["files"]}
+    assert pinned["README.md"]["sha256"] == CARD_61_PINNED
+
+
+def test_new_builds_use_edition_2_and_verify_accepts_both_editions(tmp_path):
+    weekly_raw, out, *_ = era61_commit(tmp_path)
+    fresh = tmp_path / "fresh"
+    b.build(weekly_raw, fresh, land_raw=tmp_path / "land")
+    readme = (fresh / "README.md").read_text(encoding="utf-8")
+    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 0건, 확인되지 않은 이름 0건" in readme
+    b.build(weekly_raw, fresh, verify=True, land_raw=tmp_path / "land")
+    # The same data with an edition-1 card (and current metadata) still verifies via the older edition.
+    edition1 = tmp_path / "edition1"
+    b.build(weekly_raw, edition1, land_raw=tmp_path / "land")
+    (edition1 / "README.md").write_bytes((out / "README.md").read_bytes())
+    manifest = json.loads((edition1 / "manifests/release.json").read_text(encoding="utf-8"))
+    from hashlib import sha256
+    for entry in manifest["files"]:
+        if entry["path"] == "README.md":
+            entry["sha256"] = sha256((edition1 / "README.md").read_bytes()).hexdigest()
+    (edition1 / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+    b.build(weekly_raw, edition1, verify=True, land_raw=tmp_path / "land")

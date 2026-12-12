@@ -11,7 +11,7 @@ import shutil
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode
-from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from kapa_runtime.credentials import Secret, redact as runtime_redact
 
@@ -226,6 +226,17 @@ def http_get(request_url):
         return body.decode("utf-8-sig")
 
 
+def http_post_form(request_url, form):
+    """Keyless form POST to a fixed R-ONE portal endpoint (classification lists only)."""
+    request = Request(request_url, urlencode(form).encode("ascii"), method="POST")
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=30) as response:
+        require(response.status == 200, "R-ONE returned a non-200 HTTP status")
+        limit = 8 * 1024 * 1024
+        body = response.read(limit + 1)
+        require(len(body) <= limit, "R-ONE response exceeds size limit")
+        return body.decode("utf-8-sig")
+
+
 STRING_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"')
 NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 MISSING = {"": "empty_source_value", "-": "source_dash", "…": "source_ellipsis", "...": "source_ellipsis", "미공표": "not_published"}
@@ -332,8 +343,9 @@ def validate_cap(cap, bounds=(MIN_CALLS, MAX_CALLS)):
 
 class Collector:
     def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep,
-                 cap_bounds=(MIN_CALLS, MAX_CALLS)):
+                 cap_bounds=(MIN_CALLS, MAX_CALLS), post=http_post_form):
         self.cap_bounds = cap_bounds
+        self.post = post
         validate_cap(cap, cap_bounds)
         value = key.reveal()
         require(value.isascii() and value.isprintable() and not any(c.isspace() for c in value)
@@ -345,6 +357,20 @@ class Collector:
         self.call_count, self.last_finished = 0, None
 
     def fetch(self, stage, filename, service, params, page):
+        text = self._call(lambda: self.get(url(service, params, page, self.key.reveal())))
+        clean = redact(text, self.key.reveal())
+        count, rows = parse_response(clean, service)
+        projected = private_payload(service, count, rows, params["STATBL_ID"])
+        require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
+        payload = projected.encode("utf-8")
+        atomic_write(stage / filename, payload)
+        return count, rows, {"name": filename, "sha256": digest(payload)}
+
+    def fetch_form(self, request_url, form):
+        """One keyless form request under the same cap, pacing and error rules; returns redacted text."""
+        return redact(self._call(lambda: self.post(request_url, form)), self.key.reveal())
+
+    def _call(self, request):
         validate_cap(self.cap, self.cap_bounds)
         if self.call_count >= self.cap:
             raise CapReached("R-ONE call cap reached")
@@ -354,7 +380,7 @@ class Collector:
         self.call_count += 1
         failure = None
         try:
-            text = self.get(url(service, params, page, self.key.reveal()))
+            text = request()
         except HTTPError as exc:
             failure = "R-ONE HTTP error"
             exc.close()
@@ -364,13 +390,7 @@ class Collector:
             self.last_finished = self.clock()
         if failure:
             raise Invalid(failure)
-        clean = redact(text, self.key.reveal())
-        count, rows = parse_response(clean, service)
-        projected = private_payload(service, count, rows, params["STATBL_ID"])
-        require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
-        payload = projected.encode("utf-8")
-        atomic_write(stage / filename, payload)
-        return count, rows, {"name": filename, "sha256": digest(payload)}
+        return text
 
     def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None, replay=None):
         """Fetch a paginated unit, or with ``replay`` re-validate its journaled pages without any call."""
