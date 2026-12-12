@@ -470,9 +470,12 @@ def collect(raw_dir, end, client, observed):
     """Collect into ``raw_dir``; an interrupted run resumes from ``.<raw_dir>.partial`` with the same end week.
 
     Each completed request unit (metadata, discovery or one regional series) is journaled with its
-    page digests after its pages are atomically written. A resumed run re-validates journaled units
-    offline and calls the API only for the remaining units. The finished snapshot is byte-identical
-    to an uninterrupted run started at the first run's observation time.
+    page digests only after its pages are atomically written *and* its semantic checks pass, so a
+    rejected response is never replayed. A resumed run re-validates journaled units offline and calls
+    the API only for the remaining units, except that each table with remaining units first re-fetches
+    its metadata: if the table definition or basis changed, that table's checkpoints are discarded and
+    the table is collected again so old and new bases never mix. The finished snapshot is
+    byte-identical to an uninterrupted run started at the first run's observation time.
     """
     weeks = validate_end(end, observed)
     validate_cap(client.cap)
@@ -482,37 +485,58 @@ def collect(raw_dir, end, client, observed):
     work = partial_dir(raw_dir)
     journal = open_journal(work, end, observed)
     journal_path, stage = work / "journal.json", work / "pages"
+    suffixes = ("meta", "discovery", *(f"series{i}" for i in range(1, len(REGIONS) + 1)))
+    resumed = bool(journal["units"])
+    incomplete = {table for table in TABLES if any(f"{table}-{s}" not in journal["units"] for s in suffixes)}
 
-    def unit(prefix, service, params, **checks):
-        entry = journal["units"].get(prefix)
-        if isinstance(entry, dict) and entry.get("request") == {"service": service, "params": params}:
-            try:
-                return client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
-            except StaleCheckpoint:
-                pass
-        if prefix in journal["units"]:
-            del journal["units"][prefix]
-            atomic_write(journal_path, json_bytes(journal))
-        refs, rows = client.pages(stage, prefix, service, params, **checks)
-        journal["units"][prefix] = {"request": {"service": service, "params": params}, "pages": refs}
+    def save():
         atomic_write(journal_path, json_bytes(journal))
-        return refs, rows
+
+    def unit(prefix, service, params, check=lambda rows: None, *, live=False, invalidates=(), **checks):
+        """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it."""
+        request = {"service": service, "params": params}
+        entry = journal["units"].get(prefix)
+        if not live and isinstance(entry, dict) and entry.get("request") == request:
+            try:
+                refs, rows = client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
+                return refs, rows, check(rows)
+            except Invalid:
+                pass  # Missing, changed or no longer acceptable: fetch the unit again.
+        # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
+        # and a kill mid-refetch must still let the next run see what dependents were built on.
+        refs, rows = client.pages(stage, prefix, service, params, **checks)
+        result = check(rows)  # Raises before journaling: a rejected response is never replayed.
+        if isinstance(entry, dict) and entry.get("pages") != refs:
+            # Dependents were derived from the superseded response; drop them in the same write.
+            for dependent in invalidates:
+                journal["units"].pop(dependent, None)
+        journal["units"][prefix] = {"request": request, "pages": refs}
+        save()
+        return refs, rows, result
+
+    def check_meta(table):
+        def check(rows):
+            validate_meta(rows[0], table)
+            base_reference(rows[0].get("RPSTUI_NM"))
+        return check
 
     snapshots = {}
     for table in TABLES:
-        refs, rows = unit(f"{table}-meta", META, meta_params(table), expected=1, one_page=True)
-        validate_meta(rows[0], table)
-        base_reference(rows[0].get("RPSTUI_NM"))
+        # On resume, a table with remaining live requests re-reads its current definition first;
+        # if it was rebased or redefined since the interruption, the table's snapshot restarts.
+        refs, _, _ = unit(f"{table}-meta", META, meta_params(table), check_meta(table),
+                          live=resumed and table in incomplete,
+                          invalidates=[f"{table}-{suffix}" for suffix in suffixes[1:]], expected=1, one_page=True)
         snapshots[table] = {"meta": refs}
     for table, snapshot in snapshots.items():
-        refs, rows = unit(f"{table}-discovery", DATA, data_params(table, end, end),
-                          identity=lambda row: row_identity(row, table, [end]))
-        item, regions = discover(rows, table, end)
+        refs, _, (item, regions) = unit(f"{table}-discovery", DATA, data_params(table, end, end),
+                                        lambda rows: discover(rows, table, end),
+                                        identity=lambda row: row_identity(row, table, [end]))
         snapshot.update(discovery=refs, series={})
         for index, region in enumerate(REGIONS, 1):
             cls = regions[region]["cls_id"]
-            refs, _ = unit(f"{table}-series{index}", DATA, data_params(table, weeks[0], end, item=item, cls=cls),
-                           expected=WEEK_COUNT, identity=lambda row: scoped_identity(row, table, weeks, item, cls))
+            refs, _, _ = unit(f"{table}-series{index}", DATA, data_params(table, weeks[0], end, item=item, cls=cls),
+                              expected=WEEK_COUNT, identity=lambda row: scoped_identity(row, table, weeks, item, cls))
             snapshot["series"][region] = refs
     manifest = json_bytes({"schema_version": 1, "end_week": end,
         "observed_at": journal["observed_at"], "tables": snapshots})

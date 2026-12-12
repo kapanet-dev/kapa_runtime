@@ -10,3 +10,5 @@ request unit (metadata, discovery, regional series) with page digests in
 `.<raw-dir>.partial/`; rerunning with the same `--end-week` and `--raw-dir` calls the API only
 for the remaining units and produces the same snapshot bytes as an uninterrupted run, while a
 different scope stops without any call.
+Units are journaled only after their semantic checks pass, and on resume each table with
+remaining units re-reads its metadata first, restarting that table if its basis changed.

@@ -205,8 +205,8 @@ def services(calls):
     return [(path, q["STATBL_ID"], q.get("CLS_ID"), q["pIndex"]) for _, path, q in calls]
 
 
-@pytest.mark.parametrize("kill_at, completed", [(1, 0), (4, 2), (6, 5), (10, 9)])
-def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(work, kill_at, completed):
+@pytest.mark.parametrize("kill_at, completed, incomplete", [(1, 0, 2), (4, 2, 2), (6, 5, 2), (10, 9, 1)])
+def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(work, kill_at, completed, incomplete):
     expected = reference_snapshot(work)
     raw = work / "raw"
     first = FixtureTransport()
@@ -215,8 +215,11 @@ def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(work, kill
     assert not raw.exists() and (work / ".raw.partial" / "journal.json").is_file()
     full = services(_all_calls(work))
     second = FixtureTransport()
-    assert c.collect(raw, END, second.collector(), LATER) == 10 - completed
-    assert services(second.calls) == full[completed:]
+    # Each table with remaining units re-reads its metadata first; everything else is remaining work.
+    metas = [call for call in full if call[0] == c.META][-incomplete:]
+    want = metas + [call for call in full[completed:] if call[0] != c.META]
+    assert c.collect(raw, END, second.collector(), LATER) == len(want)
+    assert services(second.calls) == want
     assert tree(raw) == expected  # observed_at comes from the interrupted run's journal.
     assert not (work / ".raw.partial").exists()
 
@@ -229,18 +232,83 @@ def _all_calls(work):
 
 def test_rone_corrupted_checkpoint_is_refetched(work):
     expected = reference_snapshot(work)
+    sale = next(iter(c.TABLES))
     raw = work / "raw"
     first = FixtureTransport()
     with pytest.raises(Killed):
         c.collect(raw, END, first.collector(killer(first, 6)), NOW)
-    page = work / ".raw.partial" / "pages" / f"{next(iter(c.TABLES))}-meta-001.json"
-    page.write_bytes(page.read_bytes().replace(b"100", b"101"))
-    (work / ".raw.partial" / "pages" / f"{next(iter(c.TABLES))}-series1-001.json").unlink()
+    page = work / ".raw.partial" / "pages" / f"{sale}-series1-001.json"
+    page.write_bytes(page.read_bytes().replace(b"2026-", b"2025-", 1))
     second = FixtureTransport()
-    assert c.collect(raw, END, second.collector(), LATER) == 7  # meta 1 + series1 again + 5 remaining
+    assert c.collect(raw, END, second.collector(), LATER) == 8  # 2 metadata + series1 again + 5 remaining
     called = services(second.calls)
-    assert called[0][:2] == (c.META, next(iter(c.TABLES))) and all(s[0] == c.DATA for s in called[1:])
+    assert [x[0] for x in called[:2]] == [c.META, c.META]
+    assert called[2] == (c.DATA, sale, "1", "1")
+    assert not any(x[1] == sale and x[2] is None for x in called if x[0] == c.DATA)  # Discovery replayed.
     assert tree(raw) == expected
+    # A complete table's replayed metadata that was damaged is fetched again, unchanged.
+    raw2 = work / "raw2"
+    third = FixtureTransport()
+    with pytest.raises(Killed):
+        c.collect(raw2, END, third.collector(killer(third, 10)), NOW)
+    meta = work / ".raw2.partial" / "pages" / f"{sale}-meta-001.json"
+    meta.write_bytes(meta.read_bytes().replace(b"100", b"101"))
+    fourth = FixtureTransport()
+    assert c.collect(raw2, END, fourth.collector(), LATER) == 3
+    assert [x[0] for x in services(fourth.calls)] == [c.META, c.META, c.DATA]
+    assert tree(raw2) == expected
+
+
+class RejectingDiscovery(FixtureTransport):
+    """Structurally valid discovery pages whose Seoul aggregate cannot be identified."""
+
+    def get(self, url):
+        payload = super().get(url)
+        if "SttsApiTblData.do" in url and "CLS_ID" not in url:
+            payload = payload.replace(json.dumps({"CLS_NM": "서울"})[1:-1], json.dumps({"CLS_NM": "서울x"})[1:-1])
+        return payload
+
+
+def test_rone_rejected_discovery_is_not_checkpointed(work):
+    expected = reference_snapshot(work)
+    raw = work / "raw"
+    bad = RejectingDiscovery()
+    with pytest.raises(c.Invalid, match="Cannot uniquely identify"):
+        c.collect(raw, END, bad.collector(), NOW)
+    assert len(bad.calls) == 4
+    journal = json.loads((work / ".raw.partial" / "journal.json").read_bytes())
+    assert sorted(journal["units"]) == sorted(f"{t}-meta" for t in c.TABLES)
+    fixed = FixtureTransport()  # The provider corrected its data: resuming must ask again.
+    assert c.collect(raw, END, fixed.collector(), LATER) == 10
+    assert sum(x[0] == c.DATA and x[2] is None for x in services(fixed.calls)) == 4
+    assert tree(raw) == expected
+
+
+class Rebased(FixtureTransport):
+    def __init__(self, end=END):
+        super().__init__(end)
+        self.meta = {**self.meta, "RPSTUI_NM": "기준시점 : 2026.07.13 = 100"}
+
+
+def test_rone_rebased_table_restarts_its_snapshot_on_resume(work):
+    rebased = Rebased()
+    c.collect(work / "rebased", END, rebased.collector(), NOW)
+    expected = tree(work / "rebased")
+    assert expected != reference_snapshot(work)
+    raw = work / "raw"
+    first = FixtureTransport()
+    with pytest.raises(Killed):
+        c.collect(raw, END, first.collector(killer(first, 6)), NOW)  # Old basis: table 1 half done.
+    # Killed again right after the new table-1 metadata was journaled.
+    second = Rebased()
+    with pytest.raises(Killed):
+        c.collect(raw, END, second.collector(killer(second, 2)), LATER)
+    journal = json.loads((work / ".raw.partial" / "journal.json").read_bytes())
+    sale = next(iter(c.TABLES))
+    assert not any(name.startswith(sale) and not name.endswith("-meta") for name in journal["units"])
+    third = Rebased()
+    assert c.collect(raw, END, third.collector(), LATER) == 10
+    assert tree(raw) == expected  # No old-basis page survives next to new-basis metadata.
 
 
 def test_rone_resume_with_different_parameters_stops_without_calls(work):
