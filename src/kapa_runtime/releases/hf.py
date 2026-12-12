@@ -9,7 +9,7 @@ import json
 import os
 import time
 from collections import deque
-from concurrent.futures import CancelledError, ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from urllib.parse import quote, quote_plus, unquote_to_bytes
 
@@ -234,7 +234,7 @@ def _download_info(api, repo_id, name, *, revision, token, _path_info=None):
 
 
 def _download_preflight(info, repo_id, name, *, revision, expected_sha256=None,
-                        verification_session=None, unchanged=False, _force_download=False):
+                        verification_session=None, unchanged=False, _force_download=False, _probe=False):
     """Pinned size bound and receipt lookup: ``(size, key, cached_payload)``."""
     size = getattr(info, 'size', None)
     if type(size) is not int or size < 0 or size > MAX_DOWNLOAD_BYTES:
@@ -245,7 +245,7 @@ def _download_preflight(info, repo_id, name, *, revision, expected_sha256=None,
             raise PublishError('Expected SHA-256 required')
         key = (repo_id, revision, name, expected_sha256)
         if verification_session is not None and not _force_download:
-            cached = verification_session.read(key, info, unchanged=unchanged)
+            cached = verification_session.read(key, info, unchanged=unchanged, probe=_probe)
             if cached is not None:
                 return size, key, cached
     return size, key, None
@@ -635,12 +635,15 @@ class _HubWriter:
                 relative_path(name)
                 item['info'] = _download_info(self.api, self.repo_id, name, revision=revision,
                     token=self._read_token, _path_info=self._path_infos.get((revision, name)))
+                # Probe only: a queued cache hit stays a descriptor (request,
+                # metadata, size, key); its bytes are loaded when it is settled.
                 size, key, cached = _download_preflight(
                     item['info'], self.repo_id, name, revision=revision, expected_sha256=digest,
-                    verification_session=self.verification_session, unchanged=unchanged, _force_download=full)
+                    verification_session=self.verification_session, unchanged=unchanged,
+                    _force_download=full, _probe=True)
                 item.update(size=size, key=key)
                 if cached is not None:
-                    item['payload'] = cached
+                    item['deferred'] = True
                 elif state['workers'] > 1:
                     # The worker sees this thread's metering context, nothing else.
                     item['future'] = pool.submit(contextvars.copy_context().run, _download_fetch,
@@ -669,11 +672,20 @@ class _HubWriter:
     def _settle(self, item, cache, cache_dir, pending, state):
         if 'error' in item:
             return _raise(item['error'])
-        if 'payload' in item:
-            payload = item['payload']
-            return lambda: payload
-        name, revision, digest = item['request'][:3]
+        name, revision, digest, unchanged, full = item['request']
         downloaded = None
+        if item.pop('deferred', False):
+            try:
+                _, _, cached = _download_preflight(
+                    item['info'], self.repo_id, name, revision=revision, expected_sha256=digest,
+                    verification_session=self.verification_session, unchanged=unchanged,
+                    _force_download=full)
+            except Exception as exc:
+                _clean_download(cache, self.repo_id, revision, name, item['info'], None)
+                return _raise(exc)
+            if cached is not None:
+                return lambda: cached
+            # The blob vanished or failed its check: transfer it here instead.
         try:
             downloaded = self._transfer(item, cache_dir, pending, state)
             payload = _download_read(cache, downloaded, item['size'], item['key'], digest,
@@ -705,13 +717,22 @@ class _HubWriter:
                 self._throttle(exc, pending, state)
 
     def _throttle(self, exc, pending, state):
-        """Rate limited: no new parallel transfers; wait as the Hub asks."""
+        """Rate limited: no new parallel transfers; wait as the Hub asks.
+
+        Queued transfers are cancelled; transfers already running cannot be
+        stopped, so they are drained (their results stay with their requests)
+        before the wait, and no retry overlaps them: concurrency is then 1.
+        """
         from .batch import _retry_after
         state['workers'] = 1
+        running = []
         for other in pending:
             future = other.get('future')
             if future is not None and future.cancel():
                 other.pop('future')
+            elif future is not None:
+                running.append(future)
+        wait(running)
         self._sleep(_retry_after(exc))
 
     @staticmethod

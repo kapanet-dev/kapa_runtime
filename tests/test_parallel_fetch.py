@@ -180,3 +180,59 @@ def test_rate_limit_retries_are_bounded(tmp_path):
     # A wait longer than the bounded Retry-After policy stops, never sleeps.
     assert writer.verify(sha, manifest(body, sha), tmp_path / 'wire-2').errors == ('file_verification_failed',)
     assert waits == [1.0] * (hf.RATE_LIMIT_RETRIES + 1)
+
+
+def test_rate_limit_drains_running_transfers_before_retrying(tmp_path):
+    """Retry-After 0 must not let the retry overlap transfers still running."""
+    api = Tracking()
+    api.create_repo('owner/data', private=True)
+    body = files(8)
+    sha = commit(api, body)
+    release = threading.Event()
+    api.failures = {'data/00.json': [rate_limited('0')]}
+    original = api.hf_hub_download
+    retry_overlap, running = [], []
+    def download(repo_id, filename, **kwargs):
+        if filename == 'data/00.json' and api.after_throttle:
+            retry_overlap.append(len(running))  # Other transfers still in progress.
+            return original(repo_id, filename, **kwargs)
+        running.append(filename)
+        try:
+            if filename != 'data/00.json' and not api.after_throttle:
+                release.wait(5)  # Hold the running transfers past the 0 s wait.
+            return original(repo_id, filename, **kwargs)
+        finally:
+            running.remove(filename)
+    api.hf_hub_download = download
+    writer = make(api, tmp_path, 4)
+    def sleep(seconds):
+        api.after_throttle = True
+    writer._sleep = sleep
+    threading.Timer(0.3, release.set).start()
+    report = writer.verify(sha, manifest(body, sha), tmp_path / 'wire')
+    assert report.passed
+    assert retry_overlap == [0]  # The retry started with no other transfer running.
+
+
+def test_queued_cache_hits_are_loaded_only_when_settled(tmp_path, monkeypatch):
+    api = Tracking()
+    api.create_repo('owner/data', private=True)
+    body = files(24)
+    sha = commit(api, body)
+    session = VerificationSession(tmp_path / 'verified')
+    assert make(api, tmp_path, 4, session=session).verify(sha, manifest(body, sha), tmp_path / 'wire').passed
+    loads = []
+    blob = session._blob
+    monkeypatch.setattr(session, '_blob', lambda digest, size: (loads.append(size), blob(digest, size))[1])
+    writer = make(api, tmp_path, 4, session=session)
+    writer._prefetch_metadata(sha, body)
+    api.calls = []
+    requests = [(name, sha, hashlib.sha256(data).hexdigest(), True, False) for name, data in sorted(body.items())]
+    peak = 0
+    with writer._downloads(requests, tmp_path / 'wire') as fetched:
+        for index, ((name, *_), result) in enumerate(fetched):
+            # At most the bodies settled so far are ever loaded: one at a time,
+            # never the queued window (8 requests ahead with 4 workers).
+            peak = max(peak, len(loads) - index)
+            assert result() == body[name]
+    assert peak <= 1 and len(loads) == 24 and not api.calls

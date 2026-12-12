@@ -105,8 +105,12 @@ found redundant work in one invocation:
    bounded no-follow read, SHA-256, receipt and ledger write (SQLite is not
    shared across threads), inspection and every decision run on the calling
    thread in request order, so outcomes, error codes and their order equal the
-   sequential path; transfers run at most 2W ahead. A 429 cancels queued
-   transfers, waits the response's Retry-After (0–60 s, otherwise it stops as
+   sequential path; transfers run at most 2W ahead. Queued cache hits stay
+   descriptors (proofs checked, blob presence hinted) and their bytes are read
+   and hashed only when that request is settled, so at most one settled body
+   plus the fetched-but-unread files on disk are held. A 429 cancels queued
+   transfers, drains the transfers already running (their results are kept),
+   waits the response's Retry-After (0–60 s, otherwise it stops as
    `hub_rate_limited`), and finishes the call one transfer at a time, retrying a
    rate-limited file at most twice. `W=1` is exactly the previous sequential
    path. `force_download=True` is kept (design g5 not adopted): the bounded read
