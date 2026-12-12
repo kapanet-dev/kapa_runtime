@@ -634,3 +634,28 @@ def test_kill_after_null_month_before_list_resumes_with_list_only(tmp_path):
     _, result = collect(tmp_path, fake)
     assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
     assert not [q for s, q in fake.calls[done:] if s == c.DATA and q["STATBL_ID"] == REGION]
+
+
+def test_resume_that_only_completes_a_classification_list_is_progress(tmp_path):
+    """Killed after the region's last month but before its list; the next small-budget run journals
+    the list and then runs out before the next table-month: that is progress, not 'too small'."""
+    collect(tmp_path, labelled_fake(), name="reference")
+    fake = labelled_fake()
+    original = fake.post
+
+    def killed_once(url, form):
+        fake.post = original
+        raise Killed()
+    fake.post = killed_once
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    # 2 metadata re-reads (zoning, land use are incomplete) + 1 list call; the next zoning month needs more.
+    _, result = collect(tmp_path, fake, cap=3)
+    assert result["complete"] is False and result["requests"] == 3
+    units = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))["units"]
+    assert f"{REGION}-classes" in units and f"{ZONING}-m{MONTHS[0]}" not in units
+    # Metadata re-reads alone are still not progress.
+    with pytest.raises(c.Invalid, match="too small"):
+        collect(tmp_path, fake, cap=2)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")

@@ -370,10 +370,12 @@ def collect(raw_dir, end, client, observed, *, start=None):
     def unit(prefix, service, params, check, **options):
         return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
 
-    def months_done():
-        return sum(re.fullmatch(r"[A-Z0-9_]+-m[0-9]{6}", name) is not None for name in journal["units"])
+    def progress_units():
+        """Journaled table-months and classification lists; metadata re-reads alone are not progress."""
+        return {name: json_bytes(entry) for name, entry in journal["units"].items()
+                if re.fullmatch(r"[A-Z0-9_]+-(?:m[0-9]{6}|classes)", name) is not None}
 
-    before = months_done()
+    before = progress_units()
     snapshots = {}
     try:
         for table in LAND_TABLES:
@@ -395,8 +397,10 @@ def collect(raw_dir, end, client, observed, *, start=None):
                 # snapshot without null labels is byte-identical to one from the earlier collector.
                 snapshots[table]["classes"] = dictionary_unit(journal, journal_path, client, stage, table)
     except CapReached:
-        # A budget that cannot fit the metadata re-checks plus one table-month never finishes.
-        require(months_done() > before,
+        # A budget that cannot fit the metadata re-checks plus one table-month (or a pending
+        # classification list) never finishes; any newly journaled month or list is progress.
+        after = progress_units()
+        require(any(before.get(name) != entry for name, entry in after.items()),
                 "--max-calls is too small to complete one table-month in this run")
         return {"requests": client.call_count, "complete": False,
                 "remaining_units": sum(name not in journal["units"] for name in expected)}
