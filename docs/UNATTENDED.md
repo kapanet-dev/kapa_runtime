@@ -283,9 +283,16 @@ the same root** after resolving the interruption; already uploaded packs are
 verified and reused without duplicate adds. Do not switch to GC or repack during
 an unfinished transfer. A successful finalization updates `.state-parent.json`
 and removes the checkpoint. Never hand-edit either receipt. If the remote commit
-succeeded but its response/checkpoint was lost, or any other writer moved head,
-retry fails closed with a parent/head error. Disable scheduling, preserve the
-original root, investigate, and pull into a different empty root for reconciliation.
+succeeded but the process was killed (or its response lost) before the post-commit
+checkpoint, the same command adopts that one commit only when its first parent is
+the checkpointed head, it carries the transfer commit title, its change is exactly
+one of the writer's own shapes (planned content-addressed packs, the index equal to
+the resumed plan, or unreferenced packs removed by GC) and the mode is unchanged;
+adopted packs are then content-verified like reused packs ([ADR-0014](adr/0014-resumable-publication-receipts.md)).
+Any other movement — a foreign title or path, two commits, an unplanned pack, a
+changed local plan, or another mode — still fails closed with `state_parent_changed`.
+Disable scheduling, preserve the original root, investigate, and pull into a
+different empty root for reconciliation.
 A terminated process may leave a transfer lock: prove no writer remains before
 removing it. A fresh ephemeral runner can pull the old complete index at a partial
 push head; unfinished local changes/STOP may not have reached that index.
@@ -364,6 +371,15 @@ uv run --locked kapa-runtime state pull --config recovery.json
 uv run --locked kapa-runtime clear-stop --config recovery.json
 uv run --locked kapa-runtime state push --config recovery.json
 ```
+
+Resuming the same S publication job is lossless for already verified remote state
+([ADR-0014](adr/0014-resumable-publication-receipts.md)): a destination commit whose
+full verification passed is rechecked by tree plus pinned metadata, and files
+already downloaded and hash-checked at an exact commit are served from the local
+cache or the publication spool. Keep `cache/verified-content`, `publication-spool`
+and the state ledger together when moving a pending job between machines; without
+them the resume is still correct but downloads again. A pulled ephemeral runner
+only has these receipts if they were in the pushed state ledger.
 
 Clearing STOP does not clear blocked ledger jobs, stale locks, pending IDs or
 journal conflicts. Resolve them through reviewed recovery, never digest edits or

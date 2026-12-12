@@ -31,6 +31,7 @@ class MultiRepoApi:
         self.commits = []
         self.downloads = []
         self.failure = None
+        self.lineage = {}  # (repo, sha) -> (first parent, commit title)
 
     def repo_info(self, repo_id, **kwargs):
         if repo_id not in self.repos:
@@ -51,6 +52,7 @@ class MultiRepoApi:
                 payload = op.path_or_fileobj
                 files[op.path_in_repo] = Path(payload).read_bytes() if isinstance(payload, (str, Path)) else payload
         sha = format(len(self.commits) + 1, '040x')
+        self.lineage[(repo_id, sha)] = (repo['sha'], kwargs.get('commit_message'))
         repo.update(files=files, sha=sha)
         self.history[(repo_id, sha)] = dict(files)
         self.commits.append((repo_id, sha, dict(files)))
@@ -62,6 +64,15 @@ class MultiRepoApi:
     def list_repo_files(self, repo_id, *, revision=None, **kwargs):
         files = self.repos[repo_id]['files'] if revision is None else self.history[(repo_id, revision)]
         return list(files)
+
+    def list_repo_commits(self, repo_id, *, revision, **kwargs):
+        result = []
+        while True:
+            parent = self.lineage.get((repo_id, revision))
+            result.append(SimpleNamespace(commit_id=revision, title=parent[1] if parent else 'Initial commit'))
+            if parent is None:
+                return result
+            revision = parent[0]
 
     def get_paths_info(self, repo_id, paths, *, revision, expand, **kwargs):
         assert expand is True

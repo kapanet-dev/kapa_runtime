@@ -1060,6 +1060,34 @@ approved migration rather than creating another legacy release.
    or ACTIVE ancestry mismatch likewise refuses before creating the carryover job.
    Older jobs already tied to their producer cannot use the queue. A moved or unverified destination head is not an admission signal.
 
+### Resuming an interrupted S publication (ADR-0014)
+
+Rerun the **same** `publish-batch` (or `migrate-layout-s --apply`) job ID after any
+interruption, including a reboot. The resume does not re-download already verified
+remote state file by file:
+
+- After a destination commit's full pinned verification passes, the journal records
+  a receipt `{phase, repo, sha, inventory_digest}` (`verified_receipts`). On resume,
+  if the journaled phase SHA is still the destination head and a receipt names that
+  exact repo, commit and frozen inventory, adoption rechecks the complete tree and
+  batched pinned metadata (LFS/Xet SHA-256 and size, at most 100 paths per call)
+  instead of downloading every file. Paths without LFS metadata are compared by
+  bytes. Any missing proof or disagreement runs the unchanged full comparison, so a
+  confirmed difference still takes the existing forward-repair/operator-stop path.
+- Every file downloaded and SHA-256-checked at an exact commit is recorded in the
+  ledger table `verified_downloads` (the six most recent commits per repository).
+  A resumed invocation serves those bytes from `cache/verified-content` or the
+  `publication-spool`, re-hashing them and re-running secret/schema/row inspection.
+- A commit that landed without a receipt (killed after `create_commit`) is still
+  proven by marker and parent and byte-verified once; nothing already verified is
+  read again.
+
+A moved head, foreign commit, different inventory or missing receipt keeps the
+previous behaviour: `destination_head_changed`/operator review, or full adoption.
+Clearing `cache/verified-content` is safe; the next run just downloads again. Do not
+edit `verified_downloads` or `verified_receipts` by hand. Existing state databases
+need no migration: the table is created on first use and older runtimes ignore it.
+
 ### Ambiguous legacy batch restoration receipt
 
 `public_restore_journal_mismatch` with reason `public_restore_receipt_ambiguous`
