@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`b8720b8bb129d44efa7ee2f6d5a055aa9e6598a4` (tag `t4-baseline/b8720b8`) with uv 0.11.14, managed CPython
+`48005a2bf2a1c6e102fea4e9ac7d67e565ea7f99` (tag `t4-baseline/48005a2`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -115,3 +115,22 @@ to update it.
   103/47/18 in `s-migrated`/`s-interrupted`/`s-active` (the resumed run after
   the lost public acknowledgement). The base commit is kept reachable by the tag
   `t4-baseline/b8720b8`.
+- 2026-12-13, baseline `b8720b8` → `48005a2`: fresh S destination commits are
+  adopted from parent evidence ([ADR-0015](adr/0015-parent-proven-unchanged-files.md)):
+  unchanged paths by pinned metadata, changed/non-LFS/sampled paths by bytes;
+  `verify` receives the trusted S parent inventory and ledger owners for current
+  paths only (so its K forced samples now apply), and the duplicate same-commit
+  non-migration verify passes are gone. The PR0 stage metrics (`af9f27e`) do not
+  change the package.
+  Old package SHA-256 `57e7415fdf40cd5ffa86645a44d909e9d5ae4a24bffff983f2cdc1d2e7e231b6`, new `caf12ba4c376866b673f9c95bc842db1c67aa4b37e145aaf08d01b70b0380173`.
+  Control: the same harness run on `af9f27e` (the parent of `48005a2`, PR0 only)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Only the S snapshots changed:
+  `s-migrated` (SQLite statements only; Hub trace identical), `s-interrupted` and
+  `s-active` (Hub reads, SQLite statements, ledger checkpoint). P0/v2 snapshots,
+  output files and every Hub commit (pins and trees) are unchanged. In the tiny
+  fixture almost every path changes, so downloads rise from 47/18 to 49/22 in
+  `s-interrupted`/`s-active` (verify's forced samples now have eligible unchanged
+  files) while `get_paths_info`, `list_repo_files` and `repo_info` calls fall
+  (59/10 → 58/8, 22/10 → 21/8, 40/19 → 38/15) from the removed duplicate passes.
+  The base commit is kept reachable by the local tag `t4-baseline/48005a2`.
