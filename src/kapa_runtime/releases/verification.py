@@ -74,10 +74,11 @@ class VerificationSession:
         self.pins.discard(key)
         self.downloaded.discard(key)
         if self._ledger is not None:
-            repo, commit, name, _ = key
+            # Only the receipt for the digest being disproven is revoked. A caller
+            # proving another expected digest says nothing about this receipt.
             try:
                 self._ledger.execute('DELETE FROM verified_downloads WHERE repo_id=? AND commit_sha=? '
-                                     'AND path=?', (repo, commit, name))
+                                     'AND path=? AND sha256=?', key)
             except sqlite3.Error:
                 pass
 

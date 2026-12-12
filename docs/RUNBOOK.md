@@ -1078,9 +1078,20 @@ remote state file by file:
   ledger table `verified_downloads` (the six most recent commits per repository).
   A resumed invocation serves those bytes from `cache/verified-content` or the
   `publication-spool`, re-hashing them and re-running secret/schema/row inspection.
-- A commit that landed without a receipt (killed after `create_commit`) is still
-  proven by marker and parent and byte-verified once; nothing already verified is
-  read again.
+- A commit that landed without a receipt (killed after `create_commit`), like any
+  fresh destination commit, is proven by marker and parent and adopted per
+  [ADR-0015](adr/0015-parent-proven-unchanged-files.md): paths whose bytes the
+  journal verified at the parent are proven by pinned LFS/Xet SHA-256 and size;
+  changed paths, paths without LFS metadata and K=2 forced samples are read as
+  bytes once. Any disagreement takes the full byte comparison and its repair.
+- A non-migration publication verifies each destination commit once (staging with
+  its selected envelope, public with its final envelope); `verify` receives the
+  ledger owner evidence of the commit's current paths only.
+- The `published` result of `publish-batch`/`migrate-layout-s --apply` carries
+  `metrics`: per stage (`A_parent_baseline`, `B_preview_delta`, `C_commit`,
+  `D_adopt`, `E_verify`, `other`, `total`) the Hub calls, metadata calls,
+  downloads, downloaded bytes, commits and CPU seconds of that invocation. It is
+  measurement only.
 
 A moved head, foreign commit, different inventory or missing receipt keeps the
 previous behaviour: `destination_head_changed`/operator review, or full adoption.

@@ -949,6 +949,19 @@ class _HubWriter:
         compared by bytes (exact-commit receipts first). Any missing proof or
         disagreement takes the full physical comparison, keeping its outcomes.
         """
+        return self._prove_inventory(sha, payloads, cache_dir, unchanged=None)
+
+    def _verify_inventory_fresh(self, sha, payloads, cache_dir, unchanged):
+        """Adopt a fresh commit whose ``unchanged`` paths keep parent-verified bytes.
+
+        ADR-0015: unchanged LFS/Xet paths are proven by pinned SHA-256 and size;
+        changed paths, paths without LFS metadata and K forced samples are read
+        as bytes at this commit. Any missing proof or disagreement takes the full
+        physical comparison, keeping its outcomes and repair behaviour.
+        """
+        return self._prove_inventory(sha, payloads, cache_dir, unchanged=frozenset(unchanged))
+
+    def _prove_inventory(self, sha, payloads, cache_dir, *, unchanged):
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full restoration revision required")
@@ -959,6 +972,10 @@ class _HubWriter:
         for name in values:
             relative_path(name)
         self._prefetch_metadata(sha, payloads)
+        # Receipt mode (unchanged=None) proves every LFS path by metadata. Fresh
+        # mode proves only parent-unchanged LFS paths and reads all new bytes.
+        sampled = (self._unchanged_sample(sha, unchanged.intersection(payloads))
+                   if unchanged is not None else set())
         unproven = []
         for name, expected in sorted(payloads.items()):
             size, digest = fp.identity(expected)
@@ -968,14 +985,17 @@ class _HubWriter:
             lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
             if info is None or getattr(info, 'size', None) != size:
                 return self._verify_inventory_bytes(sha, payloads, cache_dir)
-            if lfs is None:
+            if lfs is None or unchanged is not None and (name not in unchanged or name in sampled):
+                if lfs is not None and (oid != digest or lfs_size not in (None, size)):
+                    return self._verify_inventory_bytes(sha, payloads, cache_dir)
                 unproven.append(name)
             elif oid != digest or lfs_size not in (None, size):
                 return self._verify_inventory_bytes(sha, payloads, cache_dir)
         for name in unproven:
             expected = payloads[name]
             try:
-                actual = self._download(name, sha, cache_dir, fp.identity(expected)[1])
+                actual = self._download(name, sha, cache_dir, fp.identity(expected)[1],
+                                        full_download=name in sampled)
             except PublishError:
                 return self._verify_inventory_bytes(sha, payloads, cache_dir)
             if fp.identity(actual) != fp.identity(expected):
@@ -1052,9 +1072,17 @@ class _HubWriter:
         # resolver read to that digest so the same exact-commit download receipt
         # serves the later file check instead of a second transfer.
         bound = {r['path']: r['sha256'] for r in m.get('selection_files', [])} if is_s else {}
+        # A selection file whose every prior owner entry names the same digest may
+        # use the pinned-LFS unchanged shortcut (ADR-0011 item 3, ADR-0015); the
+        # file check below still enforces hash, rows and schema evidence.
+        prior = {}
+        for entry in previous_files:
+            if isinstance(entry, dict) and isinstance(entry.get('path'), str):
+                prior.setdefault(entry['path'], set()).add(entry.get('sha256'))
         def load(name):
             if name in bound:
-                return self._download(name, commit_sha, cache_dir, bound[name])
+                return self._download(name, commit_sha, cache_dir, bound[name],
+                                      unchanged=prior.get(name) == {bound[name]})
             return download_bytes(self.api, self.repo_id, name, revision=commit_sha,
                                   cache_dir=cache_dir, token=self._read_token)
         try:

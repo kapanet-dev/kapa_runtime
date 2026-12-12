@@ -330,7 +330,9 @@ def s_profile(migration, monkeypatch, *, sidos, years, delta_sidos):
     changed = sorted(n for n, b in tree.items() if old.get(n) != b)
     removed = sorted(set(old) - set(tree))
     non_lfs = sorted(n for n in tree if not n.endswith('.parquet'))
+    unchanged = sum(1 for n, b in tree.items() if n.endswith('.parquet') and old.get(n) == b)
     return dict(files=len(tree), delta=len(changed) + len(removed), changed=changed, non_lfs=non_lfs,
+                unchanged=unchanged,
                 fake_downloads=len(api.downloads) - downloads, metrics=result['metrics'])
 
 
@@ -351,5 +353,10 @@ def test_layout_s_publish_profile(migration, monkeypatch, size):
     assert 40 <= delta <= 45 and stages['total']['commits'] == 2
     # Every byte the fake Hub served is attributed to exactly one stage.
     assert stages['total']['downloads'] == result['fake_downloads']
-    # Baseline (pre ADR-0015): each fresh destination commit is downloaded in full.
-    assert stages['D_adopt']['downloads'] == 2 * n
+    # ADR-0015 (was 2N at PR0): per destination commit, adoption reads only the
+    # changed and non-LFS paths plus K=2 forced samples; unchanged LFS paths
+    # are proven by pinned metadata. Verify reads only its own K=2 samples.
+    samples = min(2, result['unchanged'])
+    assert stages['D_adopt']['downloads'] == 2 * (len(set(result['changed']) | set(result['non_lfs'])) + samples)
+    assert stages['E_verify']['downloads'] == 2 * samples
+    assert stages['D_adopt']['downloads'] < 2 * n

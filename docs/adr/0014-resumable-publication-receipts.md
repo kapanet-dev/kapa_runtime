@@ -13,6 +13,11 @@
 (download receipts were invocation-only) and the ADR-0013 transfer checkpoint
 rule (a lost post-commit checkpoint always refused).
 
+**Amended by:** [ADR-0015](0015-parent-proven-unchanged-files.md) — a fresh
+destination commit is no longer fully downloaded: paths unchanged since the
+journal-verified parent are proven by pinned metadata; changed, non-LFS and
+sampled paths are still downloaded once.
+
 ## Context
 
 On 2026-12-12 a reboot interrupted the daily publication. The resumed process
@@ -74,7 +79,7 @@ exact `(repo, commit, path)` cannot change.
 
 - Head/parent CAS, visibility checks, `_require_head`, markers, ownership,
   tombstones, caps, forward repair and operator-stop semantics.
-- A fresh commit is still fully downloaded once at each destination commit; the
+- A fresh commit is still fully downloaded once at each destination commit (*superseded by ADR-0015: only changed, non-LFS and sampled paths*); the
   in-process `adopt()` download is that single read, and `verify` reuses it
   (no duplicate transfer). It is now persisted, so it is not repeated on resume.
 - `.gitattributes`, coverage shards and non-S (v2) paths keep their reads.
