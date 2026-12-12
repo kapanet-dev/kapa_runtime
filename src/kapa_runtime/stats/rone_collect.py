@@ -444,8 +444,19 @@ def open_journal(work, end, observed):
                     "Invalid R-ONE resume journal")
             require(pages.is_dir() and not pages.is_symlink(), "R-ONE resume journal has no page directory")
             return journal
-        # Only an empty directory (killed before the first journal write) may be adopted.
-        require(not any(work.iterdir()), "Unrecognized files in R-ONE resume directory")
+        # Killed before the first journal write: only an empty pages/ and orphan journal
+        # temporaries (atomic_write's ".journal.json.*.tmp") may exist; clear them and start fresh.
+        orphans = []
+        for entry in work.iterdir():
+            if entry.name == "pages" and entry.is_dir() and not entry.is_symlink():
+                require(not any(entry.iterdir()), "Unrecognized files in R-ONE resume directory")
+            else:
+                require(re.fullmatch(r"\.journal\.json\..+\.tmp", entry.name) is not None
+                        and entry.is_file() and not entry.is_symlink(),
+                        "Unrecognized files in R-ONE resume directory")
+                orphans.append(entry)
+        for entry in orphans:
+            entry.unlink()
     else:
         work.mkdir()
     pages.mkdir(exist_ok=True)

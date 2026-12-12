@@ -274,3 +274,29 @@ def test_rone_unrecognized_partial_dir_and_complete_target_stop(work):
     assert c.collect(raw, END, fixture.collector(), NOW) == 10
     with pytest.raises(c.Invalid, match="must be new"):
         c.collect(raw, END, FixtureTransport().collector(), NOW)
+
+
+@pytest.mark.parametrize("state", ["pages", "pages+temp", "temp"])
+def test_rone_pre_journal_crash_state_starts_fresh(work, state):
+    expected = reference_snapshot(work)
+    partial = work / ".raw.partial"
+    partial.mkdir()
+    if "pages" in state:
+        (partial / "pages").mkdir()
+    if "temp" in state:
+        (partial / ".journal.json.abc123.tmp").write_bytes(b'{"scope": tru')  # Torn journal write.
+    fixture = FixtureTransport()
+    assert c.collect(work / "raw", END, fixture.collector(), NOW) == 10
+    assert tree(work / "raw") == expected and not partial.exists()
+
+
+@pytest.mark.parametrize("stray", ["pages/T-meta-001.json", "notes.txt", ".journal.json.tmp"])
+def test_rone_pre_journal_unexpected_entry_stops(work, stray):
+    partial = work / ".raw.partial"
+    (partial / "pages").mkdir(parents=True)
+    (partial / stray).write_bytes(b"{}")
+    before = tree(partial)
+    fixture = FixtureTransport()
+    with pytest.raises(c.Invalid, match="Unrecognized files"):
+        c.collect(work / "raw", END, fixture.collector(), NOW)
+    assert fixture.calls == [] and tree(partial) == before
