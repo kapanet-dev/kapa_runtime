@@ -19,6 +19,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 import os
+import threading
 import time
 
 STAGES = ('A_parent_baseline', 'B_preview_delta', 'C_commit', 'D_adopt', 'E_verify', 'other')
@@ -28,7 +29,8 @@ _current = ContextVar('kapa_publish_meter', default=None)
 
 
 def _empty():
-    return dict(calls=0, metadata_calls=0, downloads=0, download_bytes=0, commits=0, cpu_seconds=0.0)
+    return dict(calls=0, metadata_calls=0, downloads=0, download_bytes=0, commits=0,
+                logical_verifications=0, cpu_seconds=0.0)
 
 
 class Meter:
@@ -36,6 +38,8 @@ class Meter:
         self.stages = {name: _empty() for name in STAGES}
         self._stack = ['other']
         self._mark = time.process_time()
+        # Fetch-only download workers count transfers from other threads.
+        self._lock = threading.Lock()
 
     def _charge(self):
         now = time.process_time()
@@ -43,17 +47,22 @@ class Meter:
         self._mark = now
 
     def call(self, name):
-        counters = self.stages[self._stack[-1]]
-        counters['calls'] += 1
-        if name in _METADATA:
-            counters['metadata_calls'] += 1
-        elif name == 'create_commit':
-            counters['commits'] += 1
+        with self._lock:
+            counters = self.stages[self._stack[-1]]
+            counters['calls'] += 1
+            if name in _METADATA:
+                counters['metadata_calls'] += 1
+            elif name == 'create_commit':
+                counters['commits'] += 1
 
     def downloaded(self, size):
-        counters = self.stages[self._stack[-1]]
-        counters['downloads'] += 1
-        counters['download_bytes'] += size
+        with self._lock:
+            counters = self.stages[self._stack[-1]]
+            counters['downloads'] += 1
+            counters['download_bytes'] += size
+
+    def logical(self):
+        self.stages[self._stack[-1]]['logical_verifications'] += 1
 
     def snapshot(self):
         self._charge()
@@ -81,6 +90,13 @@ def metering():
         yield meter
     finally:
         _current.reset(token)
+
+
+def logical_verification():
+    """Count one full S logical (row-level) verification in the active stage."""
+    meter = _current.get()
+    if meter is not None:
+        meter.logical()
 
 
 @contextmanager

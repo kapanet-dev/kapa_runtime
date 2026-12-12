@@ -106,7 +106,27 @@ class VerificationSession:
                 continue
         return None
 
-    def read(self, key, info, *, unchanged=False):
+    def _has_blob(self, digest, size):
+        """Untrusted presence hint only; ``read`` still size- and hash-checks."""
+        import stat as _stat
+        for source in (self.blobs, *self.sources):
+            root = getattr(source, 'root', None)
+            try:
+                status = (root / digest).lstat() if root is not None else None
+            except (OSError, TypeError, ValueError):
+                continue
+            if status is not None and _stat.S_ISREG(status.st_mode) and status.st_size == size:
+                return True
+        return False
+
+    def read(self, key, info, *, unchanged=False, probe=False):
+        """Bytes for an exact-commit receipt or LFS proof, else None.
+
+        ``probe=True`` performs every proof check but only reports whether a
+        content blob appears present, without loading it: queued parallel
+        reads keep descriptors, and the bytes are read (and hash-checked) by a
+        later non-probe call when that request is settled.
+        """
         from .hf import MAX_DOWNLOAD_BYTES
         repo, commit, name, digest = key
         size = getattr(info, 'size', None)
@@ -129,6 +149,8 @@ class VerificationSession:
         # Deliberately do not equate a Git SHA-1 blob oid with SHA-256.
         if key not in self.pins and not (unchanged and valid_lfs) and not self._persisted(key, size):
             return None
+        if probe:
+            return True if self._has_blob(digest, size) else None
         payload = self._blob(digest, size)
         if payload is None:
             self.pins.discard(key)
