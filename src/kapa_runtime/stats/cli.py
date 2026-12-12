@@ -21,6 +21,8 @@ def add_commands(commands):
             if dataset == 'market':
                 p.add_argument('--revision', type=full_sha, required=True, help='활성화가 확인된 원본 전체 SHA')
                 p.add_argument('--workers', type=int, choices=range(1, 9), default=1)
+                p.add_argument('--config', type=Path,
+                               help='명시한 런타임 설정의 <data_root>/cache에 검증된 원본 Parquet를 보관·재사용')
             else:
                 p.add_argument('--raw-dir', type=Path, required=True)
                 if step == 'verify':
@@ -29,7 +31,7 @@ def add_commands(commands):
     p.add_argument('--end-week', required=True, help='두 표 모두 공표 완료된 ISO YYYYWW')
     p.add_argument('--max-calls', type=int, default=20, choices=range(8, 21))
     p.add_argument('--key-file', type=Path, help='RONE_API_KEY 미설정 시에만 사용할 로컬 파일')
-    p.add_argument('--raw-dir', type=Path, help='새 비공개 디렉터리 (수집 시 필수)')
+    p.add_argument('--raw-dir', type=Path, help='새 비공개 디렉터리 (수집 시 필수, 중단 후 같은 값으로 재실행하면 이어서 수집)')
     p.add_argument('--dry-run', action='store_true')
 
 
@@ -54,7 +56,11 @@ def run(action, **args):
                 result = {'requests': rone_collect.collect(raw, end, rone_collect.Collector(secret, cap), now)}
         elif action.startswith('market-'):
             render = market.verify if action == 'market-verify' else market.build
-            report = render(args['revision'], args['output_dir'], args['workers'], args['card_data_revision'])
+            # Only an explicitly named config enables the cache; no environment discovery.
+            cache = (market.DownloadCache.under(RuntimeSettings.load(args['config']).cache_dir)
+                     if args.get('config') is not None else None)
+            report = render(args['revision'], args['output_dir'], args['workers'], args['card_data_revision'],
+                            cache=cache)
             result = {'source_revision': report['source_revision'], 'output_csv_rows': report['output_csv_rows']}
         else:
             rows, ext = rone.build(args['raw_dir'], args['output_dir'], verify=action == 'rone-verify',

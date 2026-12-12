@@ -7,11 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+import contextlib
 import hashlib
+from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -87,6 +91,64 @@ def download(url, target=None, expected_hash=None):
             pause = 2 ** attempt
         time.sleep(pause)
     raise RuntimeError("Unreachable retry state")
+
+
+class DownloadCache:
+    """Content-addressed store of verified source Parquet bytes for interrupted or repeated builds.
+
+    Files live at ``<root>/sha256/<aa>/<sha256>.parquet`` where the SHA-256 is the digest the
+    pinned release manifest records for that path. Bytes enter only after ``download`` verified
+    them, via fsync and an atomic rename; every reuse re-hashes the file, and a mismatch is deleted
+    and downloaded again. Revision and path select *which* bytes to fetch on a miss, but do not
+    change what the bytes are, so the same verified file is shared across builds, verifies and
+    later revisions. One build process per cache root at a time.
+    """
+
+    def __init__(self, root):
+        self.root = checked_path(Path(root))
+        self._guard = threading.Lock()
+        self._locks = {}
+        self.downloads = 0
+
+    @classmethod
+    def under(cls, cache_dir):
+        """The runtime's ``<data_root>/cache`` convention: one subtree per source repository."""
+        return cls(Path(cache_dir) / "stats-market" / "--".join(REPO.rsplit("/", 2)[1:]))
+
+    def _lock(self, expected):
+        with self._guard:
+            return self._locks.setdefault(expected, threading.Lock())
+
+    def path(self, expected):
+        require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected), "Invalid cache digest")
+        return checked_path(self.root / "sha256" / expected[:2] / f"{expected}.parquet")
+
+    def get(self, sha, path, expected):
+        target = self.path(expected)
+        with self._lock(expected):
+            if target.is_file() and not target.is_symlink():
+                with target.open("rb") as stream:
+                    if file_digest(stream, "sha256").hexdigest() == expected:
+                        return target
+                target.unlink()  # Damaged or truncated by hand: fetch the pinned bytes again.
+            target.parent.mkdir(parents=True, exist_ok=True)
+            for stale in target.parent.glob(f".{expected}.*.partial"):
+                with contextlib.suppress(OSError):
+                    stale.unlink()  # Left by a killed download of the same digest.
+            fd, temp = tempfile.mkstemp(prefix=f".{expected}.", suffix=".partial", dir=target.parent)
+            os.close(fd)
+            temp = Path(temp)
+            try:
+                self.downloads += 1
+                download(resolve_url(sha, path), temp, expected)
+                with temp.open("rb+") as stream:
+                    os.fsync(stream.fileno())
+                os.replace(temp, target)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    temp.unlink()
+                raise
+            return target
 
 
 def metadata(payload):
@@ -195,7 +257,7 @@ def render_decimal(value):
     return "" if value is None else format(value.quantize(SIX, rounding=ROUND_HALF_EVEN), "f")
 
 
-def partition_stats(sha, k, partition, tmp):
+def partition_stats(sha, k, partition, tmp, cache=None):
     month, district, kind = k
     is_sale = kind == "sale"
     metrics = (("price_krw", "area_m2", "area_type", "cancellation_status", "cancellation_date")
@@ -207,9 +269,13 @@ def partition_stats(sha, k, partition, tmp):
         ctx.prec = 40
         for file in sorted(partition["files"], key=lambda f: f["path"]):
             path = file["path"]
-            download(resolve_url(sha, path), tmp, file["sha256"])
+            if cache is None:
+                source = tmp
+                download(resolve_url(sha, path), tmp, file["sha256"])
+            else:
+                source = cache.get(sha, path, file["sha256"])
             file_counts = Counter()
-            with pq.ParquetFile(tmp) as parquet:
+            with pq.ParquetFile(source) as parquet:
                 require(parquet.metadata.num_rows == file["rows"], f"Parquet footer row mismatch: {path}")
                 require(set(cols) <= set(parquet.schema_arrow.names), f"Missing source columns: {path}")
                 for batch in parquet.iter_batches(batch_size=4096, columns=cols, use_threads=False):
@@ -244,7 +310,8 @@ def partition_stats(sha, k, partition, tmp):
                                 (secondary if monthly else primary).append(Decimal(deposit) / KRW)
                             else:
                                 file_counts["invalid_deposit"] += 1
-            tmp.unlink()
+            if cache is None:
+                tmp.unlink()
             require(file_counts["rows"] == file["rows"], f"Decoded file row mismatch: {path}")
             counts.update(file_counts)
             audit.append({"path": path, "sha256": file["sha256"], **dict(file_counts)})
@@ -293,11 +360,11 @@ def write_csv(path, header, rows):
     return count
 
 
-def build(sha, output, workers, card_data_revision=None):
-    return _build(sha, output, workers, card_data_revision)
+def build(sha, output, workers, card_data_revision=None, cache=None):
+    return _build(sha, output, workers, card_data_revision, cache=cache)
 
 
-def _build(sha, output, workers, card_data_revision, *, original_card=None):
+def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
@@ -318,7 +385,7 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None):
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for offset in range(0, len(keys), workers):
                 block = keys[offset:offset + workers]
-                tasks = [pool.submit(partition_stats, sha, k, selected[k], downloads[i] / "raw.parquet")
+                tasks = [pool.submit(partition_stats, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
                          for i, k in enumerate(block)]
                 for k, task in zip(block, tasks, strict=True):
                     summary, count, audit = task.result()
@@ -537,12 +604,13 @@ def readme_bytes(*args, **kwargs):
     return readme(*args, **kwargs).replace("\n", "\r\n").encode("utf-8")
 
 
-def verify(sha, output, workers=1, card_data_revision=None):
+def verify(sha, output, workers=1, card_data_revision=None, cache=None):
     """Rebuild from the same pinned inputs; never modify the supplied tree."""
     output = checked_path(output)
     require(output.is_dir(), "Expected an existing output directory")
     with tempfile.TemporaryDirectory(prefix=".market-verify-", dir=output.parent) as temp:
         expected = Path(temp) / "complete"
-        report = _build(sha, expected, workers, card_data_revision, original_card=read_existing_card(output))
+        report = _build(sha, expected, workers, card_data_revision, original_card=read_existing_card(output),
+                        cache=cache)
         verify_tree(expected, output)
     return report
