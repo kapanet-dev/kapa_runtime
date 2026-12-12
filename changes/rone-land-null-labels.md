@@ -8,3 +8,5 @@ validated, journaled unit; the build fills a label only when the list has exactl
 that ID and records `cls_label_source`/`grp_label_source` (`source`, `classification_list`,
 `unresolved`), with counts in `metadata/tables.json` and the card. The journal scope is unchanged,
 so an interrupted run resumes with the same `--end-month` and `--raw-dir`.
+The label text is land card edition 2 (used for new builds); edition 1 stays byte-exact so
+`rone-stats/2` data commits made before this change still verify and recover their card commit.

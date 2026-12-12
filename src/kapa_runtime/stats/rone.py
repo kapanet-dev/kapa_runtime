@@ -22,7 +22,9 @@ SCHEMA = "rone-weekly-stats/1"
 # A release that also carries the monthly land price change rates (지가변동률).
 SCHEMA_LAND = "rone-stats/2"
 # Card editions for releases with the land tables, newest first (CARD_EDITIONS covers weekly-only ones).
-LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 1},)
+# Edition 2 adds label provenance (filled/unresolved region names); edition 1 is the #61 card,
+# kept byte-exact so data commits made before label provenance can still be recovered.
+LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
 CATALOG = "https://www.data.go.kr/data/15134761/openapi.do"
 SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
@@ -162,7 +164,7 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
          legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None):
-    require((land is None) == (land_card is None) and land_card in (None, 1), "Land tables need a land card edition")
+    require((land is None) == (land_card is None) and land_card in (None, 1, 2), "Land tables need a land card edition")
     configs = []
     attributions = []
     file_format = "Parquet" if ext == "parquet" else "CSV"
@@ -271,7 +273,7 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 - `value_raw`는 원 값의 숫자 표기를, `value`는 정확한 십진값을 보존합니다. 0과 결측·비공표는 다르며 `missing_reason`이 결측 유형을 기록합니다. {decimal_advice} 수치 열에 십진 파서를 사용하세요.
 - `unit_raw`는 원 단위이며 `base_period`·`base_value`는 조회 당시 원표의 기준입니다. 리베이스·결측 대체·시계열 접합을 하지 않았습니다.
 """
-    return text if land is None else land_sections(text, land, namespace, revision, ext, file_format)
+    return text if land is None else land_sections(text, land, namespace, revision, ext, file_format, land_card)
 
 
 def _splice(text, anchor, replacement):
@@ -279,8 +281,8 @@ def _splice(text, anchor, replacement):
     return text.replace(anchor, replacement)
 
 
-def land_sections(text, land, namespace, revision, ext, file_format):
-    """Edition 1 of the land card: the weekly card plus the monthly 지가변동률 sections."""
+def land_sections(text, land, namespace, revision, ext, file_format, land_card=1):
+    """The weekly card plus the monthly 지가변동률 sections (edition 2 also describes label provenance)."""
     from .rone_land import LAND_TABLES
 
     require(list(land) == list(LAND_TABLES), "Land card needs the three frozen tables in order")
@@ -290,8 +292,18 @@ def land_sections(text, land, namespace, revision, ext, file_format):
     start, end, count = periods.pop()
     first, last = (f"{p[:4]}-{p[4:]}" for p in (start, end))
     retrieved = region["retrieved_on_kst"]
-    filled = sum(t["labels_from_classification_list"] for t in land.values())
-    unresolved = sum(t["labels_unresolved"] for t in land.values())
+    labels = ""
+    if land_card == 2:
+        fields = ("labels_from_classification_list", "labels_unresolved")
+        require(all(f in t for t in land.values() for f in fields), "Land metadata predates label provenance")
+        filled = sum(t["labels_from_classification_list"] for t in land.values())
+        unresolved = sum(t["labels_unresolved"] for t in land.values())
+        labels = ("- **이름이 빈 분류:** 원표 응답에서 일부 분류(예: 새로 생기거나 개편된 지역)의 이름(`*_nm`·`*_fullnm`)이 "
+                  "비어 있을 수 있다. 이런 행은 같은 표의 R-ONE 분류 목록에서 그 ID의 이름이 하나로 확인될 때만 채우고 "
+                  "`cls_label_source`·`grp_label_source`에 `classification_list`로 표시한다. 목록에서도 확인되지 않으면 "
+                  "이름을 비워 두고 `unresolved`로 표시한다. 원표 이름이 있으면 `source`다. 이 판에서 목록으로 채운 이름 "
+                  f"{filled:,}건, 확인되지 않은 이름 {unresolved:,}건. 분류 목록은 수집 시점의 명칭이므로 과거 시점의 명칭과 "
+                  "다를 수 있다. ID·값·단위·시점은 원표 그대로다.\n")
     rows = "\n".join(
         f"| `{t['config']}` | [{t['statbl_nm']}, {t['statbl_id']}]({t['source_table_url']}) | {shape} | "
         f"{t['rows']:,} | {first}~{last} ({count}개월) |"
@@ -309,8 +321,7 @@ def land_sections(text, land, namespace, revision, ext, file_format):
 - **단위는 %이고 지수가 아니다.** `value`는 그 달의 전월 대비 지가변동률(%)이다. 기준시점·기준값이 없으므로 `base_period`·`base_value` 열이 없다. 지역별 표의 `누계` 항목은 수록하지 않았다(`itm_id` {region['itm_id']} 변동률만).
 - **축을 섞지 않는다.** 지역별 표는 지역이 분류(`cls_id`·`cls_nm`·`cls_fullnm`)이고 `grp_*`는 비어 있다. 용도지역별·이용상황별 표는 지역이 그룹(`grp_*`)이고 용도지역 또는 이용상황이 분류(`cls_*`)다. ID 체계는 표마다 다르므로 표끼리 ID나 이름으로 결합하지 않는다. `*_fullnm`의 `>`는 원표의 상하위 표기다.
 - **기간·결측:** `period_raw`는 원 시점(YYYYMM), `period_month`는 그 달 1일, `period_desc_raw`는 원 응답의 시점 표기다. 행정구역 개편 등으로 달마다 지역 목록이 다를 수 있으며 원표에 없는 달·지역은 채우지 않았다. 비공표·결측은 `value`가 비어 있고 `missing_reason`에 유형이 남는다. 0은 0%다.
-- **이름이 빈 분류:** 원표 응답에서 일부 분류(예: 새로 생기거나 개편된 지역)의 이름(`*_nm`·`*_fullnm`)이 비어 있을 수 있다. 이런 행은 같은 표의 R-ONE 분류 목록에서 그 ID의 이름이 하나로 확인될 때만 채우고 `cls_label_source`·`grp_label_source`에 `classification_list`로 표시한다. 목록에서도 확인되지 않으면 이름을 비워 두고 `unresolved`로 표시한다. 원표 이름이 있으면 `source`다. 이 판에서 목록으로 채운 이름 {filled:,}건, 확인되지 않은 이름 {unresolved:,}건. 분류 목록은 수집 시점의 명칭이므로 과거 시점의 명칭과 다를 수 있다. ID·값·단위·시점은 원표 그대로다.
-- **개정:** 이 판은 원표 수집일 {retrieved}(KST, `observed_at`은 UTC 수집시각)의 공표값이다. 한국부동산원이 과거 값을 정정하면 다음 판과 다를 수 있다. 판 사이의 차이를 공식 정정으로 단정하지 말고 원표와 대조한다. 결측 대체·재계산·연결을 하지 않았다. `source_published_at`은 공표시각이 확인되지 않아 비어 있다.
+{labels}- **개정:** 이 판은 원표 수집일 {retrieved}(KST, `observed_at`은 UTC 수집시각)의 공표값이다. 한국부동산원이 과거 값을 정정하면 다음 판과 다를 수 있다. 판 사이의 차이를 공식 정정으로 단정하지 말고 원표와 대조한다. 결측 대체·재계산·연결을 하지 않았다. `source_published_at`은 공표시각이 확인되지 않아 비어 있다.
 - **시점수정에 쓸 때:** 「감정평가에 관한 규칙」 제14조 제2항 제2호는 공시지가기준법의 시점수정에 비교표준지가 있는 시·군·구의 같은 용도지역 지가변동률(`land_zoning`)을 적용하도록 하고, 그것이 불가능하거나 적절하지 않으면 공법상 제한이 같거나 비슷한 용도지역, 이용상황별(`land_use`) 또는 해당 시·군·구의 평균(`land_region`) 지가변동률을, 지가변동률을 적용할 수 없거나 적절하지 않으면 생산자물가상승률을 적용하도록 정한다(2023. 9. 14. 시행본 기준). 적용 전에 기준시점에 적용되는 조문과 감정평가 실무기준 원문을 확인한다. 이 자료는 법적 검증이나 적용 판단을 대신하지 않는다.
 - **여러 달을 누적할 때는 더하지 않고 곱한다:** (1 + r₁/100) × (1 + r₂/100) × … − 1. 시작·끝이 달 중간이면 일수 안분 등 실무기준과 관행을 따른다. 아직 공표되지 않은 달은 이 자료에 없으며 추정값을 넣지 않았다.
 - 주간 아파트 가격지수(`sale`·`jeonse`)를 지가변동률 대신 쓰지 않는다.

@@ -425,7 +425,7 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
 
     assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (plain / p).read_bytes(),
                                           commit=commit) == "e" * 40
-    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 1}
+    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2}
     with pytest.raises(c.Invalid):
         b.card({}, "x", c.window(END_WEEK), "parquet", land={})  # land data needs a land edition
 
@@ -659,3 +659,89 @@ def test_resume_that_only_completes_a_classification_list_is_progress(tmp_path):
         collect(tmp_path, fake, cap=2)
     _, result = collect(tmp_path, fake)
     assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+
+
+# --- card editions: #61 (edition 1) stays recoverable, new builds use edition 2 -----------------
+
+# README/tables.json digests produced by the #61 code (main 4aca225) for this fixture, unpinned and
+# pinned to "d" * 40. Edition 1 must reproduce them byte-exactly from #61-era metadata.
+CARD_61 = "4b80774c6a6a78e12abc2a2994dbd5fa0c339b60431c555945a865a2ec887c35"
+CARD_61_PINNED = "6e76dd6d000aebdb6ddfbcda9a74a1edddbe593fa420d6295b578115a913fd0b"
+TABLES_61 = "54ef06cf2540e2f5942f83b3f246bcede8a778400eda8f5b60d6de45a79c8332"
+LABEL_FIELDS = ("labels_from_classification_list", "labels_unresolved")
+
+
+def era61_commit(tmp_path):
+    """A rone-stats/2 data commit as #61 wrote it: no label-count fields, edition-1 card."""
+    from hashlib import sha256
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    out = tmp_path / "era61"
+    b.build(weekly_raw, out, land_raw=tmp_path / "land")
+    doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))
+    for table in land.LAND_TABLES:
+        for field in LABEL_FIELDS:
+            del doc["tables"][table][field]
+    tables_bytes = c.json_bytes(doc)
+    manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
+    tables = {t: doc["tables"][t] for t in c.TABLES}
+    land_meta = {t: doc["tables"][t] for t in land.LAND_TABLES}
+    weeks = c.window(next(f for f in manifest["files"] if f["path"] == "README.md")["period_end"])
+    readme = b.card(tables, manifest["release_id"], weeks, "parquet", land=land_meta,
+                    **b.LAND_CARD_EDITIONS[1]).encode("utf-8")
+    (out / "metadata/tables.json").write_bytes(tables_bytes)
+    (out / "README.md").write_bytes(readme)
+    for entry in manifest["files"]:
+        if entry["path"] in ("README.md", "metadata/tables.json"):
+            entry["sha256"] = sha256((out / entry["path"]).read_bytes()).hexdigest()
+    (out / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+    return weekly_raw, out, tables, land_meta, manifest, weeks
+
+
+def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_path):
+    from hashlib import sha256
+
+    _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
+    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2},
+                                    {"namespace": "kapanet-dev", "land_card": 1})
+    assert sha256((out / "README.md").read_bytes()).hexdigest() == CARD_61
+    assert sha256((out / "metadata/tables.json").read_bytes()).hexdigest() == TABLES_61
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "이름이 빈 분류" not in readme
+    with pytest.raises(c.Invalid, match="predates"):
+        b.card(tables, manifest["release_id"], weeks, "parquet", land=land_meta, **b.LAND_CARD_EDITIONS[0])
+
+    sha = "d" * 40
+    committed = {}
+
+    def commit(repo, files, *, parent_commit):
+        assert parent_commit == sha
+        committed.update(files)
+        return "e" * 40
+
+    assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (out / p).read_bytes(),
+                                          commit=commit) == "e" * 40
+    assert sha256(committed["README.md"]).hexdigest() == CARD_61_PINNED
+    pinned = {f["path"]: f for f in json.loads(committed["manifests/release.json"])["files"]}
+    assert pinned["README.md"]["sha256"] == CARD_61_PINNED
+
+
+def test_new_builds_use_edition_2_and_verify_accepts_both_editions(tmp_path):
+    weekly_raw, out, *_ = era61_commit(tmp_path)
+    fresh = tmp_path / "fresh"
+    b.build(weekly_raw, fresh, land_raw=tmp_path / "land")
+    readme = (fresh / "README.md").read_text(encoding="utf-8")
+    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 0건, 확인되지 않은 이름 0건" in readme
+    b.build(weekly_raw, fresh, verify=True, land_raw=tmp_path / "land")
+    # The same data with an edition-1 card (and current metadata) still verifies via the older edition.
+    edition1 = tmp_path / "edition1"
+    b.build(weekly_raw, edition1, land_raw=tmp_path / "land")
+    (edition1 / "README.md").write_bytes((out / "README.md").read_bytes())
+    manifest = json.loads((edition1 / "manifests/release.json").read_text(encoding="utf-8"))
+    from hashlib import sha256
+    for entry in manifest["files"]:
+        if entry["path"] == "README.md":
+            entry["sha256"] = sha256((edition1 / "README.md").read_bytes()).hexdigest()
+    (edition1 / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+    b.build(weekly_raw, edition1, verify=True, land_raw=tmp_path / "land")
