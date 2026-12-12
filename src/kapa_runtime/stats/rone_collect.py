@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import tempfile
+import shutil
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode
@@ -15,7 +15,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from kapa_runtime.credentials import Secret, redact as runtime_redact
 
-from .common import checked_path
+from .common import atomic_write, checked_path
 API = "https://www.reb.or.kr/r-one/openapi/"
 META, DATA = "SttsApiTbl", "SttsApiTblData"
 TABLES = {"T244183132827305": "매매가격지수", "T247713133046872": "전세가격지수"}
@@ -28,6 +28,10 @@ KST = timezone(timedelta(hours=9))
 
 class Invalid(ValueError):
     pass
+
+
+class StaleCheckpoint(Invalid):
+    """A journaled page is missing or no longer matches its recorded digest."""
 
 
 def require(ok, message):
@@ -349,18 +353,24 @@ class Collector:
         projected = private_payload(service, count, rows, params["STATBL_ID"])
         require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
         payload = projected.encode("utf-8")
-        (stage / filename).write_bytes(payload)
+        atomic_write(stage / filename, payload)
         return count, rows, {"name": filename, "sha256": digest(payload)}
 
-    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None):
+    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None, replay=None):
+        """Fetch a paginated unit, or with ``replay`` re-validate its journaled pages without any call."""
         page, total = 1, None
         refs, rows, seen = [], [], set()
         while True:
-            count, batch, ref = self.fetch(stage, f"{prefix}-{page:03d}.json", service, params, page)
+            name = f"{prefix}-{page:03d}.json"
+            if replay is None:
+                count, batch, ref = self.fetch(stage, name, service, params, page)
+            else:
+                require(isinstance(replay, list) and page <= len(replay), "Journaled unit has too few pages")
+                count, batch, ref = load_page(stage, name, replay[page - 1], service, params["STATBL_ID"])
             total = page_count(count, len(batch), params["pSize"], len(rows), total, expected)
             remain = total - len(rows) - len(batch)
             require(not one_page or not remain, "Metadata endpoint returned more than one page")
-            require((remain + params["pSize"] - 1) // params["pSize"] <= self.cap - self.call_count,
+            require(replay is not None or (remain + params["pSize"] - 1) // params["pSize"] <= self.cap - self.call_count,
                     "Cannot finish pagination within R-ONE call cap")
             if identity:
                 for row in batch:
@@ -370,8 +380,26 @@ class Collector:
             refs.append(ref)
             rows.extend(batch)
             if len(rows) == total:
+                require(replay is None or len(replay) == len(refs), "Journaled unit has extra pages")
                 return refs, rows
             page += 1
+
+
+def load_page(stage, name, ref, service, table):
+    """Reload one checkpointed page; it must hash-match and round-trip the exact projection."""
+    require(isinstance(ref, dict) and ref.get("name") == name and type(ref.get("sha256")) is str,
+            "Invalid journaled page reference")
+    path = checked_path(stage / name)
+    try:
+        payload = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        payload = None
+    if payload is None or digest(payload) != ref["sha256"]:
+        raise StaleCheckpoint("Checkpointed R-ONE page is missing or changed")
+    count, rows = parse_response(payload.decode("utf-8"), service)
+    require(private_payload(service, count, rows, table).encode("utf-8") == payload,
+            "Checkpointed R-ONE page is not an exact projection")
+    return count, rows, {"name": name, "sha256": ref["sha256"]}
 
 
 def page_count(count, length, size, so_far, total, expected=None):
@@ -387,37 +415,108 @@ def scoped_identity(row, table, weeks, item, cls):
     return identity
 
 
+JOURNAL_SCHEMA = "rone-collect-journal/1"
+
+
+def resume_scope(end):
+    """Everything that determines the requests and bytes; the per-run call cap is a budget, not scope."""
+    return {"schema": JOURNAL_SCHEMA, "end_week": end, "tables": list(TABLES), "regions": list(REGIONS),
+            "page_size": PAGE_SIZE, "week_count": WEEK_COUNT, "api": API}
+
+
+def partial_dir(raw_dir):
+    return checked_path(raw_dir.parent / f".{raw_dir.name}.partial")
+
+
+def open_journal(work, end, observed):
+    """Start a new journal or reopen one whose scope is identical; anything else stops."""
+    journal_path, pages = work / "journal.json", work / "pages"
+    if work.exists():
+        require(work.is_dir() and not work.is_symlink(), "Resume work path is not a directory")
+        if journal_path.is_file():
+            try:
+                journal = json_doc(journal_path.read_bytes().decode("utf-8"))
+            except (OSError, UnicodeDecodeError):
+                raise Invalid("Unreadable R-ONE resume journal") from None
+            require(isinstance(journal, dict) and journal.get("scope") == resume_scope(end),
+                    "R-ONE resume parameters differ from the interrupted run; refusing to mix snapshots")
+            require(isinstance(journal.get("units"), dict) and type(journal.get("observed_at")) is str,
+                    "Invalid R-ONE resume journal")
+            require(pages.is_dir() and not pages.is_symlink(), "R-ONE resume journal has no page directory")
+            return journal
+        # Only an empty directory (killed before the first journal write) may be adopted.
+        require(not any(work.iterdir()), "Unrecognized files in R-ONE resume directory")
+    else:
+        work.mkdir()
+    pages.mkdir(exist_ok=True)
+    journal = {"scope": resume_scope(end),
+               "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "units": {}}
+    atomic_write(journal_path, json_bytes(journal))
+    return journal
+
+
 def collect(raw_dir, end, client, observed):
+    """Collect into ``raw_dir``; an interrupted run resumes from ``.<raw_dir>.partial`` with the same end week.
+
+    Each completed request unit (metadata, discovery or one regional series) is journaled with its
+    page digests after its pages are atomically written. A resumed run re-validates journaled units
+    offline and calls the API only for the remaining units. The finished snapshot is byte-identical
+    to an uninterrupted run started at the first run's observation time.
+    """
     weeks = validate_end(end, observed)
     validate_cap(client.cap)
     raw_dir = checked_path(raw_dir)
     require(not raw_dir.exists(), "Raw target must be new")
     raw_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".rone-raw-", dir=raw_dir.parent) as temporary:
-        stage = Path(temporary) / "complete"
-        stage.mkdir()
-        snapshots = {}
-        for table in TABLES:
-            refs, rows = client.pages(stage, f"{table}-meta", META, meta_params(table), expected=1, one_page=True)
-            validate_meta(rows[0], table)
-            base_reference(rows[0].get("RPSTUI_NM"))
-            snapshots[table] = {"meta": refs}
-        for table, snapshot in snapshots.items():
-            refs, rows = client.pages(stage, f"{table}-discovery", DATA, data_params(table, end, end),
-                                      identity=lambda row: row_identity(row, table, [end]))
-            item, regions = discover(rows, table, end)
-            snapshot.update(discovery=refs, series={})
-            for index, region in enumerate(REGIONS, 1):
-                cls = regions[region]["cls_id"]
-                refs, _ = client.pages(stage, f"{table}-series{index}", DATA,
-                                       data_params(table, weeks[0], end, item=item, cls=cls), expected=WEEK_COUNT,
-                                       identity=lambda row: scoped_identity(row, table, weeks, item, cls))
-                snapshot["series"][region] = refs
-        manifest = json_bytes({"schema_version": 1, "end_week": end,
-            "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "tables": snapshots})
-        manifest_text = manifest.decode("utf-8")
-        require(runtime_redact(manifest_text, [client.key]) == manifest_text
-                and redact(manifest_text, client.key.reveal()) == manifest_text, "Residual credential in snapshot index")
-        (stage / "snapshot.json").write_bytes(manifest)
-        stage.rename(raw_dir)
+    work = partial_dir(raw_dir)
+    journal = open_journal(work, end, observed)
+    journal_path, stage = work / "journal.json", work / "pages"
+
+    def unit(prefix, service, params, **checks):
+        entry = journal["units"].get(prefix)
+        if isinstance(entry, dict) and entry.get("request") == {"service": service, "params": params}:
+            try:
+                return client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
+            except StaleCheckpoint:
+                pass
+        if prefix in journal["units"]:
+            del journal["units"][prefix]
+            atomic_write(journal_path, json_bytes(journal))
+        refs, rows = client.pages(stage, prefix, service, params, **checks)
+        journal["units"][prefix] = {"request": {"service": service, "params": params}, "pages": refs}
+        atomic_write(journal_path, json_bytes(journal))
+        return refs, rows
+
+    snapshots = {}
+    for table in TABLES:
+        refs, rows = unit(f"{table}-meta", META, meta_params(table), expected=1, one_page=True)
+        validate_meta(rows[0], table)
+        base_reference(rows[0].get("RPSTUI_NM"))
+        snapshots[table] = {"meta": refs}
+    for table, snapshot in snapshots.items():
+        refs, rows = unit(f"{table}-discovery", DATA, data_params(table, end, end),
+                          identity=lambda row: row_identity(row, table, [end]))
+        item, regions = discover(rows, table, end)
+        snapshot.update(discovery=refs, series={})
+        for index, region in enumerate(REGIONS, 1):
+            cls = regions[region]["cls_id"]
+            refs, _ = unit(f"{table}-series{index}", DATA, data_params(table, weeks[0], end, item=item, cls=cls),
+                           expected=WEEK_COUNT, identity=lambda row: scoped_identity(row, table, weeks, item, cls))
+            snapshot["series"][region] = refs
+    manifest = json_bytes({"schema_version": 1, "end_week": end,
+        "observed_at": journal["observed_at"], "tables": snapshots})
+    manifest_text = manifest.decode("utf-8")
+    require(runtime_redact(manifest_text, [client.key]) == manifest_text
+            and redact(manifest_text, client.key.reveal()) == manifest_text, "Residual credential in snapshot index")
+    atomic_write(stage / "snapshot.json", manifest)
+    # Drop superseded pages and orphan temporaries so the tree equals an uninterrupted run.
+    wanted = {"snapshot.json"} | {ref["name"] for snapshot in snapshots.values()
+                                  for refs in (snapshot["meta"], snapshot["discovery"], *snapshot["series"].values())
+                                  for ref in refs}
+    for path in stage.iterdir():
+        if path.name not in wanted:
+            require(path.is_file() and not path.is_symlink(), "Unexpected entry in R-ONE page directory")
+            path.unlink()
+    stage.rename(raw_dir)
+    shutil.rmtree(work)
     return client.call_count

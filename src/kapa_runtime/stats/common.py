@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Invariants shared by the two standalone build contracts."""
+import contextlib
 from hashlib import file_digest
+import os
 from pathlib import Path
 import re
+import tempfile
 from kapa_runtime.dataset_card import LICENSE_SCOPE_KAPA
 from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
@@ -59,3 +62,22 @@ def verify_tree(expected: Path, actual: Path) -> None:
         with left.open('rb') as a, right.open('rb') as b:
             if file_digest(a, 'sha256').digest() != file_digest(b, 'sha256').digest():
                 raise ValueError('Public file digest/bytes differ')
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    """Write via a same-directory temporary file, fsync, then replace.
+
+    A kill leaves either the previous file or the complete new one, plus at most an
+    orphan ``.<name>.*.tmp`` file that resumable callers ignore and remove.
+    """
+    fd, temp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
