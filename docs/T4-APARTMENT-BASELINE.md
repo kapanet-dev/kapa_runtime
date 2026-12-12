@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`48005a2bf2a1c6e102fea4e9ac7d67e565ea7f99` (tag `t4-baseline/48005a2`) with uv 0.11.14, managed CPython
+`d499bdc8584e4b0fdaab6b3df83b1bf6387ab121` (tag `t4-baseline/d499bdc`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -134,3 +134,25 @@ to update it.
   files) while `get_paths_info`, `list_repo_files` and `repo_info` calls fall
   (59/10 → 58/8, 22/10 → 21/8, 40/19 → 38/15) from the removed duplicate passes.
   The base commit is kept reachable by the local tag `t4-baseline/48005a2`.
+- 2026-12-13, baseline `48005a2` → `d499bdc`: one delta plan per publication
+  decided from pinned parent LFS metadata, one S row-level proof per bound
+  content, per-commit tree/metadata reuse in S publication writers,
+  receipt-served `.gitattributes`, the S parent baseline proving unchanged LFS
+  paths from its trusted manifest, and one head read at the start of
+  `_replace_files` ([ADR-0016](adr/0016-invocation-plan-and-proof-reuse.md)).
+  The harness now also pins `hf.DOWNLOAD_WORKERS` to 1 (absent on older
+  baselines) so the ordered Hub trace stays deterministic once parallel fetch
+  workers land; that pin does not change this package.
+  Old package SHA-256 `66d8f337ccab796f18695ae38b83ddb2c048cca9427d425d58ace47f14af6abb`, new `d59ab35cc9cb7ffc133dbbbae007b03e495a8ce4ba199d56b718dd19a869dfe3`.
+  Control: the same harness run on `88a2801` (main, PR0/PR1 squash of `48005a2`)
+  reproduced the old package's snapshots exactly, apart from
+  `provenance.baseline_sha`, `provenance.harness_sha256` and the seal. Changed:
+  `hub_trace` of `p0-active`, `v2-interrupted` and `v2-batch-active` (`repo_info`
+  26/35/42 → 24/31/38 from the single head read per write), and the S snapshots
+  `s-migrated` (Hub and SQLite traces), `s-interrupted` and `s-active` (Hub and
+  SQLite traces, checkpoint and cache files). Hub commits, operations, pins,
+  trees, tags, provider calls and ledger state digests are unchanged. Calls
+  `hf_hub_download`/`get_paths_info`/`list_repo_files`/`repo_info`:
+  `s-migrated` 103/31/47/98 → 99/14/14/86, `s-interrupted` 49/58/21/38 →
+  43/51/3/30, `s-active` 22/8/8/15 → 22/6/4/15. The base commit is kept
+  reachable by the local tag `t4-baseline/d499bdc`.

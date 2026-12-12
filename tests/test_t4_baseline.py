@@ -37,7 +37,7 @@ if __name__ != '__main__' or WORKER:
     from kapa_runtime.storage import state
 
 GOLDEN = ROOT / 'tests/fixtures/t4/golden.json'
-BASELINE = '48005a2bf2a1c6e102fea4e9ac7d67e565ea7f99'
+BASELINE = 'd499bdc8584e4b0fdaab6b3df83b1bf6387ab121'
 REVISION = 'a' * 40
 VERSION = 't4-apartment-replay/3'
 NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')
@@ -291,6 +291,10 @@ def freeze(monkeypatch):
     for module in (pipeline, pipeline.molit_rtms, accumulation, state, manifest,
                    bootstrap, migrate_s, batch, publish_s, s_accumulation):
         monkeypatch.setattr(module, 'datetime', Clock)
+    # The Hub trace is ordered: run pinned downloads one at a time. Parallel
+    # fetch workers (ADR-0016) have their own tests; absent on older baselines.
+    from kapa_runtime.releases import hf
+    monkeypatch.setattr(hf, 'DOWNLOAD_WORKERS', 1, raising=False)
     serial = count(1)
     for module in (pipeline, pipeline.molit_rtms, accumulation, batch):
         monkeypatch.setattr(module, 'uuid4', lambda: UUID(int=next(serial)))
