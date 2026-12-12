@@ -34,6 +34,10 @@ class StaleCheckpoint(Invalid):
     """A journaled page is missing or no longer matches its recorded digest."""
 
 
+class PageInstability(Invalid):
+    """Rows repeated across the pages of one request: with a fixed total, another row is missing."""
+
+
 class CapReached(Invalid):
     """This run's call budget cannot cover the next request; nothing unvalidated was journaled."""
 
@@ -411,7 +415,8 @@ class Collector:
             if identity:
                 for row in batch:
                     key = identity(row)
-                    require(key not in seen, "Duplicate row across R-ONE pages")
+                    if key in seen:
+                        raise PageInstability("Duplicate row across R-ONE pages")
                     seen.add(key)
             refs.append(ref)
             rows.extend(batch)
@@ -454,6 +459,31 @@ def scoped_identity(row, table, weeks, item, cls):
 JOURNAL_SCHEMA = "rone-collect-journal/1"
 
 
+# R-ONE pagination is occasionally unstable on multi-page requests: a row repeats on a later page
+# (so, with list_total_count fixed, another row is missing). Such a unit is never deduplicated or
+# accepted; all its pages are discarded and the whole unit is fetched again, a bounded number of times.
+PAGE_ATTEMPTS = 3
+RETRY_PAUSE_SECONDS = 5.0
+
+
+def fetch_consistent(client, stage, prefix, service, params, budget=0, **checks):
+    """Fetch a whole unit until one attempt is internally consistent; every call counts toward the cap."""
+    for attempt in range(1, PAGE_ATTEMPTS + 1):
+        if attempt > 1:
+            if budget > client.cap - client.call_count:
+                raise CapReached("R-ONE call cap reached before re-fetching an unstable unit")
+            client.pause(RETRY_PAUSE_SECONDS)  # On top of the usual 1 s spacing between calls.
+        try:
+            # Pages of a failed attempt are overwritten by the next attempt or removed at completion;
+            # nothing from it is journaled.
+            return client.pages(stage, prefix, service, params, **checks)
+        except PageInstability:
+            if attempt == PAGE_ATTEMPTS:
+                raise PageInstability(
+                    f"Duplicate row across R-ONE pages of {prefix} in {PAGE_ATTEMPTS} consecutive fetches; "
+                    "the unit was not journaled, rerun to retry it") from None
+
+
 def journal_unit(journal, journal_path, client, stage, prefix, service, params, check=lambda rows: None, *,
                  live=False, invalidates=(), budget=0, **checks):
     """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it.
@@ -473,7 +503,7 @@ def journal_unit(journal, journal_path, client, stage, prefix, service, params, 
         raise CapReached("R-ONE call cap reached before the next request unit")
     # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
     # and a kill mid-refetch must still let the next run see what dependents were built on.
-    refs, rows = client.pages(stage, prefix, service, params, **checks)
+    refs, rows = fetch_consistent(client, stage, prefix, service, params, budget, **checks)
     result = check(rows)  # Raises before journaling: a rejected response is never replayed.
     if isinstance(entry, dict) and entry.get("pages") != refs:
         # Dependents were derived from the superseded response; drop them in the same write.

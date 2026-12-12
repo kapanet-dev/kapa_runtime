@@ -745,3 +745,71 @@ def test_new_builds_use_edition_2_and_verify_accepts_both_editions(tmp_path):
             entry["sha256"] = sha256((edition1 / "README.md").read_bytes()).hexdigest()
     (edition1 / "manifests/release.json").write_bytes(c.json_bytes(manifest))
     b.build(weekly_raw, edition1, verify=True, land_raw=tmp_path / "land")
+
+
+# --- unstable pagination: whole-unit re-fetch, bounded ---------------------------------------
+
+class FlakyRone(FakeRone):
+    """For one table-month, the first ``bad`` fetches repeat a page-1 row on page 2 (one row lost)."""
+
+    def __init__(self, target, bad):
+        super().__init__()
+        self.target, self.bad, self.attempts = target, bad, 0
+
+    def get(self, url):
+        query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        if (query.get("STATBL_ID"), query.get("START_WRTTIME")) == self.target and query.get("pIndex") == "1":
+            self.attempts += 1
+        if (query.get("STATBL_ID"), query.get("START_WRTTIME")) == self.target and self.attempts <= self.bad:
+            self.override[self.target] = lambda rows: rows[:3] + rows[:1] + rows[4:]
+        else:
+            self.override.pop(self.target, None)
+        return super().get(url)
+
+
+def unit_page1_calls(fake, target):
+    return sum(1 for s, q in fake.calls if s == c.DATA and (q["STATBL_ID"], q["START_WRTTIME"]) == target
+               and q["pIndex"] == "1")
+
+
+def test_unstable_pages_are_refetched_whole_and_only_a_consistent_fetch_is_journaled(tmp_path):
+    collect(tmp_path, name="reference")
+    target = (ZONING, MONTHS[1])
+    fake = FlakyRone(target, bad=2)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+    assert unit_page1_calls(fake, target) == 3
+    assert result["requests"] == TOTAL_CALLS + 2 * pages_for(ZONING)  # retries count toward the cap
+    # Each retry waits RETRY_PAUSE_SECONDS instead of the usual 1 s spacing before its first call.
+    assert fake.time >= result["requests"] - 1 + 2 * (c.RETRY_PAUSE_SECONDS - 1)
+
+
+def test_exhausted_attempts_stop_naming_the_unit_and_a_rerun_retries_only_it(tmp_path):
+    collect(tmp_path, name="reference")
+    target = (ZONING, MONTHS[1])
+    fake = FlakyRone(target, bad=c.PAGE_ATTEMPTS)
+    with pytest.raises(c.PageInstability, match=f"{ZONING}-m{MONTHS[1]}"):
+        collect(tmp_path, fake)
+    assert unit_page1_calls(fake, target) == c.PAGE_ATTEMPTS
+    units = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))["units"]
+    assert f"{ZONING}-m{MONTHS[1]}" not in units and f"{ZONING}-m{MONTHS[0]}" in units
+    done = len(fake.calls)
+    _, result = collect(tmp_path, fake)  # The source settled: only the failed unit and later ones.
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+    fetched = {(q["STATBL_ID"], q["START_WRTTIME"]) for s, q in fake.calls[done:] if s == c.DATA}
+    assert target in fetched and (ZONING, MONTHS[0]) not in fetched and not {(REGION, m) for m in MONTHS} & fetched
+
+
+def test_retry_that_does_not_fit_the_budget_stops_cleanly(tmp_path):
+    collect(tmp_path, name="reference")
+    target = (REGION, MONTHS[1])
+    fake = FlakyRone(target, bad=1)
+    # Cap 11: 3 metadata calls, the first month (budget 6, uses 2), the second month's failed attempt
+    # (budget 6, uses 2) = 7 calls; a retry needs its budget of 6 > 4 left: stop before calling.
+    _, result = collect(tmp_path, fake, cap=11)
+    assert result["complete"] is False and result["requests"] == 7
+    assert unit_page1_calls(fake, target) == 1
+    units = json.loads((tmp_path / ".land.partial" / "journal.json").read_text(encoding="utf-8"))["units"]
+    assert f"{REGION}-m{MONTHS[0]}" in units and f"{REGION}-m{MONTHS[1]}" not in units
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
