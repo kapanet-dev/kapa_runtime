@@ -28,7 +28,8 @@ _current = ContextVar('kapa_publish_meter', default=None)
 
 
 def _empty():
-    return dict(calls=0, metadata_calls=0, downloads=0, download_bytes=0, commits=0, cpu_seconds=0.0)
+    return dict(calls=0, metadata_calls=0, downloads=0, download_bytes=0, commits=0,
+                logical_verifications=0, cpu_seconds=0.0)
 
 
 class Meter:
@@ -54,6 +55,9 @@ class Meter:
         counters = self.stages[self._stack[-1]]
         counters['downloads'] += 1
         counters['download_bytes'] += size
+
+    def logical(self):
+        self.stages[self._stack[-1]]['logical_verifications'] += 1
 
     def snapshot(self):
         self._charge()
@@ -81,6 +85,13 @@ def metering():
         yield meter
     finally:
         _current.reset(token)
+
+
+def logical_verification():
+    """Count one full S logical (row-level) verification in the active stage."""
+    meter = _current.get()
+    if meter is not None:
+        meter.logical()
 
 
 @contextmanager

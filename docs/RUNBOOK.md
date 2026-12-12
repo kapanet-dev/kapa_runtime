@@ -1087,11 +1087,17 @@ remote state file by file:
 - A non-migration publication verifies each destination commit once (staging with
   its selected envelope, public with its final envelope); `verify` receives the
   ledger owner evidence of the commit's current paths only.
+- Within one invocation ([ADR-0016](adr/0016-invocation-plan-and-proof-reuse.md)):
+  the delta plan is decided from pinned parent LFS/Xet metadata and computed once
+  (the commit reuses it; bytes only for non-LFS, withdrawal and immutable-conflict
+  paths); the S row-level proof runs once per bound content (twice per
+  publication); each commit's tree and metadata are read once per writer; the
+  parent baseline proves unchanged LFS paths from its trusted manifest.
 - The `published` result of `publish-batch`/`migrate-layout-s --apply` carries
   `metrics`: per stage (`A_parent_baseline`, `B_preview_delta`, `C_commit`,
   `D_adopt`, `E_verify`, `other`, `total`) the Hub calls, metadata calls,
-  downloads, downloaded bytes, commits and CPU seconds of that invocation. It is
-  measurement only.
+  downloads, downloaded bytes, commits, S logical verifications and CPU seconds
+  of that invocation. It is measurement only.
 
 A moved head, foreign commit, different inventory or missing receipt keeps the
 previous behaviour: `destination_head_changed`/operator review, or full adoption.

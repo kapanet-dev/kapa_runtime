@@ -360,3 +360,13 @@ def test_layout_s_publish_profile(migration, monkeypatch, size):
     assert stages['D_adopt']['downloads'] == 2 * (len(set(result['changed']) | set(result['non_lfs'])) + samples)
     assert stages['E_verify']['downloads'] == 2 * samples
     assert stages['D_adopt']['downloads'] < 2 * n
+    # ADR-0016 (publish-speedup PR2 targets). New bytes are read once at EACH
+    # destination commit (ADR-0011 item 2), so the download target applies per
+    # destination: Δ + 20. Metadata: ⌈N/100⌉ batches at each parent and each new
+    # commit plus a bounded constant. The S row-level proof runs once per content.
+    batches = -(-n // 100)
+    assert stages['total']['metadata_calls'] <= 4 * batches + 40
+    assert stages['total']['downloads'] <= 2 * (delta + 20)
+    assert stages['total']['logical_verifications'] == 2
+    assert stages['C_commit']['downloads'] == 0
+    assert stages['A_parent_baseline']['downloads'] <= 2 * (samples + len(result['non_lfs']) + 1)

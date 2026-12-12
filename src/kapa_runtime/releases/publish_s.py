@@ -91,7 +91,16 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
     for m in reversed(manifests):
         candidate = copy.deepcopy(m)
         candidate['hugging_face_revisions'] = [dict(repo_id=writer.repo_id, commit_sha=head)]
-        report = writer.verify(head, candidate, cache, previous_files=retained, evidence_store=store)
+        trusted = retained
+        if m['schema_version'] == s.RELEASE:
+            # ADR-0016 item 6 (as ADR-0015 item 4 for destination commits): the
+            # trusted, ledger-digest-bound S manifest is owner evidence for its
+            # own current paths, so unchanged LFS paths use the pinned-metadata
+            # shortcut (bytes rehashed locally, K forced samples) instead of a
+            # download every day. Its own entries never add retained demands.
+            trusted = [*retained, *(dict(f, data_schema_version=m['data_schema_version'])
+                                    for f in s.inventory(m))]
+        report = writer.verify(head, candidate, cache, previous_files=trusted, evidence_store=store)
         if report.passed:
             payloads = {}
             for name, sha, version in report.verified_inventory:
@@ -293,6 +302,14 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
               withdrawal=False, withdrawal_queue=None, superseded=()):
     options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration, withdrawal=withdrawal,
                    withdrawal_queue=withdrawal_queue, superseded=superseded)
+    # Successful row-level S verifications of the same bound content are not
+    # repeated within this invocation (local, parents, staging, public).
+    with s.verification_memo():
+        return _publish_s_metered(settings, store, options)
+
+
+def _publish_s_metered(settings, store, options):
+    dry_run = options['dry_run']
     if not dry_run:
         # Measurement only (publish-speedup PR0): per-stage Hub calls, downloads,
         # bytes and CPU time of this invocation, including any forward repair.
@@ -370,6 +387,9 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
     staging, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
     metrics.counted(staging)
     metrics.counted(public)
+    # This invocation's commits are immutable and unique: reuse pinned tree,
+    # metadata, plans and receipt-served attributes per commit (ADR-0016).
+    staging.reuse_pinned_reads = public.reuse_pinned_reads = True
     staging.verification_session = public.verification_session
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')

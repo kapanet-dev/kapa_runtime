@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 from urllib.parse import quote, quote_plus, unquote_to_bytes
 
@@ -460,14 +461,40 @@ class _HubWriter:
         self.repo_id = f"{namespace}/{repo_name}"
         self.secret_values = lambda: loaded_secrets
         self.verification_session = verification_session
+        # Per-(repo, commit) caches for this writer's invocation only (design
+        # g3). A commit is immutable, so its tree and expanded metadata do not
+        # change; independent re-reads on a mismatch still bypass the cache.
+        # Enabled only by an S publication invocation (publish_s): other
+        # writers keep re-reading every commit exactly as before.
+        self.reuse_pinned_reads = False
         self._path_infos = {}
+        self._trees = {}
+        # Delta plans computed in this invocation (design b), keyed by the
+        # immutable parent commit and the exact frozen inventory (_plan_key).
+        self._plans = {}
+
+    def _list_files(self, sha, *, fresh=False):
+        """Pinned tree listing; a well-formed listing of a full SHA is cached."""
+        if not fresh and self.reuse_pinned_reads and isinstance(sha, str) and sha in self._trees:
+            return list(self._trees[sha])
+        values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+        # An independent confirming read never replaces the first listing.
+        if (not fresh and self.reuse_pinned_reads and isinstance(sha, str) and SHA.fullmatch(sha)
+                and isinstance(values, list)
+                and all(isinstance(n, str) for n in values) and len(set(values)) == len(values)):
+            self._trees[sha] = tuple(values)
+        return values
 
     def _prefetch_metadata(self, revision, names):
-        """Batch expanded metadata at one pinned commit; incomplete replies fall back."""
+        """Batch expanded metadata at one pinned commit; incomplete replies fall back.
+
+        Entries already fetched for this exact commit are reused, not re-read.
+        """
         if not isinstance(revision, str) or not SHA.fullmatch(revision):
             raise PublishError('Pinned metadata revision required')
-        self._path_infos = {}
-        names = sorted(set(names))
+        if not self.reuse_pinned_reads:
+            self._path_infos = {}
+        names = sorted({n for n in names if (revision, n) not in self._path_infos})
         for start in range(0, len(names), 100):
             chunk = names[start:start + 100]
             try:
@@ -487,6 +514,31 @@ class _HubWriter:
             cache_dir=cache_dir, token=self._read_token, expected_sha256=digest,
             verification_session=self.verification_session, unchanged=unchanged,
             _path_info=self._path_infos.get((revision, name)), _force_download=full_download)
+
+    def _attributes(self, revision, cache_dir, store):
+        """Read ``.gitattributes`` at a pinned commit (design g4).
+
+        When the ledger already binds this repository's attributes digest, the
+        read carries it as the expected SHA-256 so an exact-commit download
+        receipt can serve a repeated read. ``.gitattributes`` has no LFS proof,
+        so the first read at every commit is still a download. Callers keep
+        binding the actual digest, so a different file still refuses.
+        """
+        expected = None
+        if store is not None and self.reuse_pinned_reads:
+            try:
+                alias = historical_hf_repo_alias(self.repo_id)
+                for identifier in (self.repo_id,) if alias is None else (self.repo_id, alias):
+                    evidence = store.repository_evidence(identifier)
+                    if isinstance(evidence, dict):
+                        expected = evidence.get('gitattributes_sha256')
+                        break
+            except Exception:
+                expected = None
+        if not isinstance(expected, str) or not re.fullmatch('[0-9a-f]{64}', expected):
+            return download_bytes(self.api, self.repo_id, '.gitattributes', revision=revision,
+                                  cache_dir=cache_dir, token=self._read_token)
+        return self._download('.gitattributes', revision, cache_dir, expected)
 
     @staticmethod
     def _same_file(prior, entry, version):
@@ -684,7 +736,7 @@ class _HubWriter:
         sha = getattr(info, "sha", None)
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full default-branch head SHA required")
-        remote = self.api.list_repo_files(self.repo_id, repo_type="dataset", revision=sha, token=self._read_token)
+        remote = self._list_files(sha)
         if not isinstance(remote, list) or len(set(remote)) != len(remote):
             raise PublishError("Complete remote inventory required")
         for name in remote:
@@ -805,10 +857,16 @@ class _HubWriter:
             self._inspect(body, name,
                           schema_version=(payload_versions or {}).get(name, self._journal_schema(body, name)))
         if expected_parent is not None:
+            # One head read (visibility and head == expected), then the pinned
+            # tree of that exact commit; no second repo_info (ADR-0016 item 7).
             self._require_head(expected_parent)
-        parent, remote = self._head_tree()
-        if expected_parent is not None and parent != expected_parent:
-            raise PublishError("Public baseline changed before promotion")
+            parent, remote = expected_parent, self._list_files(expected_parent)
+            if not isinstance(remote, list) or len(set(remote)) != len(remote):
+                raise PublishError("Complete remote inventory required")
+            for name in remote:
+                relative_path(name)
+        else:
+            parent, remote = self._head_tree()
         if _s_phase is not None:
             self._require_s_write(evidence_store, _s_phase, parent, payloads)
         else:
@@ -819,8 +877,7 @@ class _HubWriter:
             if ".gitattributes" in remote:
                 if evidence_store is None:
                     raise PublishError("Durable repository evidence required")
-                payload = download_bytes(self.api, self.repo_id, ".gitattributes",
-                    revision=parent, cache_dir=cache_dir, token=self._read_token)
+                payload = self._attributes(parent, cache_dir, evidence_store)
                 scan_secret_payload(payload, ".gitattributes", self.secret_values())
                 digest = hashlib.sha256(payload).hexdigest()
             if evidence_store is not None:
@@ -828,13 +885,17 @@ class _HubWriter:
         if delta:
             extra = {'_withdrawal': _withdrawal} if _withdrawal is not None else {}
             operations, _ = self._delta_plan(payloads, parent, cache_dir, tombstones,
-                                             folder_deletes=folder_deletes, _repair=_repair, **extra)
+                                             folder_deletes=folder_deletes, _repair=_repair,
+                                             _pinned_remote=remote, **extra)
         else:
             operations = [CommitOperationDelete(path_in_repo=name) for name in remote
                           if name not in payloads and not (preserve_attributes and name == ".gitattributes")]
             operations.extend(CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
                               for name, payload in sorted(payloads.items()))
-        self._private()
+        if not delta:
+            self._private()
+        # A delta write re-checks head and visibility with _require_head(parent)
+        # below, before any acknowledgement is persisted or a commit is sent.
         if delta and not operations:
             self._require_head(parent)
             return parent  # no request to acknowledge
@@ -849,10 +910,36 @@ class _HubWriter:
         return result.oid
 
     def _delta_plan(self, payloads, parent, cache_dir, tombstones=(), *, folder_deletes=None,
-                    preview_tree=None, _repair=None, _withdrawal=None):
+                    preview_tree=None, _repair=None, _withdrawal=None, _pinned_remote=None):
+        """Plan the delta from the pinned ``parent`` tree to ``payloads``.
+
+        Design (b): a path with valid pinned parent LFS/Xet metadata is unchanged
+        exactly when the parent SHA-256 and size equal the new payload's, so no
+        parent bytes are read. Paths without LFS proof, withdrawal-authorized
+        paths and an immutable-path conflict are still decided by bytes. The
+        decision for an ordinary plan is remembered for this invocation, keyed
+        by the immutable parent commit and the exact inventory; upload
+        operations are always rebuilt from the current payloads.
+        """
         repair_valid = (type(_repair) is _SRepairIntent and _repair.matches(self.repo_id, parent, payloads))
         if _repair is not None and not repair_valid:
             raise PublishError('Frozen repair authority required')
+        memo = None
+        if (self.reuse_pinned_reads and preview_tree is None and _repair is None and _withdrawal is None
+                and self._restoration is None and isinstance(parent, str) and SHA.fullmatch(parent)):
+            memo = self._plan_key(parent, payloads, tombstones, folder_deletes)
+        plan = self._plans.get(memo) if memo is not None else None
+        if plan is not None:
+            if _pinned_remote is None:
+                self._require_head(parent)
+                revision, remote = self._head_tree()
+                if revision != parent:
+                    raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
+            else:
+                remote = _pinned_remote  # The caller has just required head == parent.
+            if tuple(sorted(remote)) == plan['remote']:
+                operations = self._plan_operations(payloads, plan)
+                return operations, self._plan_counts(payloads, plan, operations, folder_deletes)
         self._require_head(parent)
         revision, remote = self._head_tree()
         if revision != parent:
@@ -869,30 +956,40 @@ class _HubWriter:
         if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
                 not set(_withdrawal.changes) <= set(remote) & payloads.keys()):
             raise PublishError('Withdrawal baseline lacks an authorized pack')
-        operations = []
+        changed = []
         changed_bytes = 0
-        self._prefetch_metadata(parent, set(payloads).intersection(remote))
+        if preview_tree is None:
+            self._prefetch_metadata(parent, set(payloads).intersection(remote))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
             body = fp.read(payload)
             self._inspect(body, name, schema_version=self._journal_schema(body, name))
             if name in remote:
-                previous = (preview_tree[name] if preview_tree is not None else
-                            self._download(name, parent, cache_dir, fp.identity(payload)[1],
-                                           unchanged=True))
+                size, digest = fp.identity(payload)
                 authorized = _withdrawal is not None and name in _withdrawal.changes
-                if authorized and not _withdrawal.allows(self.repo_id, parent, name, previous, payload):
-                    raise PublishError('Withdrawal pack differs from pinned transition')
-                if fp.equal(previous, payload):
-                    continue
+                decided = (None if preview_tree is not None or authorized else
+                           self._lfs_changed(parent, name, size, digest))
+                if decided is False:
+                    continue  # Pinned parent SHA-256 and size equal the frozen payload.
+                if decided is None:
+                    previous = (preview_tree[name] if preview_tree is not None else
+                                self._download(name, parent, cache_dir, digest, unchanged=True))
+                    if authorized and not _withdrawal.allows(self.repo_id, parent, name, previous, payload):
+                        raise PublishError('Withdrawal pack differs from pinned transition')
+                    if fp.equal(previous, payload):
+                        continue
                 if (self._restoration is None and not repair_valid and not authorized and
                         name.startswith(('data/observations/', 'data/releases/'))):
+                    if decided is True:
+                        # Refusal keeps its byte evidence: confirm the conflict
+                        # with the pinned parent bytes, exactly as before.
+                        previous = self._download(name, parent, cache_dir, digest, unchanged=True)
+                        if fp.equal(previous, payload):
+                            continue
                     raise PublishError("Immutable path conflict")
             changed_bytes += fp.identity(payload)[0]
-            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
-            if isinstance(payload, fp.FilePayload) and (operation.upload_info.size, operation.upload_info.sha256.hex()) != fp.identity(payload):
-                raise PublishError('Publication source changed', reason='local_scan')
-            operations.append(operation)
+            changed.append(name)
+        deletes = []
         covered = set()
         for prefix, descendants in sorted((folder_deletes or {}).items()):
             # Prefix deletion is exceptional layout retirement, not withdrawal.
@@ -905,13 +1002,61 @@ class _HubWriter:
             for name in actual:
                 self._scan_path(name)
             covered.update(actual)
-            operations.append(CommitOperationDelete(path_in_repo=prefix, is_folder=True))
+            deletes.append((prefix, True))
         for name in sorted(removed - covered):
             self._scan_path(name)
-            operations.append(CommitOperationDelete(path_in_repo=name))
+            deletes.append((name, False))
+        plan = dict(remote=tuple(sorted(remote)), changed=tuple(changed), deletes=tuple(deletes),
+                    changed_bytes=changed_bytes)
+        operations = self._plan_operations(payloads, plan)
         allowed = _withdrawal.paths if _withdrawal is not None else _repair.paths if repair_valid else None
         if allowed is not None and not {op.path_in_repo for op in operations} <= allowed:
             raise PublishError('Withdrawal delta exceeds its physical scope', reason='layout_s_unowned_path')
+        counts = self._plan_counts(payloads, plan, operations, folder_deletes)
+        if memo is not None:
+            self._plans[memo] = plan
+        return operations, counts
+
+    def _plan_key(self, parent, payloads, tombstones, folder_deletes):
+        # None and {} plan the same operations; caps are re-applied per call.
+        folders = sorted((prefix, sorted(paths)) for prefix, paths in (folder_deletes or {}).items())
+        body = json.dumps([self.repo_id, parent, sorted(fp.hashes(payloads).items()),
+                           sorted(tombstones), folders], separators=(',', ':'))
+        return hashlib.sha256(body.encode()).hexdigest()
+
+    def _lfs_changed(self, revision, name, size, digest):
+        """True/False from valid pinned LFS/Xet metadata; None means read bytes."""
+        info = self._path_infos.get((revision, name))
+        lfs = getattr(info, 'lfs', None)
+        if info is None or lfs is None:
+            return None
+        oid = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
+        lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+        info_size = getattr(info, 'size', None)
+        if (type(info_size) is not int or not isinstance(oid, str) or not re.fullmatch('[0-9a-f]{64}', oid)
+                or lfs_size is not None and lfs_size != info_size):
+            return None
+        if oid != digest:
+            return True
+        return False if info_size == size else None  # Contradictory: decide by bytes.
+
+    @staticmethod
+    def _plan_operations(payloads, plan):
+        operations = []
+        for name in plan['changed']:
+            payload = payloads[name]
+            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=fp.upload(payload))
+            if isinstance(payload, fp.FilePayload) and (operation.upload_info.size, operation.upload_info.sha256.hex()) != fp.identity(payload):
+                raise PublishError('Publication source changed', reason='local_scan')
+            operations.append(operation)
+        for path, folder in plan['deletes']:
+            operations.append(CommitOperationDelete(path_in_repo=path, is_folder=True) if folder
+                              else CommitOperationDelete(path_in_repo=path))
+        return operations
+
+    @staticmethod
+    def _plan_counts(payloads, plan, operations, folder_deletes):
+        changed_bytes = plan['changed_bytes']
         is_s = folder_deletes is not None or any(n.startswith(('data/current/', 'data/releases/', 'manifests/selection/')) for n in payloads)
         if is_s:
             from .layout_s import MAX_BYTES, MAX_OPS
@@ -932,7 +1077,7 @@ class _HubWriter:
         counts = dict(bytes=changed_bytes, ops=len(operations), files=len(payloads))
         if is_s and len(payloads) >= 60_000:
             counts['warnings'] = ['layout_s_tree_near_limit']
-        return operations, counts
+        return counts
 
     def _verify_inventory(self, sha, payloads, cache_dir):
         return self._check_inventory(sha, payloads, cache_dir, inspect_content=True)
@@ -965,7 +1110,7 @@ class _HubWriter:
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full restoration revision required")
-        values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+        values = self._list_files(sha)
         if (not isinstance(values, list) or not all(isinstance(n, str) for n in values)
                 or len(set(values)) != len(values) or set(values) != set(payloads)):
             return self._verify_inventory_bytes(sha, payloads, cache_dir)
@@ -1006,16 +1151,22 @@ class _HubWriter:
         self._private()
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full restoration revision required")
-        def tree():
-            values = self.api.list_repo_files(self.repo_id, repo_type='dataset', revision=sha, token=self._read_token)
+        def tree(fresh=False):
+            # The first listing may come from this invocation's pinned cache; the
+            # confirming re-read on a mismatch is always an independent request.
+            values = self._list_files(sha, fresh=fresh)
             if (not isinstance(values, list) or not all(isinstance(n, str) for n in values)
                     or len(set(values)) != len(values)):
                 raise PublishError('Inventory read incomplete', reason='hub_metadata_invalid')
             return tuple(sorted(relative_path(n) for n in values))
         expected_tree = tuple(sorted(payloads))
+        cached = sha in self._trees
         remote = tree()
+        if remote != expected_tree and cached:
+            # A mismatch is concluded only from two reads made for this check.
+            remote = tree(fresh=True)
         if remote != expected_tree:
-            confirmed = tree()
+            confirmed = tree(fresh=True)
             if confirmed != remote:
                 raise PublishError('Independent inventory reads disagree', reason='layout_s_read_inconsistent')
             raise InventoryMismatch('Restoration inventory mismatch', repo_id=self.repo_id, commit_sha=sha, confirmed=True)
@@ -1085,6 +1236,11 @@ class _HubWriter:
                                       unchanged=prior.get(name) == {bound[name]})
             return download_bytes(self.api, self.repo_id, name, revision=commit_sha,
                                   cache_dir=cache_dir, token=self._read_token)
+        if is_s:
+            # One batched metadata read for the whole bound S inventory serves the
+            # selection resolver and the file checks below (design g3).
+            from .layout_s import inventory as s_inventory
+            self._prefetch_metadata(commit_sha, [r['path'] for r in s_inventory(m)])
         try:
             selected = resolve_snapshot_inventory(m, load)
             selected = selected + [dict(path=r['path'], sha256=r['sha256'], rows=0)
@@ -1121,8 +1277,7 @@ class _HubWriter:
                         raise PublishError("Ambiguous retained path ownership")
                     retained[name] = [entry]
             allowed = current_paths | set(retained) | {".gitattributes"}
-            remote = self.api.list_repo_files(self.repo_id, repo_type="dataset",
-                                              revision=commit_sha, token=self._read_token)
+            remote = self._list_files(commit_sha)
             if not isinstance(remote, list):
                 raise PublishError("Complete remote inventory required")
             tree_enumerated = True
@@ -1138,9 +1293,7 @@ class _HubWriter:
                 raise PublishError("Tree enumeration required before attribute binding")
             digest = None
             if ".gitattributes" in remote:
-                payload = download_bytes(self.api, self.repo_id, ".gitattributes",
-                                                     revision=commit_sha, cache_dir=cache_dir,
-                                                     token=self._read_token)
+                payload = self._attributes(commit_sha, cache_dir, evidence_store)
                 scan_secret_payload(payload, ".gitattributes", self.secret_values())
                 digest = hashlib.sha256(payload).hexdigest()
                 inventory[".gitattributes"] = (digest, m["data_schema_version"])
