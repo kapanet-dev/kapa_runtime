@@ -103,15 +103,19 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
         report = writer.verify(head, candidate, cache, previous_files=trusted, evidence_store=store)
         if report.passed:
             payloads = {}
-            for name, sha, version in report.verified_inventory:
-                body = writer._download(name, head, cache, sha, unchanged=True)
-                p._require(hashlib.sha256(body).hexdigest() == sha, 'layout_s_baseline_changed')
-                writer._inspect(body, name, schema_version=version)
-                if source_spool is None:
-                    payloads[name] = body
-                else:
-                    entry = source_spool.put(body)
-                    payloads[name] = fp.FilePayload(source_spool.root / sha, entry['size'], sha)
+            versions = {name: version for name, _, version in report.verified_inventory}
+            with writer._downloads([(name, head, sha, True, False)
+                                    for name, sha, _ in report.verified_inventory], cache) as fetched:
+                for (name, _, sha, *_), result in fetched:
+                    version = versions[name]
+                    body = result()
+                    p._require(hashlib.sha256(body).hexdigest() == sha, 'layout_s_baseline_changed')
+                    writer._inspect(body, name, schema_version=version)
+                    if source_spool is None:
+                        payloads[name] = body
+                    else:
+                        entry = source_spool.put(body)
+                        payloads[name] = fp.FilePayload(source_spool.root / sha, entry['size'], sha)
             writer._require_head(head)
             return payloads, head, retained
     p._require(not manifests and set(remote) <= {'.gitattributes'}, 'layout_s_baseline_unverified')

@@ -19,6 +19,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 import os
+import threading
 import time
 
 STAGES = ('A_parent_baseline', 'B_preview_delta', 'C_commit', 'D_adopt', 'E_verify', 'other')
@@ -37,6 +38,8 @@ class Meter:
         self.stages = {name: _empty() for name in STAGES}
         self._stack = ['other']
         self._mark = time.process_time()
+        # Fetch-only download workers count transfers from other threads.
+        self._lock = threading.Lock()
 
     def _charge(self):
         now = time.process_time()
@@ -44,17 +47,19 @@ class Meter:
         self._mark = now
 
     def call(self, name):
-        counters = self.stages[self._stack[-1]]
-        counters['calls'] += 1
-        if name in _METADATA:
-            counters['metadata_calls'] += 1
-        elif name == 'create_commit':
-            counters['commits'] += 1
+        with self._lock:
+            counters = self.stages[self._stack[-1]]
+            counters['calls'] += 1
+            if name in _METADATA:
+                counters['metadata_calls'] += 1
+            elif name == 'create_commit':
+                counters['commits'] += 1
 
     def downloaded(self, size):
-        counters = self.stages[self._stack[-1]]
-        counters['downloads'] += 1
-        counters['download_bytes'] += size
+        with self._lock:
+            counters = self.stages[self._stack[-1]]
+            counters['downloads'] += 1
+            counters['download_bytes'] += size
 
     def logical(self):
         self.stages[self._stack[-1]]['logical_verifications'] += 1

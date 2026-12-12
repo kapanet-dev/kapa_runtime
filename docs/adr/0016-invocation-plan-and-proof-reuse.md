@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# ADR-0016: Reuse one invocation's delta plan, logical proof and pinned metadata
+# ADR-0016: Reuse one invocation's delta plan, logical proof and pinned metadata; fetch-only parallel downloads
 
 > **적용 범위:** S 레이아웃 게시 한 번 안에서 같은 부모 커밋·같은 동결 인벤토리의 delta 계획, 같은 내용의 S 논리(행 단위) 검증, 같은 고정 커밋의 트리·메타데이터를 다시 계산하거나 다시 읽지 않는 설계다.
 >
@@ -96,6 +96,23 @@ found redundant work in one invocation:
 8. **Scope.** Items 2–5 apply to writers of an S publication invocation
    (`publish_s` enables them); every other writer re-reads each commit as
    before.
+9. **Fetch-only parallel downloads (design c).** Sequential byte reads of many
+   files (cold cache, missing receipts, fresh-commit changed paths, full byte
+   comparison, retained/selected `verify` reads, baseline freeze) use a bounded
+   pool: `_HubWriter(..., download_workers=W)`, trusted Python configuration,
+   integer **1..8**, default **4** (`hf.DOWNLOAD_WORKERS`). Only
+   `hf_hub_download` runs on workers. The pinned size preflight, receipt lookup,
+   bounded no-follow read, SHA-256, receipt and ledger write (SQLite is not
+   shared across threads), inspection and every decision run on the calling
+   thread in request order, so outcomes, error codes and their order equal the
+   sequential path; transfers run at most 2W ahead. A 429 cancels queued
+   transfers, waits the response's Retry-After (0–60 s, otherwise it stops as
+   `hub_rate_limited`), and finishes the call one transfer at a time, retrying a
+   rate-limited file at most twice. `W=1` is exactly the previous sequential
+   path. `force_download=True` is kept (design g5 not adopted): the bounded read
+   already re-hashes every byte, but replacing it would let a stale Windows
+   snapshot copy stand in for a fresh transfer (see `_check_inventory`), so the
+   risk outweighs the saving now that unchanged files are not transferred.
 
 ## Trust argument
 
@@ -122,6 +139,10 @@ trusted process for the same immutable commit and the same hash-bound content.
 
 ## Validation
 
+`tests/test_parallel_fetch.py` (bounded configuration, four concurrent transfers
+under simulated latency for a ≥3× simulated cold-cache speedup, identical reports
+and error order when transfers complete out of order, receipts/ledger on the
+calling thread, 429 Retry-After with concurrency 1 and bounded retries),
 `tests/test_layout_s_speedup.py` (plan reuse with identical operations, no
 planning downloads, byte fallback without LFS metadata, immutable conflict
 still confirmed by bytes, logical proof count, metadata/tree reuse and fresh
