@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from . import file_payload as fp, layout_s as s
+from . import file_payload as fp, layout_s as s, metrics
 from .batch import _save, _load, _envelope, _commit, _check_replay_targets, record_verified
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
                  _verify_s_baseline, _error_reason, _s_withdrawal_intent)
@@ -67,6 +67,11 @@ def _require_migration_origin(settings, store, producer, staging, public):
 
 def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
     """Verify the whole pinned tree against trusted current + retained ownership."""
+    with metrics.stage('A_parent_baseline'):
+        return _baseline_body(settings, store, writer, pinned=pinned, source_spool=source_spool)
+
+
+def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
     from .. import pipeline as p
     head, remote = writer._head_tree()
     retained = p._previous_repo_files(settings, store, writer.repo_id)
@@ -289,7 +294,14 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration, withdrawal=withdrawal,
                    withdrawal_queue=withdrawal_queue, superseded=superseded)
     if not dry_run:
-        return _publish_s(settings, store, **options)
+        # Measurement only (publish-speedup PR0): per-stage Hub calls, downloads,
+        # bytes and CPU time of this invocation, including any forward repair.
+        outer = metrics._current.get() is None
+        with metrics.metering() as meter:
+            result = _publish_s(settings, store, **options)
+        if outer and isinstance(result, dict) and result.get('state') == 'published':
+            result = {**result, 'metrics': meter.snapshot()}
+        return result
     from ..storage.parquet import _safe_path
     cache = settings.cache_dir
     _safe_path(cache)
@@ -356,6 +368,8 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                        'layout_s_producer_untrusted')
     p._require(a._terms(p._policy(settings)) == m['quality']['terms_evidence'], 'terms_changed_rebuild_required')
     staging, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
+    metrics.counted(staging)
+    metrics.counted(public)
     staging.verification_session = public.verification_session
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')
@@ -433,12 +447,14 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             tombstones = sorted(set(old) - set(target))
             extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent_sha, proof,
                      preview=True, paths=withdrawal_paths)} if withdrawal else {}
-            _, counts = writer._delta_plan(target, parent_sha, cache, tombstones, folder_deletes={}, **extra)
+            with metrics.stage('B_preview_delta'):
+                _, counts = writer._delta_plan(target, parent_sha, cache, tombstones, folder_deletes={}, **extra)
             cleanup = None
             if migration:
                 phase_retired = sorted(set(target) - set(payloads))
-                _, cleanup = writer._delta_plan(payloads, parent_sha, cache, phase_retired,
-                    folder_deletes=_folders(phase_retired), preview_tree=target)
+                with metrics.stage('B_preview_delta'):
+                    _, cleanup = writer._delta_plan(payloads, parent_sha, cache, phase_retired,
+                        folder_deletes=_folders(phase_retired), preview_tree=target)
             plans[phase] = dict(add=counts, cleanup=cleanup) if migration else counts
         tag_heads = {phase: _retired_tag_head(settings, store, writer, parent, old, cache)
                      for phase, writer, parent, old in (('staging', staging, stage_parent, stage_old),
@@ -506,6 +522,10 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             journal[phase + '_tagged'] = True
             _save(store, job_id, journal)
     def checked(writer, sha, envelope, expected, retained=()):
+        with metrics.stage('E_verify'):
+            return _checked(writer, sha, envelope, expected, retained)
+
+    def _checked(writer, sha, envelope, expected, retained):
         phase = 'staging' if writer.repo_id == staging.repo_id else 'public'
         try:
             report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)

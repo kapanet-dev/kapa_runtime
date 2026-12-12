@@ -11,6 +11,7 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
+from . import metrics
 from .hf import PublishError, InventoryMismatch, _error_reason, _verified_promotion
 from .manifest import SHA, dumps_manifest, historical_hf_revision, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
@@ -90,6 +91,13 @@ def record_verified(store, job, journal, phase, writer, sha, payloads, report):
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
             sleep=time.sleep, repair=None, withdrawal=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
+    with metrics.stage('C_commit'):
+        return _commit_body(store, job, journal, phase, writer, payloads, parent, cache, guard, intent=intent,
+                            sleep=sleep, repair=repair, withdrawal=withdrawal)
+
+
+def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
+                 sleep=time.sleep, repair=None, withdrawal=None):
     record = journal[phase]
     is_s = journal.get('kind') == 'layout-s'
     def stop(reason):
@@ -100,6 +108,10 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
     if record.get('parent') != parent:
         stop('commit_parent_changed')
     def adopt(head):
+        with metrics.stage('D_adopt'):
+            return _adopt(head)
+
+    def _adopt(head):
         prior = record.get('sha') or record.get('damaged_sha')
         if is_s and not prior and not writer._proves_attempt(head, parent, record.get('markers', [record.get('marker')])):
             stop('unacknowledged_foreign_head')
@@ -174,7 +186,8 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             current, _ = writer._head_tree()
             if current == parent and not record.get('attempted') and sha == parent:
                 # Local delta planner made no HTTP commit call.
-                writer._verify_inventory_bytes(parent, payloads, cache)
+                with metrics.stage('D_adopt'):
+                    writer._verify_inventory_bytes(parent, payloads, cache)
             elif current != parent and record.get('attempted'):
                 # Even a successful SDK return can be an elided CAS or stale
                 # response. Reconcile the actual head exactly as on ambiguity.
