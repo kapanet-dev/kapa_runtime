@@ -3,12 +3,20 @@
 from hashlib import file_digest
 from pathlib import Path
 import re
+from kapa_runtime.dataset_card import LICENSE_SCOPE_KAPA
 from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
 
 
-# (namespace, legacy license). No other template is eligible for recovery.
-CARD_EDITIONS = (("kapanet-dev", False), ("kapanet-dev", True), ("pacappkor", True))
+# Card template keyword arguments, newest first. The first edition renders new
+# cards; the rest reproduce already-published cards byte-exactly for recovery and
+# verification. No other template is eligible for recovery.
+CARD_EDITIONS = (
+    {"namespace": "kapanet-dev"},  # organization named KAPANET-DEV in the license scope
+    {"namespace": "kapanet-dev", "license_scope": LICENSE_SCOPE_KAPA},  # published before the KAPANET-DEV wording
+    {"namespace": "kapanet-dev", "legacy_license": True},
+    {"namespace": "pacappkor", "legacy_license": True},
+)
 
 
 def read_existing_card(root: Path) -> bytes | None:

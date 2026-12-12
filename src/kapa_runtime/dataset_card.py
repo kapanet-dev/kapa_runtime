@@ -3,7 +3,9 @@
 import re
 
 LICENSE_METADATA = 'license: agpl-3.0'
-LICENSE_SCOPE = 'KAPA의 수집·처리·스키마·매니페스트·카드는 AGPL-3.0-only입니다.'
+LICENSE_SCOPE = 'KAPANET-DEV의 수집·처리·스키마·매니페스트·카드는 AGPL-3.0-only입니다.'
+# Frozen wording of already-published stats cards; only for byte-exact recovery/verify.
+LICENSE_SCOPE_KAPA = 'KAPA의 수집·처리·스키마·매니페스트·카드는 AGPL-3.0-only입니다.'
 MOLIT_TERMS = (
     '원본 국토교통부 실거래가 공공데이터는 원천 이용조건(공공데이터포털 이용허락범위 / 출처 표시)을 따릅니다. '
     '[공공데이터포털 이용정책](https://www.data.go.kr/ugs/selectPortalPolicyView.do)을 확인하세요.'

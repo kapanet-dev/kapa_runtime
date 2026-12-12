@@ -9,8 +9,9 @@ from unittest.mock import Mock
 from huggingface_hub import DatasetCard
 import pytest
 
+from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
 from kapa_runtime.stats import card_commit, market, rone
-from kapa_runtime.stats.common import read_existing_card
+from kapa_runtime.stats.common import CARD_EDITIONS, read_existing_card
 from kapa_runtime.stats.rone_collect import TABLES, window
 from kapa_runtime.storage.metadata import MAX_METADATA_BYTES
 
@@ -43,7 +44,11 @@ def test_market_edition_card_golden():
     assert DatasetCard(card).data.license == 'agpl-3.0'
     assert 'https://www.data.go.kr/ugs/selectPortalPolicyView.do' in card
     assert '비공식 프로젝트입니다.' in card and 'not affiliated with or endorsed by HRDK' in card
-    assert sha256(market.readme_bytes(*args)).hexdigest() == 'f47fc7486e0cb1c9b0c05d9254cdfe09205b8c0ca22f072eb32739a19bbbdd58'
+    assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
+    assert sha256(market.readme_bytes(*args)).hexdigest() == 'e996a16905afcfe47187138c6344a1f41d1e2faa8ef5f6e1fcc3937a207d6f6d'
+    # The edition published with the KAPA wording stays byte-exact for recovery.
+    kapa = market.readme_bytes(*args, license_scope=LICENSE_SCOPE_KAPA)
+    assert sha256(kapa).hexdigest() == 'f47fc7486e0cb1c9b0c05d9254cdfe09205b8c0ca22f072eb32739a19bbbdd58'
     assert sha256(market.readme_bytes(*args, legacy_license=True)).hexdigest() == '5a383514ad8c6ce7f464e4f467c507c16ab68ec9603ad230fc3f32ae2a237144'
     original = market.readme(*args, namespace='pacappkor', legacy_license=True).replace('\n', '\r\n')
     assert sha256(original.encode()).hexdigest() == '409eaff2182a1485a1824f289bc20db5582ea0b4423542710825a1dd92c484dd'
@@ -98,7 +103,35 @@ def test_rone_edition_card_golden():
     assert DatasetCard(card).data.license == 'agpl-3.0'
     assert 'R-ONE 서비스이용약관 및 출처 표시' in card
     assert '비공식 프로젝트입니다.' in card and 'not affiliated with or endorsed by HRDK' in card
-    assert sha256(card.encode()).hexdigest() == 'f8b5934d7fb72b5f275fee427bf37b75e0a5445503b63a9ee94de88a15d255bd'
+    assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
+    assert sha256(card.encode()).hexdigest() == '93f5e922006e677f9bf7dd829dae85c5493a9167f53453decc70dc7bc2a49f0e'
+    kapa = rone.card(*args, license_scope=LICENSE_SCOPE_KAPA)
+    assert sha256(kapa.encode()).hexdigest() == 'f8b5934d7fb72b5f275fee427bf37b75e0a5445503b63a9ee94de88a15d255bd'
     assert sha256(rone.card(*args, legacy_license=True).encode()).hexdigest() == '3a2c128dad83f31b4f0db1a15dcbc9bc40e67f176d909816186ba0596203f5dd'
     original = rone.card(*args, namespace='pacappkor', legacy_license=True)
     assert sha256(original.encode()).hexdigest() == '4ee1c2ea64b13153a7598b0e938ca6774bff769edbc1a5c3d5002dbf9465d8a9'
+
+
+def test_card_editions_new_first_and_kapa_wording_recoverable():
+    assert LICENSE_SCOPE.startswith('KAPANET-DEV의 ') and LICENSE_SCOPE_KAPA.startswith('KAPA의 ')
+    assert CARD_EDITIONS[0] == {'namespace': 'kapanet-dev'}
+    assert {'namespace': 'kapanet-dev', 'license_scope': LICENSE_SCOPE_KAPA} in CARD_EDITIONS[1:]
+
+
+@pytest.mark.parametrize('edition', CARD_EDITIONS, ids=lambda e: '-'.join(map(str, e.values())))
+def test_market_recovery_accepts_every_edition(edition, monkeypatch):
+    repo, source_sha, data_sha = card_commit.MARKET, 'a' * 40, 'b' * 40
+    selected = {('202610', '11680', 'sale'): {'fetched_at': '2026-11-01T00:00:00Z'}}
+    declared = set(selected) | {('202611', '11680', 'sale')}
+    monkeypatch.setattr(market, 'load_selection', Mock(return_value=('fixture', selected, {'declared': declared})))
+    counts = {'monthly_gu_sale.csv': 1, 'monthly_gu_rent.csv': 0, 'coverage.csv': 6275}
+    sale = ','.join(market.SALE) + '\r\n2026-10,11680,강남구,1,0,1,1,1,1,1\r\n'
+    rows = [['2026-10', '11680', '강남구', '1', '0', '1', '1', '1', '1', '1']]
+    args = source_sha, 'fixture', selected, rows, counts, '2026-11'
+    blobs = {'README.md': market.readme_bytes(*args, **edition),
+             'provenance.json': json.dumps(dict(source_revision=source_sha, source_release='fixture',
+                                                output_csv_rows=counts)).encode(),
+             'monthly_gu_sale.csv': sale.encode()}
+    commit = Mock(return_value='c' * 40)
+    card_commit.finish_card_commit(repo, data_sha, read_at=lambda r, v, p: blobs[p], commit=commit)
+    assert commit.call_args.args[1] == {'README.md': market.readme_bytes(*args, data_sha, **edition)}
