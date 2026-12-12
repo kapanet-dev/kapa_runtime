@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from . import file_payload as fp, layout_s as s
+from . import file_payload as fp, layout_s as s, metrics
 from .batch import _save, _load, _envelope, _commit, _check_replay_targets, record_verified
 from .hf import (PublishError, InventoryMismatch, _verified_promotion, _verified_s_overlay,
                  _verify_s_baseline, _error_reason, _s_withdrawal_intent)
@@ -67,6 +67,11 @@ def _require_migration_origin(settings, store, producer, staging, public):
 
 def _baseline(settings, store, writer, *, pinned=None, source_spool=None):
     """Verify the whole pinned tree against trusted current + retained ownership."""
+    with metrics.stage('A_parent_baseline'):
+        return _baseline_body(settings, store, writer, pinned=pinned, source_spool=source_spool)
+
+
+def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
     from .. import pipeline as p
     head, remote = writer._head_tree()
     retained = p._previous_repo_files(settings, store, writer.repo_id)
@@ -289,7 +294,14 @@ def publish_s(settings, store, *, job_id, manifest, root, dry_run=False, api=Non
     options = dict(job_id=job_id, manifest=manifest, root=root, dry_run=dry_run, api=api, migration=migration, withdrawal=withdrawal,
                    withdrawal_queue=withdrawal_queue, superseded=superseded)
     if not dry_run:
-        return _publish_s(settings, store, **options)
+        # Measurement only (publish-speedup PR0): per-stage Hub calls, downloads,
+        # bytes and CPU time of this invocation, including any forward repair.
+        outer = metrics._current.get() is None
+        with metrics.metering() as meter:
+            result = _publish_s(settings, store, **options)
+        if outer and isinstance(result, dict) and result.get('state') == 'published':
+            result = {**result, 'metrics': meter.snapshot()}
+        return result
     from ..storage.parquet import _safe_path
     cache = settings.cache_dir
     _safe_path(cache)
@@ -356,6 +368,8 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                        'layout_s_producer_untrusted')
     p._require(a._terms(p._policy(settings)) == m['quality']['terms_evidence'], 'terms_changed_rebuild_required')
     staging, public = p._publisher(settings, api, staging=True), p._publisher(settings, api)
+    metrics.counted(staging)
+    metrics.counted(public)
     staging.verification_session = public.verification_session
     cache = settings.cache_dir / (job_id + '-layout-s')
     spool = Spool(settings.state_db.parent / 'publication-spool')
@@ -433,12 +447,14 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             tombstones = sorted(set(old) - set(target))
             extra = {'_withdrawal': _s_withdrawal_intent(store, job_id, phase, writer, parent_sha, proof,
                      preview=True, paths=withdrawal_paths)} if withdrawal else {}
-            _, counts = writer._delta_plan(target, parent_sha, cache, tombstones, folder_deletes={}, **extra)
+            with metrics.stage('B_preview_delta'):
+                _, counts = writer._delta_plan(target, parent_sha, cache, tombstones, folder_deletes={}, **extra)
             cleanup = None
             if migration:
                 phase_retired = sorted(set(target) - set(payloads))
-                _, cleanup = writer._delta_plan(payloads, parent_sha, cache, phase_retired,
-                    folder_deletes=_folders(phase_retired), preview_tree=target)
+                with metrics.stage('B_preview_delta'):
+                    _, cleanup = writer._delta_plan(payloads, parent_sha, cache, phase_retired,
+                        folder_deletes=_folders(phase_retired), preview_tree=target)
             plans[phase] = dict(add=counts, cleanup=cleanup) if migration else counts
         tag_heads = {phase: _retired_tag_head(settings, store, writer, parent, old, cache)
                      for phase, writer, parent, old in (('staging', staging, stage_parent, stage_old),
@@ -505,10 +521,23 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             _tag(writer, journal[phase]['parent'], tag_head=journal.get('tag_heads', {}).get(phase))
             journal[phase + '_tagged'] = True
             _save(store, job_id, journal)
-    def checked(writer, sha, envelope, expected, retained=()):
+    parent_files = ([dict(f, data_schema_version=parent['data_schema_version']) for f in s.inventory(parent)]
+                    if parent['schema_version'] == s.RELEASE else [])
+
+    def checked(writer, sha, envelope, expected):
+        with metrics.stage('E_verify'):
+            return _checked(writer, sha, envelope, expected)
+
+    def _checked(writer, sha, envelope, expected):
         phase = 'staging' if writer.repo_id == staging.repo_id else 'public'
+        # Trusted owner evidence for exactly the paths this commit must hold
+        # (ADR-0015 item 4): the ledger owners plus the trusted S parent's
+        # complete inventory. Current paths may use the unchanged-file shortcut
+        # (hash, rows and schema must match), overlap-only paths stay required
+        # retained files, and paths the batch deleted are never demanded.
+        previous = [f for f in [*journal[phase + '_retained'], *parent_files] if f['path'] in expected]
         try:
-            report = writer.verify(sha, envelope, cache, previous_files=retained, evidence_store=store)
+            report = writer.verify(sha, envelope, cache, previous_files=previous, evidence_store=store)
         except Exception as exc:
             if isinstance(exc, PublishError) and exc.reason in TRANSIENT:
                 raise
@@ -583,8 +612,7 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                 stage_sha = _commit(store, job_id, journal, 'staging', staging, stage_overlap,
                     journal['staging']['parent'], cache, guard, withdrawal=withdrawal_authority('staging', staging))
             staged_overlap = _envelope(m, staging.repo_id, stage_sha, candidate_hash)
-            retained = [f for f in journal['staging_retained'] if f['path'] in set(stage_overlap) - set(payloads)]
-            report = checked(staging, stage_sha, staged_overlap, stage_overlap, retained)
+            report = checked(staging, stage_sha, staged_overlap, stage_overlap)
         else:
             stage_sha = cleanup_parent('staging')
         stage_final = stage_sha
@@ -596,7 +624,10 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
             stage_final = _commit(store, job_id, journal, 'staging_cleanup', staging, payloads,
                 stage_sha, cache, guard)
         staged = _envelope(m, staging.repo_id, stage_final, candidate_hash)
-        report = checked(staging, stage_final, staged, payloads)
+        if migration:
+            report = checked(staging, stage_final, staged, payloads)
+        # Otherwise the overlap IS the selected tree and stage_final == stage_sha:
+        # the pass above verified this exact envelope and recorded its receipt.
         def promotion_guard():
             guard()
             staging._require_head(stage_final)
@@ -615,9 +646,11 @@ def _publish_s(settings, store, *, job_id, manifest, root, dry_run, api, migrati
                 public_sha = _commit(store, job_id, journal, 'public', public, public_overlap,
                     journal['public']['parent'], cache, promotion_guard, intent=intent,
                     withdrawal=withdrawal_authority('public', public))
-            intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
-            retained = [f for f in journal['public_retained'] if f['path'] in set(public_overlap) - set(payloads)]
-            checked(public, public_sha, intermediate, public_overlap, retained)
+            if migration:
+                intermediate = _envelope(m, public.repo_id, public_sha, candidate_hash)
+                checked(public, public_sha, intermediate, public_overlap)
+            # A non-migration commit holds only the selected tree; the final
+            # envelope below is its single pass (same receipt as before).
         else:
             public_sha = cleanup_parent('public')
         if migration and public_repair and public_repair['target'] == 'selected':

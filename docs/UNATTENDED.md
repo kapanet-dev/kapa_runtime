@@ -374,7 +374,8 @@ uv run --locked kapa-runtime state push --config recovery.json
 
 Resuming the same S publication job is lossless for already verified remote state
 ([ADR-0014](adr/0014-resumable-publication-receipts.md)): a destination commit whose
-full verification passed is rechecked by tree plus pinned metadata, and files
+full verification passed is rechecked by tree plus pinned metadata (a fresh commit's
+unchanged paths are proven the same way from parent evidence, ADR-0015), and files
 already downloaded and hash-checked at an exact commit are served from the local
 cache or the publication spool. Keep `cache/verified-content`, `publication-spool`
 and the state ledger together when moving a pending job between machines; without

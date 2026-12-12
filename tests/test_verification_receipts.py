@@ -69,6 +69,26 @@ def test_contradictory_metadata_revokes_persisted_receipt(tmp_path):
         assert len(rows(store)) == 2
 
 
+def test_revocation_is_bound_to_the_disproven_digest(tmp_path):
+    # A caller expecting a different digest must not erase a receipt whose
+    # SHA-256 the pinned metadata does not contradict (ADR-0015 item 6).
+    api, files, sha = setup(tmp_path)
+    with StateStore(tmp_path / 'state.sqlite3') as store:
+        session = bound(tmp_path, store)
+        read_all(writer(api, tmp_path, session=session), sha, files, tmp_path / 'c')
+        before = rows(store)
+        name = 'data/a.json'
+        info = api.get_paths_info('owner/data', [name], repo_type='dataset', revision=sha, expand=True)[0]
+        assert session.read(('owner/data', sha, name, 'f' * 64), info) is None
+        assert rows(store) == before
+        # Metadata contradicting the receipted digest still revokes that receipt.
+        api.metadata_mode = 'tampered'
+        info = api.get_paths_info('owner/data', [name], repo_type='dataset', revision=sha, expand=True)[0]
+        digest = hashlib.sha256(files[name]).hexdigest()
+        assert session.read(('owner/data', sha, name, digest), info) is None
+        assert [r[2] for r in rows(store)] == ['data/b.json']
+
+
 def test_missing_cache_blob_uses_the_spool_then_downloads(tmp_path):
     api, files, sha = setup(tmp_path, 'missing')
     spool = Spool(tmp_path / 'publication-spool')

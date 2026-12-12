@@ -23,5 +23,6 @@
 | 0012 | [Simple S layout: immutable release packs, in-place migration, monthly current view (owner-selected; design only)](0012-xet-layout-v3.md) |
 | 0013 | [Sharded continuation-state packs](0013-state-bundle-sharding.md) |
 | 0014 | [Resumable publication: verified-pass and download receipts](0014-resumable-publication-receipts.md) |
+| 0015 | [Prove unchanged files of a fresh S commit from parent evidence](0015-parent-proven-unchanged-files.md) |
 
 근거는 저장소 코드·RUNBOOK·AGENTS·Git 이력과 2026-11-10 세션/구조 검토 및 PR #1 검토 기록, 2026-11-11 사용자 결정에 한정한다. 외부 오케스트레이터 기록은 출처 이름만 남기고 필요한 결론을 각 ADR에 담았으므로 읽기 위해 별도 workspace가 필요하지 않다. 대안과 재검토 조건은 현재 결정을 설명하는 기록이며 미래 기능의 구현 약속이 아니다.
