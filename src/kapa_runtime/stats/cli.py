@@ -25,21 +25,46 @@ def add_commands(commands):
                                help='명시한 런타임 설정의 <data_root>/cache에 검증된 원본 Parquet를 보관·재사용')
             else:
                 p.add_argument('--raw-dir', type=Path, required=True)
+                p.add_argument('--land-raw-dir', type=Path, help='월간 지가변동률 3종 비공개 스냅샷 (함께 게시할 때)')
                 if step == 'verify':
                     p.add_argument('--previous-raw-dir', type=Path, help='직전 52주 스냅샷과 대조')
+                    p.add_argument('--previous-land-raw-dir', type=Path, help='직전 지가변동률 스냅샷과 대조')
     p = sub.add_parser('rone-collect')
     p.add_argument('--end-week', required=True, help='두 표 모두 공표 완료된 ISO YYYYWW')
     p.add_argument('--max-calls', type=int, default=20, choices=range(8, 21))
     p.add_argument('--key-file', type=Path, help='RONE_API_KEY 미설정 시에만 사용할 로컬 파일')
     p.add_argument('--raw-dir', type=Path, help='새 비공개 디렉터리 (수집 시 필수, 중단 후 같은 값으로 재실행하면 이어서 수집)')
     p.add_argument('--dry-run', action='store_true')
+    p = sub.add_parser('rone-land-collect')
+    p.add_argument('--end-month', required=True, help='세 표 모두 공표 완료된 YYYYMM (시작은 동결 목록의 200501)')
+    p.add_argument('--max-calls', type=int, default=500, choices=range(1, 5001), metavar='1..5000',
+                   help='이번 실행의 호출 상한; 부족하면 완료하지 않고 멈추며 같은 명령으로 이어서 수집')
+    p.add_argument('--key-file', type=Path, help='RONE_API_KEY 미설정 시에만 사용할 로컬 파일')
+    p.add_argument('--raw-dir', type=Path, help='새 비공개 디렉터리 (수집 시 필수, 같은 값으로 재실행하면 이어서 수집)')
+    p.add_argument('--dry-run', action='store_true')
 
 
 def run(action, **args):
-    from . import market, rone, rone_collect
+    from . import market, rone, rone_collect, rone_land
 
     try:
-        if action == 'rone-collect':
+        if action == 'rone-land-collect':
+            end, cap = args['end_month'], args['max_calls']
+            now = datetime.now(timezone.utc)
+            rone_land.validate_end_month(end, now)
+            rone_collect.validate_cap(cap, (rone_land.MIN_CALLS, rone_land.MAX_CALLS))
+            if args['dry_run']:
+                result = {'plan': rone_land.plan(end)}
+            else:
+                raw = args['raw_dir']
+                if raw is None:
+                    raise ValueError('raw_dir_required')
+                files = {'rone': args['key_file']} if args['key_file'] is not None else {}
+                settings = RuntimeSettings(workspace=raw.parent, data_root=raw.parent, credential_files=files)
+                secret = load_secret('rone', settings)
+                client = rone_collect.Collector(secret, cap, cap_bounds=(rone_land.MIN_CALLS, rone_land.MAX_CALLS))
+                result = rone_land.collect(raw, end, client, now)
+        elif action == 'rone-collect':
             end, cap = args['end_week'], args['max_calls']
             now = datetime.now(timezone.utc)
             rone_collect.validate_end(end, now)
@@ -64,10 +89,14 @@ def run(action, **args):
             result = {'source_revision': report['source_revision'], 'output_csv_rows': report['output_csv_rows']}
         else:
             rows, ext = rone.build(args['raw_dir'], args['output_dir'], verify=action == 'rone-verify',
-                                   card_data_revision=args['card_data_revision'])
+                                   card_data_revision=args['card_data_revision'], land_raw=args.get('land_raw_dir'))
             result = {'rows': rows, 'format': ext}
             if previous := args.get('previous_raw_dir'):
                 result['window_changes'] = rone.compare_windows(previous, args['raw_dir'])
+            if previous_land := args.get('previous_land_raw_dir'):
+                if args.get('land_raw_dir') is None:
+                    raise ValueError('land_raw_dir_required')
+                result['land_changes'] = rone_land.compare(previous_land, args['land_raw_dir'])
     except UnsupportedReleaseSchema:
         result = {'error_code': 'unsupported_release_schema'}
     except CredentialError as exc:

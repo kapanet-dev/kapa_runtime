@@ -50,6 +50,26 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --output-dir "$out/ron
 - 빌드·검증은 수집 키나 네트워크 없이 같은 비공개 스냅샷을 읽는다. 전국·서울 각각 연속 52주, 표당 104행이다. 공개 파일은 두 `data/<표ID>/current.parquet`, `metadata/tables.json`, `README.md`, `manifests/release.json`이다. 매니페스트는 README를 포함한 파일의 SHA-256을 기록한다.
 - 이전 스냅샷이 있으면 `rone-verify`에 `--previous-raw-dir <이전 스냅샷>`을 추가한다. 결과의 `entered_rows`와 `expired_rows`는 창 이동, `revised_keys`는 겹치는 주차의 **값·결측 차이**다. 차이를 공식 정정으로 단정하지 말고 게시를 보류해 원표와 대조한다. 역행·공통 주차 없음·기준/분류 변경은 오류다. 창 안에서 기준이 개편되었다면 두 표의 소급 적용을 공식 근거로 확인한다.
 
+## R-ONE 월간 지가변동률 3종
+
+동결 목록 v0.1.0(`docs/data-targets/targets-0.1.0.json`)의 「(월) 지역별 지가변동률」(`A_2024_00903`), 「(월) 용도지역별 지가변동률」(`A_2024_00007`), 「(월) 이용상황별 지가변동률」(`A_2024_00008`)을 주기 `MM`, **200501부터 지정한 달까지 전체 지역·분류**로 수집한다. 항목은 변동률(`ITM_ID` 100001)만이며 지역별 표의 `누계`는 제외한다(동결 목록의 수록 범위). 단위는 %이고 지수가 아니므로 기준시점·기준값을 만들지 않는다. 메타데이터 헤더(`RPSTUI_NM`)가 비어 있거나 `%`·`지수` 이외(예: `기준시점 : …=100`)이면 지수 표로 보고 중단한다.
+
+세 표 모두 공표된 최신 달을 `$month`(예: `202610`)에 넣는다. 그 달이 KST 기준으로 끝났는지는 필요조건일 뿐 공표 근거가 아니다.
+
+```powershell
+kapa-runtime stats rone-land-collect --end-month $month --dry-run
+kapa-runtime stats rone-land-collect --end-month $month --max-calls 5000 --raw-dir "$private/land-$month"
+kapa-runtime stats rone-build --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --output-dir "$out/rone-data"
+kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --output-dir "$out/rone-data"
+```
+
+- **요청 단위:** 표 × 달 하나(그 달의 전 지역·분류, `pSize` 1,000 페이지). 표마다 메타데이터 1회 + 달마다 지역별 약 6, 용도지역별 약 7, 이용상황별 약 4페이지로 200501~202610 기준 약 4,450회다. 순차·1초 간격·리디렉션/재시도 없음은 주간 수집과 같다. `--max-calls`(1~5,000, 기본 500)는 **이번 실행**의 상한이다. 다음 단위를 끝낼 수 없으면 호출하지 않고 멈춘 뒤 `{"complete": false, "remaining_units": n}`을 출력한다(종료 코드 0). 같은 명령을 다시 실행하면 이어서 수집하고, 끝나면 `{"complete": true}`다. 재개 때 남은 표의 메타데이터 재확인과 한 단위를 합친 호출도 안 되는 상한이면 진전이 없으므로 오류로 멈춘다.
+- **중단과 재개:** 주간 수집과 같은 저널(`.<raw-dir 이름>.partial/journal.json`)을 쓴다. 한 달의 모든 페이지를 원자적으로 쓰고 **내용 검증**(표·주기·달·항목 ID 일치, 단위 `%`, 항목명, 시점 표기, 페이지 간 중복 없는 키, `list_total_count` 일치, 전국 행 존재, 요청한 마지막 달의 전국 값 공표)을 통과한 뒤에만 저널에 기록한다. 재개 시 남은 달이 있는 표는 먼저 메타데이터를 다시 요청하고, 표 정의·헤더가 바뀌었으면 그 표의 달을 모두 버리고 다시 받는다. 시작·끝 달, 페이지 크기, 표·항목 범위가 다르면 호출 없이 중단한다. 결과 스냅샷은 중단 없이 한 번에 수집한 경우와 바이트가 같다(`observed_at`은 첫 실행 시각). 실행이 여러 날에 걸치면 그 사이 원표 정정은 섞일 수 있으므로 아래 비교로 확인한다.
+- **페이지 불안정:** 한 달이 여러 페이지일 때 서버 정렬이 흔들려 중복·누락이 생기면 그 달은 저널에 기록되지 않고 수집이 멈춘다. 다시 실행하면 그 달만 다시 받는다. 같은 달이 반복해서 실패하면 운영자가 원표와 대조한다.
+- **빌드:** `--land-raw-dir`를 주면 주간 두 표와 함께 지가변동률 세 표(`data/A_2024_00903|00007|00008/current.parquet`, config `land_region`·`land_zoning`·`land_use`)를 한 릴리스로 만든다. 주간 Parquet 바이트는 지가변동률 없이 빌드할 때와 같다. 지가변동률 Parquet는 달 순서로 스트리밍해 쓰며(zstd), 열은 `statbl_id, statbl_nm, dtacycle_cd, itm_id, itm_nm, itm_fullnm, grp_id, grp_nm, grp_fullnm, cls_id, cls_nm, cls_fullnm, period_raw, period_month, period_desc_raw, value_raw, value, unit_raw, missing_reason, source_published_at, observed_at, release_id`다. 지역은 지역별 표에서 `cls_*`, 다른 두 표에서 `grp_*`다. `metadata/tables.json`과 매니페스트는 스키마 `rone-stats/2`, 릴리스 ID는 `<주간 ID>+<지가변동률 ID>`다. 카드는 새 판(`LAND_CARD_EDITIONS`)으로 단위·기간·축·개정·시점수정 주의를 설명한다. `--land-raw-dir` 없이 빌드하면 기존 주간 전용 릴리스와 카드가 그대로다.
+- **비교:** 이전 지가변동률 스냅샷이 있으면 `rone-verify`에 `--previous-land-raw-dir <이전 스냅샷>`을 추가한다. 결과 `land_changes`의 `entered_rows`·`expired_rows`는 새·사라진 키, `revised_count`·`revised_keys`(최대 100개)는 겹치는 달의 값·결측 차이다. 차이를 공식 정정으로 단정하지 말고 게시를 보류해 원표와 대조한다. 표 정의가 바뀌면 오류다.
+- 두 커밋 계약(아래)은 같다. 둘째 커밋 복구(`finish_card_commit`)도 `rone-stats/2` 릴리스를 읽는다.
+
 ## 데이터 → 카드: 두 커밋 계약
 
 1. `--card-data-revision` 없이 빌드·검증한다. 운영자가 대상·가시성·트리를 확인하고 예상 부모 SHA를 `parent_commit`으로 지정해 데이터와 미고정 카드를 함께 게시한다. 반환받은 **데이터 커밋의 전체 SHA**를 `$dataSha`로 보관하고 그 SHA의 파일을 익명 검증한다.
@@ -59,4 +79,4 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --output-dir "$out/ron
 ## 출처와 해석
 
 - `kapanet-dev/kapa-market-stats`: 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/), 공공데이터포털 [아파트 매매](https://www.data.go.kr/data/15126469/openapi.do)·[아파트 전월세](https://www.data.go.kr/data/15126474/openapi.do). 파생 통계를 인용할 때 원본 및 통계 데이터 커밋, 계약월, 단위와 관측 범위를 함께 기록한다.
-- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다.
+- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다. 월간 지가변동률은 같은 데이터셋의 별도 config로, 한국부동산원 R-ONE 전국지가변동률조사 [(월) 지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00903.do)·[(월) 용도지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00007.do)·[(월) 이용상황별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00008.do) 지가변동률(%)을 형식만 변환한 비공식 배포본이다.
