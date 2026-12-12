@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`cf399f1d2de1448e09e22fd7bab87b342edc492f` (tag `t4-baseline/cf399f1`) with uv 0.11.14, managed CPython
+`449e33d67ca37b281388e4a70edd67e895f9b22c` (tag `t4-baseline/449e33d`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -87,3 +87,15 @@ to update it.
   the hashes, content-addressed paths and Hub operations derived from them) are
   therefore caused by that digest change alone. The base commit is kept reachable
   by the tag `t4-baseline/cf399f1`.
+- 2026-12-12, baseline `cf399f1` → `449e33d`: new dataset cards use the
+  `LICENSE_SCOPE` sentence "KAPANET-DEV의 …" instead of "KAPA의 …"; frozen
+  published cards keep the old wording for byte-exact recovery.
+  Old package SHA-256 `8ee694d19e5c3733bc756e5e20af5f7758214c1c37b812701efc8a6c23c530de`, new `3fa7eab1817b60724a812a243ff664a16623f15999c156b6c74c334815e0f1d2`.
+  Control: the same harness run on a commit that differs from `449e33d` only by
+  restoring the "KAPA의 …" `LICENSE_SCOPE` sentence reproduced the old package
+  exactly, apart from `provenance.baseline_sha`, `provenance.harness_sha256` and
+  the seal. All 1010 other changed values (README bytes, and the release and
+  pointer manifests, selection Parquet, content-addressed spool/cache paths, Hub
+  operations, SQLite statements and state digests derived from them) are
+  therefore caused by that sentence alone. The base commit is kept reachable by
+  the tag `t4-baseline/449e33d`.

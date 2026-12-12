@@ -96,7 +96,7 @@ jobs:
           tests/test_workspace_guard.py::test_windows_owner_semantics
           tests/test_workspace_guard.py::test_git_marker_reparse_refused_before_read
           tests/test_workspace_guard.py::test_hidden_index_changes_refused
-          tests/test_workspace_guard.py::test_parent_alias_uses_canonical_path
+          tests/test_workspace_guard.py::test_parent_component_uses_canonical_path
           tests/test_workspace_guard.py::test_reparse_rejected_before_target_following
           tests/test_config.py tests/test_state.py
           tests/test_parquet.py tests/test_activate.py

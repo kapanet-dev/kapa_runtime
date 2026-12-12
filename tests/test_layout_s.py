@@ -161,7 +161,14 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     assert card.data.license == 'agpl-3.0'
     assert set(card.data.to_dict()) == {'license', 'language', 'configs'}
     if github_org == GITHUB_ORG:
-        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'ab70332d9cc7c43dc2a0ce10bbc5eb97d7c9a51e7f00463468aba280ff5a376e'
+        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'a7c672f37a3205501fa9c8902c915e1f09be7fc0960de0161540283789e34fd0'
+        # Only the license-scope organization name changed from the KAPA wording.
+        from unittest.mock import patch
+        from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
+        assert LICENSE_SCOPE in rendered and LICENSE_SCOPE_KAPA not in rendered
+        with patch.object(s, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA):
+            previous = s.card(m, selection.__getitem__)
+        assert hashlib.sha256(previous).hexdigest() == 'ab70332d9cc7c43dc2a0ce10bbc5eb97d7c9a51e7f00463468aba280ff5a376e'
     assert card.data.language == ['ko']
     assert card.data.to_dict()['configs'] == [{'config_name': 'default', 'data_files': [
         {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},

@@ -40,12 +40,12 @@ def _rone_cards(read, sha):
     # The caller also checks the complete card bytes at the pinned first commit.
     original_namespace = manifest['dataset'].split('/')[0]
     entry = entries['README.md']
-    for namespace, legacy in CARD_EDITIONS:
-        if namespace != original_namespace:
+    for edition in CARD_EDITIONS:
+        if edition['namespace'] != original_namespace:
             continue
-        before = rone.card(*args, namespace=namespace, legacy_license=legacy).encode('utf-8')
+        before = rone.card(*args, **edition).encode('utf-8')
         if entry['sha256'] == sha256(before).hexdigest():
-            after = rone.card(*args, sha, namespace=namespace, legacy_license=legacy).encode('utf-8')
+            after = rone.card(*args, sha, **edition).encode('utf-8')
             entry['sha256'] = sha256(after).hexdigest()
             return before, {'README.md': after, 'manifests/release.json': json_bytes(manifest)}
     raise ValueError('card_digest_mismatch')
@@ -66,9 +66,9 @@ def _market_cards(read, sha):
     original = read('README.md')
     # Market's provenance has no original target ID. Select a known template
     # only by matching the complete bytes of the card at the data commit.
-    for namespace, legacy in CARD_EDITIONS:
-        if market.readme_bytes(*args, namespace=namespace, legacy_license=legacy) == original:
-            return {'README.md': market.readme_bytes(*args, sha, namespace=namespace, legacy_license=legacy)}
+    for edition in CARD_EDITIONS:
+        if market.readme_bytes(*args, **edition) == original:
+            return {'README.md': market.readme_bytes(*args, sha, **edition)}
     raise ValueError('not_the_expected_first_commit_card')
 
 

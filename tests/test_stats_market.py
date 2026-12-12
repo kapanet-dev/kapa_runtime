@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from kapa_runtime.stats import market as stats
+from kapa_runtime.stats.common import CARD_EDITIONS
 
 
 class Definitions(unittest.TestCase):
@@ -211,8 +212,8 @@ def test_market_build_verify_and_resume_with_pinned_fake_hub():
         counts = json.loads((out / 'provenance.json').read_bytes())['output_csv_rows']
         sale_rows = list(csv.reader(io.StringIO((out / 'monthly_gu_sale.csv').read_bytes().decode('utf-8'))))[1:]
         card_args = sha, historical_release, historical_selected, sale_rows, counts, '2006-01'
-        for namespace in ('kapanet-dev', 'pacappkor'):
-            historical = stats.readme_bytes(*card_args, namespace=namespace, legacy_license=True)
+        for edition in CARD_EDITIONS[1:]:
+            historical = stats.readme_bytes(*card_args, **edition)
             (out / 'README.md').write_bytes(historical)
             assert main(['stats', 'market-verify', *args]) == 0
             assert (out / 'README.md').read_bytes() == historical
