@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`449e33d67ca37b281388e4a70edd67e895f9b22c` (tag `t4-baseline/449e33d`) with uv 0.11.14, managed CPython
+`b8720b8bb129d44efa7ee2f6d5a055aa9e6598a4` (tag `t4-baseline/b8720b8`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -99,3 +99,19 @@ to update it.
   operations, SQLite statements and state digests derived from them) are
   therefore caused by that sentence alone. The base commit is kept reachable by
   the tag `t4-baseline/449e33d`.
+- 2026-12-12, baseline `449e33d` → `b8720b8`: resumable S publication
+  ([ADR-0014](adr/0014-resumable-publication-receipts.md)). S verification
+  records journal pass receipts and persists exact-commit download receipts in
+  the ledger table `verified_downloads`; a resume at a receipted head rechecks
+  tree + pinned metadata, and S selection reads share the verification cache.
+  Old package SHA-256 `3fa7eab1817b60724a812a243ff664a16623f15999c156b6c74c334815e0f1d2`, new `57e7415fdf40cd5ffa86645a44d909e9d5ae4a24bffff983f2cdc1d2e7e231b6`.
+  Control: the same harness run on `d5021f8` (the parent of `b8720b8`, whose
+  `src/`, fixtures and lockfile equal `449e33d`) reproduced the old package
+  exactly, apart from `provenance.baseline_sha`, `provenance.harness_sha256`
+  and the seal. Only the S snapshots (`s-migrated`, `s-collection-interrupted`,
+  `s-interrupted`, `s-active`) changed: their Hub reads, SQLite statements,
+  ledger state and cache/spool files. P0 and v2 snapshots and every Hub commit
+  (pins and trees) are unchanged. Hub downloads fall from 108/63/32 to
+  103/47/18 in `s-migrated`/`s-interrupted`/`s-active` (the resumed run after
+  the lost public acknowledgement). The base commit is kept reachable by the tag
+  `t4-baseline/b8720b8`.
