@@ -246,7 +246,10 @@ def test_concurrent_change_between_batches_refused(state, monkeypatch):
         b.push(settings, api=api)
 
 
-def test_lost_commit_ack_is_not_adopted(state, monkeypatch):
+def test_lost_commit_ack_is_adopted_only_as_part_of_the_same_plan(state, monkeypatch):
+    # The lost response is indistinguishable from a kill between create_commit
+    # and the post-commit checkpoint. The proven own commit is adopted (no
+    # duplicate pack upload); without provable lineage the transfer refuses.
     settings, api = state
     original = api.create_commit
     def lost(repo, **kwargs):
@@ -256,9 +259,17 @@ def test_lost_commit_ack_is_not_adopted(state, monkeypatch):
     with pytest.raises(OSError):
         b.push(settings, initial=True, api=api)
     monkeypatch.setattr(api, 'create_commit', original)
+    assert b.INDEX not in api.repos['owner/state']['files']
+    lineage = dict(api.lineage)
+    api.lineage.clear()
     with pytest.raises(b.StateBundleError, match='state_parent_changed'):
         b.push(settings, initial=True, api=api)
-    assert b.INDEX not in api.repos['owner/state']['files']
+    api.lineage.update(lineage)
+    calls = strict_commits(api, monkeypatch)
+    b.push(settings, initial=True, api=api)
+    assert [[op.path_in_repo for op in ops] for ops in calls] == [[b.INDEX]]
+    assert not (settings.data_root / b.CHECKPOINT).exists()
+    assert b.pull(copy_settings(settings, 'adopted'), api=api)['state'] == 'restored'
 
 
 def test_resume_after_final_index_checkpoint(state, monkeypatch):

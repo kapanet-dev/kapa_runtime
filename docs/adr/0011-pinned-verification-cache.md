@@ -11,6 +11,9 @@
 
 **Decision owner:** Runtime orchestrator, issue #14
 
+**Amended by:** [ADR-0014](0014-resumable-publication-receipts.md) — exact-commit
+*download* receipts may now persist in the state ledger; scan/row evidence still does not.
+
 ## Context and threat model
 
 An operator measured about 18 minutes for a 58-pair cumulative publication and

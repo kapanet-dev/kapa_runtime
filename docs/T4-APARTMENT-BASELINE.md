@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`449e33d67ca37b281388e4a70edd67e895f9b22c` (tag `t4-baseline/449e33d`) with uv 0.11.14, managed CPython
+`d499bdc8584e4b0fdaab6b3df83b1bf6387ab121` (tag `t4-baseline/d499bdc`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -99,3 +99,60 @@ to update it.
   operations, SQLite statements and state digests derived from them) are
   therefore caused by that sentence alone. The base commit is kept reachable by
   the tag `t4-baseline/449e33d`.
+- 2026-12-12, baseline `449e33d` → `b8720b8`: resumable S publication
+  ([ADR-0014](adr/0014-resumable-publication-receipts.md)). S verification
+  records journal pass receipts and persists exact-commit download receipts in
+  the ledger table `verified_downloads`; a resume at a receipted head rechecks
+  tree + pinned metadata, and S selection reads share the verification cache.
+  Old package SHA-256 `3fa7eab1817b60724a812a243ff664a16623f15999c156b6c74c334815e0f1d2`, new `57e7415fdf40cd5ffa86645a44d909e9d5ae4a24bffff983f2cdc1d2e7e231b6`.
+  Control: the same harness run on `d5021f8` (the parent of `b8720b8`, whose
+  `src/`, fixtures and lockfile equal `449e33d`) reproduced the old package
+  exactly, apart from `provenance.baseline_sha`, `provenance.harness_sha256`
+  and the seal. Only the S snapshots (`s-migrated`, `s-collection-interrupted`,
+  `s-interrupted`, `s-active`) changed: their Hub reads, SQLite statements,
+  ledger state and cache/spool files. P0 and v2 snapshots and every Hub commit
+  (pins and trees) are unchanged. Hub downloads fall from 108/63/32 to
+  103/47/18 in `s-migrated`/`s-interrupted`/`s-active` (the resumed run after
+  the lost public acknowledgement). The base commit is kept reachable by the tag
+  `t4-baseline/b8720b8`.
+- 2026-12-13, baseline `b8720b8` → `48005a2`: fresh S destination commits are
+  adopted from parent evidence ([ADR-0015](adr/0015-parent-proven-unchanged-files.md)):
+  unchanged paths by pinned metadata, changed/non-LFS/sampled paths by bytes;
+  `verify` receives the trusted S parent inventory and ledger owners for current
+  paths only (so its K forced samples now apply), and the duplicate same-commit
+  non-migration verify passes are gone. The PR0 stage metrics (`af9f27e`) do not
+  change the package.
+  Old package SHA-256 `57e7415fdf40cd5ffa86645a44d909e9d5ae4a24bffff983f2cdc1d2e7e231b6`, new `caf12ba4c376866b673f9c95bc842db1c67aa4b37e145aaf08d01b70b0380173`.
+  Control: the same harness run on `af9f27e` (the parent of `48005a2`, PR0 only)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Only the S snapshots changed:
+  `s-migrated` (SQLite statements only; Hub trace identical), `s-interrupted` and
+  `s-active` (Hub reads, SQLite statements, ledger checkpoint). P0/v2 snapshots,
+  output files and every Hub commit (pins and trees) are unchanged. In the tiny
+  fixture almost every path changes, so downloads rise from 47/18 to 49/22 in
+  `s-interrupted`/`s-active` (verify's forced samples now have eligible unchanged
+  files) while `get_paths_info`, `list_repo_files` and `repo_info` calls fall
+  (59/10 → 58/8, 22/10 → 21/8, 40/19 → 38/15) from the removed duplicate passes.
+  The base commit is kept reachable by the local tag `t4-baseline/48005a2`.
+- 2026-12-13, baseline `48005a2` → `d499bdc`: one delta plan per publication
+  decided from pinned parent LFS metadata, one S row-level proof per bound
+  content, per-commit tree/metadata reuse in S publication writers,
+  receipt-served `.gitattributes`, the S parent baseline proving unchanged LFS
+  paths from its trusted manifest, and one head read at the start of
+  `_replace_files` ([ADR-0016](adr/0016-invocation-plan-and-proof-reuse.md)).
+  The harness now also pins `hf.DOWNLOAD_WORKERS` to 1 (absent on older
+  baselines) so the ordered Hub trace stays deterministic once parallel fetch
+  workers land; that pin does not change this package.
+  Old package SHA-256 `66d8f337ccab796f18695ae38b83ddb2c048cca9427d425d58ace47f14af6abb`, new `d59ab35cc9cb7ffc133dbbbae007b03e495a8ce4ba199d56b718dd19a869dfe3`.
+  Control: the same harness run on `88a2801` (main, PR0/PR1 squash of `48005a2`)
+  reproduced the old package's snapshots exactly, apart from
+  `provenance.baseline_sha`, `provenance.harness_sha256` and the seal. Changed:
+  `hub_trace` of `p0-active`, `v2-interrupted` and `v2-batch-active` (`repo_info`
+  26/35/42 → 24/31/38 from the single head read per write), and the S snapshots
+  `s-migrated` (Hub and SQLite traces), `s-interrupted` and `s-active` (Hub and
+  SQLite traces, checkpoint and cache files). Hub commits, operations, pins,
+  trees, tags, provider calls and ledger state digests are unchanged. Calls
+  `hf_hub_download`/`get_paths_info`/`list_repo_files`/`repo_info`:
+  `s-migrated` 103/31/47/98 → 99/14/14/86, `s-interrupted` 49/58/21/38 →
+  43/51/3/30, `s-active` 22/8/8/15 → 22/6/4/15. The base commit is kept
+  reachable by the local tag `t4-baseline/d499bdc`.

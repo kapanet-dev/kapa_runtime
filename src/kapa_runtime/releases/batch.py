@@ -11,6 +11,7 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
+from . import file_payload as fp, metrics
 from .hf import PublishError, InventoryMismatch, _error_reason, _verified_promotion
 from .manifest import SHA, dumps_manifest, historical_hf_revision, manifest_digest, relative_path
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
@@ -56,9 +57,80 @@ def _retry_after(exc):
     return delay
 
 
+def _inventory_key(payloads):
+    """Order-independent digest of an exact {path: SHA-256} inventory."""
+    from . import file_payload as fp
+    body = json.dumps(sorted(fp.hashes(payloads).items()), separators=(',', ':'))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _verified_receipt(journal, repo, sha, payloads):
+    """A pass receipt names this exact repo, commit and complete inventory."""
+    wanted = dict(repo=repo, sha=sha, inventory_digest=_inventory_key(payloads))
+    return any(isinstance(r, dict) and {k: r.get(k) for k in wanted} == wanted
+               for r in journal.get('verified_receipts', []))
+
+
+def _entries_key(entries):
+    """``_inventory_key`` of a frozen spool inventory, without reading its bytes."""
+    body = json.dumps(sorted((e['path'], e['sha256']) for e in entries), separators=(',', ':'))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def parent_evidence(journal, phase, repo, parent):
+    """Frozen ``{path: sha256}`` this journal already verified at ``parent``.
+
+    Only two sources qualify (ADR-0015): the baseline inventory frozen from the
+    phase's verified parent head, and a frozen inventory named by a verified-pass
+    receipt for this exact repo and parent commit. Anything else returns None.
+    """
+    if journal.get('kind') != 'layout-s' or not isinstance(parent, str):
+        return None
+    base = phase.split('_')[0]
+    record = journal.get(base)
+    candidates = []
+    if isinstance(record, dict) and record.get('repo') == repo and record.get('parent') == parent:
+        candidates.append(journal.get(base + '_restore'))
+    digests = {r.get('inventory_digest') for r in journal.get('verified_receipts', [])
+               if isinstance(r, dict) and r.get('repo') == repo and r.get('sha') == parent}
+    if digests:
+        for entries in (journal.get('inventory'), journal.get('overlaps', {}).get(base)):
+            if isinstance(entries, list) and _entries_key(entries) in digests:
+                candidates.append(entries)
+    for entries in candidates:
+        if isinstance(entries, list) and all(isinstance(e, dict) and isinstance(e.get('path'), str)
+                                             and isinstance(e.get('sha256'), str) for e in entries):
+            return {e['path']: e['sha256'] for e in entries}
+    return None
+
+
+def record_verified(store, job, journal, phase, writer, sha, payloads, report):
+    """Persist that a full pinned verification of ``payloads`` passed at ``sha``.
+
+    Only a report whose complete verified tree equals the inventory can issue a
+    receipt. Receipts let a resumed run replace the byte re-download of this
+    exact commit by a metadata recheck; they never authorize another commit.
+    """
+    from . import file_payload as fp
+    if {name: digest for name, digest, _ in report.verified_inventory} != fp.hashes(payloads):
+        return False
+    receipt = dict(phase=phase, repo=writer.repo_id, sha=sha, inventory_digest=_inventory_key(payloads))
+    if receipt not in journal.setdefault('verified_receipts', []):
+        journal['verified_receipts'].append(receipt)
+        _save(store, job, journal)
+    return True
+
+
 def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
             sleep=time.sleep, repair=None, withdrawal=None):
     """Resolve ambiguous results by full inventory, never by re-sending blindly."""
+    with metrics.stage('C_commit'):
+        return _commit_body(store, job, journal, phase, writer, payloads, parent, cache, guard, intent=intent,
+                            sleep=sleep, repair=repair, withdrawal=withdrawal)
+
+
+def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, guard, *, intent=None,
+                 sleep=time.sleep, repair=None, withdrawal=None):
     record = journal[phase]
     is_s = journal.get('kind') == 'layout-s'
     def stop(reason):
@@ -69,11 +141,26 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
     if record.get('parent') != parent:
         stop('commit_parent_changed')
     def adopt(head):
+        with metrics.stage('D_adopt'):
+            return _adopt(head)
+
+    def _adopt(head):
         prior = record.get('sha') or record.get('damaged_sha')
         if is_s and not prior and not writer._proves_attempt(head, parent, record.get('markers', [record.get('marker')])):
             stop('unacknowledged_foreign_head')
         try:
-            if journal.get('kind') == 'layout-s':
+            evidence = parent_evidence(journal, phase, writer.repo_id, parent) if is_s else None
+            if is_s and record.get('sha') == head and _verified_receipt(journal, writer.repo_id, head, payloads):
+                # Already fully verified at this immutable commit by an earlier
+                # invocation: recheck tree + pinned metadata, not every byte.
+                writer._verify_inventory_metadata(head, payloads, cache)
+            elif is_s and not record.get('damaged_sha') and evidence is not None:
+                # ADR-0015: paths whose bytes the journal verified at the parent
+                # are proven by pinned metadata; new bytes are still read here.
+                unchanged = {name for name, payload in payloads.items()
+                             if evidence.get(name) == fp.identity(payload)[1]}
+                writer._verify_inventory_fresh(head, payloads, cache, unchanged)
+            elif journal.get('kind') == 'layout-s':
                 writer._verify_inventory_bytes(head, payloads, cache)
             else:
                 writer._verify_inventory(head, payloads, cache)
@@ -139,7 +226,8 @@ def _commit(store, job, journal, phase, writer, payloads, parent, cache, guard, 
             current, _ = writer._head_tree()
             if current == parent and not record.get('attempted') and sha == parent:
                 # Local delta planner made no HTTP commit call.
-                writer._verify_inventory_bytes(parent, payloads, cache)
+                with metrics.stage('D_adopt'):
+                    writer._verify_inventory_bytes(parent, payloads, cache)
             elif current != parent and record.get('attempted'):
                 # Even a successful SDK return can be an elided CAS or stale
                 # response. Reconcile the actual head exactly as on ambiguity.
@@ -265,6 +353,8 @@ def finalize_published_s(settings, store, job, journal, final, api):
     for phase, ref in (('staging', final['staging_revision']), ('public', final['hugging_face_revisions'][0])):
         writer = p._publisher(settings, api, staging=phase == 'staging', read_only=True)
         p._require(ref['repo_id'] == writer.repo_id == journal[phase]['repo'], 'publication_target_changed')
+        if writer.verification_session is not None:
+            writer.verification_session.bind_ledger(store, sources=(spool,))
         record = journal.get(latest(journal, phase), {})
         p._require(ref['commit_sha'] == record.get('sha'), 'layout_s_recovery_unresolved')
         if payloads is None:

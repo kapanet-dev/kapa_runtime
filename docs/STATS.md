@@ -19,6 +19,20 @@ kapa-runtime stats market-verify --revision $source --output-dir "$out/market-da
 
 두 명령 모두 같은 SHA에서 익명으로 원본을 읽는다. `market-verify`도 원본을 읽어 별도 트리를 재생성하므로 네트워크가 필요하다. `kapa-runtime-release/2`의 루트·커버리지 조각이 **선택한** 파티션만 집계한다. `/3`(레이아웃 S) 또는 미지원 릴리스는 `unsupported_release_schema`로 중단한다. 과거 파일을 모두 합치거나 다른 SHA로 후퇴하지 않는다. 결과는 `monthly_gu_sale.csv`, `monthly_gu_rent.csv`, `coverage.csv`, `provenance.json`, `README.md`다. 미수집은 거래 0건이 아니며 해제 건은 비해제 매매 통계에 포함하지 않는다.
 
+### 중단과 재개 (원본 Parquet 캐시)
+
+두 명령에 런타임 설정을 **명시적으로** `--config <설정 JSON>`으로 넘기면, SHA-256 검증을 통과한 원본 Parquet를 `<data_root>/cache/stats-market/kapanet-dev--kapa-market-data/sha256/<앞 2자리>/<SHA-256>.parquet`에 보관한다. 환경변수 `KAPA_RUNTIME_CONFIG`는 읽지 않으며, `--config`가 없으면 지금처럼 캐시 없이 임시 파일만 쓴다.
+
+```powershell
+kapa-runtime stats market-build --revision $source --output-dir "$out/market-data" --workers 1 --config $config
+```
+
+- **키:** 고정 원본 매니페스트가 그 경로에 기록한 SHA-256. 저장소·리비전·경로는 캐시 누락 시 무엇을 받을지만 정하고 바이트 자체를 바꾸지 않으므로, 같은 파일은 빌드·검증·다음 리비전에서 공유된다. 캐시는 원본 저장소별 하위 디렉터리로 나눈다.
+- **기록:** 다운로드 중 SHA-256을 확인한 뒤 fsync하고 원자적으로 이름을 바꿔 넣는다. 중단으로 남은 `.<SHA-256>.*.partial`은 같은 파일을 다시 받을 때 지운다.
+- **재사용:** 쓸 때마다 SHA-256을 다시 계산한다. 다르면 지우고 다시 받는다. 따라서 중단 후 같은 명령을 다시 실행하면 이미 받은 파일은 재다운로드하지 않는다.
+- **출력:** 출력 디렉터리는 여전히 **새 디렉터리**만 허용하고, 같은 볼륨의 임시 디렉터리에서 전부 검증한 뒤 한 번에 옮긴다. 중단되면 출력은 생기지 않으므로 같은 `--output-dir`로 다시 실행한다(부모에 `.hf-stats-*` 임시 디렉터리가 남았다면 지워도 된다). 집계 계산은 로컬 캐시에서 다시 하지만 비용이 작고, 부분 출력을 이어 쓰는 방식보다 결정성·검증이 단순하다. 캐시 유무와 관계없이 결과 바이트는 같다.
+- 하나의 캐시 루트는 한 번에 하나의 빌드·검증 프로세스만 사용한다.
+
 ## R-ONE 주간 지수
 
 공식 공표 자료에서 매매·전세 **모두 공표가 끝난 최신 공통 ISO 주차**를 확인해 `$week`에 넣는다(예: `202649`). 목요일 도달 여부는 필요조건이지 공표 근거가 아니다. 먼저 호출 계획을 확인한다.
@@ -31,9 +45,32 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --output-dir "$out/ron
 ```
 
 - `--dry-run`은 키를 읽지도 API를 호출하지도 않는다. 실제 수집은 `RONE_API_KEY`를 사용한다. 환경변수가 **없을 때만** `--key-file <경로>`를 사용할 수 있다. 빈 환경변수나 잘못된 값은 오류이며 다른 파일을 탐색하지 않는다.
-- 요청은 1회 실행당 최대 20회(설정 8~20), 순차, 직전 요청 종료 후 최소 1초 간격이며 리디렉션·재시도가 없다. 실패했다고 즉시 다시 호출하지 않는다. 투영·검증된 응답이라도 스냅샷은 비공개다. 공개 디렉터리, Git, 로그에 복사하지 않는다.
+- 요청은 1회 실행당 최대 20회(설정 8~20), 순차, 직전 요청 종료 후 최소 1초 간격이며 리디렉션·재시도가 없다. 실패했다고 즉시 다시 호출하지 않는다(원인을 확인한 뒤 재실행하면 아래처럼 이어서 수집한다). 투영·검증된 응답이라도 스냅샷은 비공개다. 공개 디렉터리, Git, 로그에 복사하지 않는다.
+- **중단과 재개:** 수집은 `--raw-dir`의 형제 디렉터리 `.<raw-dir 이름>.partial/`에서 진행한다. 요청 단위(표별 메타데이터, 분류 확인, 전국·서울 시계열)가 끝날 때마다 페이지 파일을 원자적으로 쓰고(fsync 후 rename), 단위별 요청 인자와 페이지 SHA-256을 `journal.json`에 원자적으로 기록한다. 중단·실패 후 **같은 `--end-week`와 `--raw-dir`**로 다시 실행하면 저널의 페이지를 해시와 투영 형식으로 재검증해 건너뛰고, 남은 단위만 호출한다(호출 상한·1초 간격은 이번 실행의 호출에 그대로 적용). 해시가 다르거나 없어진 단위는 다시 받는다. 단위는 내용 검증(메타데이터 기준시점, 전국·서울 분류 식별 등)을 통과한 뒤에만 저널에 기록하므로, 거부된 응답은 재개 때 재사용하지 않고 다시 요청한다. 재개 시 남은 단위가 있는 표는 먼저 **메타데이터를 다시 요청**한다(표당 1회 추가 호출). 표 정의나 기준시점이 중단 이후 바뀌었으면 그 표의 분류 확인·시계열 체크포인트를 버리고 표 전체를 새 기준으로 다시 수집하므로 옛 기준과 새 기준 값이 섞이지 않는다. 다른 주차·범위로 같은 `--raw-dir`을 재개하면 호출 없이 중단한다. 스냅샷의 `observed_at`은 첫 실행 시각을 유지하므로 결과 트리는 중단 없이 한 번에 수집한 경우와 바이트가 같다. 완료 시 저널을 지우고 `--raw-dir`로 옮긴다. 다른 범위로 새로 시작하려면 운영자가 `.partial` 디렉터리를 직접 지운다.
 - 빌드·검증은 수집 키나 네트워크 없이 같은 비공개 스냅샷을 읽는다. 전국·서울 각각 연속 52주, 표당 104행이다. 공개 파일은 두 `data/<표ID>/current.parquet`, `metadata/tables.json`, `README.md`, `manifests/release.json`이다. 매니페스트는 README를 포함한 파일의 SHA-256을 기록한다.
 - 이전 스냅샷이 있으면 `rone-verify`에 `--previous-raw-dir <이전 스냅샷>`을 추가한다. 결과의 `entered_rows`와 `expired_rows`는 창 이동, `revised_keys`는 겹치는 주차의 **값·결측 차이**다. 차이를 공식 정정으로 단정하지 말고 게시를 보류해 원표와 대조한다. 역행·공통 주차 없음·기준/분류 변경은 오류다. 창 안에서 기준이 개편되었다면 두 표의 소급 적용을 공식 근거로 확인한다.
+
+## R-ONE 월간 지가변동률 3종
+
+동결 목록 v0.1.0(`docs/data-targets/targets-0.1.0.json`)의 「(월) 지역별 지가변동률」(`A_2024_00903`), 「(월) 용도지역별 지가변동률」(`A_2024_00007`), 「(월) 이용상황별 지가변동률」(`A_2024_00008`)을 주기 `MM`, **200501부터 지정한 달까지 전체 지역·분류**로 수집한다. 항목은 변동률(`ITM_ID` 100001)만이며 지역별 표의 `누계`는 제외한다(동결 목록의 수록 범위). 단위는 %이고 지수가 아니므로 기준시점·기준값을 만들지 않는다. 메타데이터 헤더(`RPSTUI_NM`)가 비어 있거나 `%`·`지수` 이외(예: `기준시점 : …=100`)이면 지수 표로 보고 중단한다.
+
+세 표 모두 공표된 최신 달을 `$month`(예: `202610`)에 넣는다. 그 달이 KST 기준으로 끝났는지는 필요조건일 뿐 공표 근거가 아니다.
+
+```powershell
+kapa-runtime stats rone-land-collect --end-month $month --dry-run
+kapa-runtime stats rone-land-collect --end-month $month --max-calls 5000 --raw-dir "$private/land-$month"
+kapa-runtime stats rone-build --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --output-dir "$out/rone-data"
+kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --output-dir "$out/rone-data"
+```
+
+- **요청 단위:** 표 × 달 하나(그 달의 전 지역·분류, `pSize` 1,000 페이지). 표마다 메타데이터 1회 + 달마다 지역별 약 6, 용도지역별 약 7, 이용상황별 약 4페이지로 200501~202610 기준 약 4,450회다. 순차·1초 간격·리디렉션/재시도 없음은 주간 수집과 같다. `--max-calls`(1~5,000, 기본 500)는 **이번 실행**의 상한이다. 다음 단위를 끝낼 수 없으면 호출하지 않고 멈춘 뒤 `{"complete": false, "remaining_units": n}`을 출력한다(종료 코드 0). 같은 명령을 다시 실행하면 이어서 수집하고, 끝나면 `{"complete": true}`다. 재개 때 남은 표의 메타데이터 재확인과 한 단위를 합친 호출도 안 되는 상한이면 진전이 없으므로 오류로 멈춘다.
+- **중단과 재개:** 주간 수집과 같은 저널(`.<raw-dir 이름>.partial/journal.json`)을 쓴다. 한 달의 모든 페이지를 원자적으로 쓰고 **내용 검증**(표·주기·달·항목 ID 일치, 단위 `%`, 항목명, 시점 표기, 페이지 간 중복 없는 키, `list_total_count` 일치, 전국 행 존재, 요청한 마지막 달의 전국 값 공표)을 통과한 뒤에만 저널에 기록한다. 재개 시 남은 달이 있는 표는 먼저 메타데이터를 다시 요청하고, 표 정의·헤더가 바뀌었으면 그 표의 달을 모두 버리고 다시 받는다. 시작·끝 달, 페이지 크기, 표·항목 범위가 다르면 호출 없이 중단한다. 결과 스냅샷은 중단 없이 한 번에 수집한 경우와 바이트가 같다(`observed_at`은 첫 실행 시각). 실행이 여러 날에 걸치면 그 사이 원표 정정은 섞일 수 있으므로 아래 비교로 확인한다.
+- **이름이 빈 분류:** 원표가 일부 분류(예: 지역별 표 201210부터 나타나는 `CLS_ID` 510287·510288)의 `CLS_NM`·`CLS_FULLNM`(용도지역별·이용상황별 표는 `GRP_*`도)을 `null`로 줄 수 있다. 이 이름 필드만 `null`을 허용한다. ID·항목·단위·시점·값은 그대로 엄격히 검증한다. 그런 달이 있는 표는 그 표의 달을 모두 받은 뒤 R-ONE 분류 목록(키 없는 `https://www.reb.or.kr/r-one/portal/stat/statEasyItmJson.do`, POST `statblId=<표ID>&itmTag=C`, 지역이 그룹인 표는 `G`도; 2026-12-08 카탈로그 참조본을 만든 것과 같은 출처)을 **표당 한 번** 별도 단위(`<표ID>-classes`)로 받아 검증 후 저널에 기록하고 스냅샷의 `tables.<표ID>.classes`에 남긴다. 키는 보내지 않으며 호출 상한·1초 간격에 포함된다. 빌드는 그 ID의 이름이 목록에 **정확히 하나**일 때만 비어 있는 이름을 채우고 `cls_label_source`·`grp_label_source`를 `classification_list`로, 확인되지 않으면 이름을 비운 채 `unresolved`로 표시한다(원표 이름은 `source`). `metadata/tables.json`의 `labels_from_classification_list`·`labels_unresolved`와 카드에 건수가 나온다. 분류 목록은 수집 시점 명칭이라 과거 명칭과 다를 수 있다. 이름이 빈 행이 없는 스냅샷은 예전과 바이트가 같다.
+- **기존 중단 작업 재개:** 저널 범위(scope)는 바뀌지 않았다. 이전 수집기가 이름 `null`로 거부해 멈춘 `.partial` 작업은 **같은 `--end-month`·`--raw-dir`로 새 런타임을 다시 실행**하면 이미 저널에 기록된 달을 오프라인 재검증으로 건너뛰고 거부되었던 달부터 이어간다. `.partial`을 지우지 않는다.
+- **페이지 불안정:** 여러 페이지로 나뉜 요청에서 R-ONE가 같은 행을 다음 페이지에 다시 주는 일이 있다(`list_total_count`가 고정이므로 다른 행 하나가 빠진다). 이런 단위는 중복을 지워 받아들이지 않는다. 그 단위의 페이지를 모두 버리고 **단위 전체를 다시** 받는다. 최대 3회(`PAGE_ATTEMPTS`), 재시도 전 5초 대기(평소 1초 간격 대신), 재시도 호출도 `--max-calls`에 포함되며 남은 상한이 단위 예산보다 적으면 호출하지 않고 `complete:false`로 멈춘다. 중복 없이 고유 키 수가 `list_total_count`와 같은 시도만 저널에 기록한다. 3회 모두 불안정하면 `<표ID>-m<YYYYMM>`(주간은 `<표ID>-discovery` 등) 단위를 이름으로 밝힌 오류로 멈추고 저널은 그대로 두므로, 다시 실행하면 그 단위부터 이어서 받는다. 페이지 크기는 R-ONE 상한으로 알려진 1,000을 유지하고(옛 수집기 `SIZE = 1000`), 같은 단위의 페이지 사이에도 호출 간 1초 간격을 지킨다(이용 조건상 연속 호출을 몰아 보내지 않는다). 주간 수집도 같은 재시도를 쓰며, 정상 응답의 결과 바이트는 바뀌지 않는다.
+- **빌드:** `--land-raw-dir`를 주면 주간 두 표와 함께 지가변동률 세 표(`data/A_2024_00903|00007|00008/current.parquet`, config `land_region`·`land_zoning`·`land_use`)를 한 릴리스로 만든다. 주간 Parquet 바이트는 지가변동률 없이 빌드할 때와 같다. 지가변동률 Parquet는 달 순서로 스트리밍해 쓰며(zstd), 열은 `statbl_id, statbl_nm, dtacycle_cd, itm_id, itm_nm, itm_fullnm, grp_id, grp_nm, grp_fullnm, cls_id, cls_nm, cls_fullnm, grp_label_source, cls_label_source, period_raw, period_month, period_desc_raw, value_raw, value, unit_raw, missing_reason, source_published_at, observed_at, release_id`다. 지역은 지역별 표에서 `cls_*`, 다른 두 표에서 `grp_*`다. `metadata/tables.json`과 매니페스트는 스키마 `rone-stats/2`, 릴리스 ID는 `<주간 ID>+<지가변동률 ID>`다. 카드는 새 판(`LAND_CARD_EDITIONS`)으로 단위·기간·축·개정·시점수정 주의를 설명한다. `--land-raw-dir` 없이 빌드하면 기존 주간 전용 릴리스와 카드가 그대로다.
+- **비교:** 이전 지가변동률 스냅샷이 있으면 `rone-verify`에 `--previous-land-raw-dir <이전 스냅샷>`을 추가한다. 결과 `land_changes`의 `entered_rows`·`expired_rows`는 새·사라진 키, `revised_count`·`revised_keys`(최대 100개)는 겹치는 달의 값·결측 차이다. 차이를 공식 정정으로 단정하지 말고 게시를 보류해 원표와 대조한다. 표 정의가 바뀌면 오류다.
+- 두 커밋 계약(아래)은 같다. 둘째 커밋 복구(`finish_card_commit`)도 `rone-stats/2` 릴리스를 읽는다.
 
 ## 데이터 → 카드: 두 커밋 계약
 
@@ -44,4 +81,4 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --output-dir "$out/ron
 ## 출처와 해석
 
 - `kapanet-dev/kapa-market-stats`: 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/), 공공데이터포털 [아파트 매매](https://www.data.go.kr/data/15126469/openapi.do)·[아파트 전월세](https://www.data.go.kr/data/15126474/openapi.do). 파생 통계를 인용할 때 원본 및 통계 데이터 커밋, 계약월, 단위와 관측 범위를 함께 기록한다.
-- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다.
+- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다. 월간 지가변동률은 같은 데이터셋의 별도 config로, 한국부동산원 R-ONE 전국지가변동률조사 [(월) 지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00903.do)·[(월) 용도지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00007.do)·[(월) 이용상황별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00008.do) 지가변동률(%)을 형식만 변환한 비공식 배포본이다.

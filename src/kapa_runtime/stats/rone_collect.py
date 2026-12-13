@@ -7,15 +7,15 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import tempfile
+import shutil
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode
-from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from kapa_runtime.credentials import Secret, redact as runtime_redact
 
-from .common import checked_path
+from .common import atomic_write, checked_path
 API = "https://www.reb.or.kr/r-one/openapi/"
 META, DATA = "SttsApiTbl", "SttsApiTblData"
 TABLES = {"T244183132827305": "매매가격지수", "T247713133046872": "전세가격지수"}
@@ -28,6 +28,18 @@ KST = timezone(timedelta(hours=9))
 
 class Invalid(ValueError):
     pass
+
+
+class StaleCheckpoint(Invalid):
+    """A journaled page is missing or no longer matches its recorded digest."""
+
+
+class PageInstability(Invalid):
+    """Rows repeated across the pages of one request: with a fixed total, another row is missing."""
+
+
+class CapReached(Invalid):
+    """This run's call budget cannot cover the next request; nothing unvalidated was journaled."""
 
 
 def require(ok, message):
@@ -218,6 +230,17 @@ def http_get(request_url):
         return body.decode("utf-8-sig")
 
 
+def http_post_form(request_url, form):
+    """Keyless form POST to a fixed R-ONE portal endpoint (classification lists only)."""
+    request = Request(request_url, urlencode(form).encode("ascii"), method="POST")
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=30) as response:
+        require(response.status == 200, "R-ONE returned a non-200 HTTP status")
+        limit = 8 * 1024 * 1024
+        body = response.read(limit + 1)
+        require(len(body) <= limit, "R-ONE response exceeds size limit")
+        return body.decode("utf-8-sig")
+
+
 STRING_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"')
 NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 MISSING = {"": "empty_source_value", "-": "source_dash", "…": "source_ellipsis", "...": "source_ellipsis", "미공표": "not_published"}
@@ -270,6 +293,9 @@ def redact(text, key):
 
 def private_payload(service, count, rows, table):
     """Store the response's validated data fields only; no arbitrary echo fields."""
+    if table not in TABLES:
+        from .rone_land import land_payload  # Monthly tables validate their own shapes.
+        return land_payload(service, count, rows, table)
     if service == META:
         fields = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
         for row in rows:
@@ -294,11 +320,16 @@ def private_payload(service, count, rows, table):
                     or (type(value) in (int, str, NumberToken) and len(str(value)) <= 128 and NUMBER.fullmatch(str(value))),
                     "Invalid raw source value")
 
+    return encode_payload(service, count, rows, fields)
+
+
+def encode_payload(service, count, rows, fields, percent_fields=("UI_NM",)):
+    """The canonical private projection: only ``fields``, original number spellings, fixed envelope."""
     for row in rows:
         for field in fields:
             value = row.get(field)
             if isinstance(value, str):
-                require("\\u" not in value.lower() and ("%" not in value or (field == "UI_NM" and value == "%")),
+                require("\\u" not in value.lower() and ("%" not in value or (field in percent_fields and value == "%")),
                         "Unexpected encoding marker in R-ONE projected field")
 
     def encode(value):
@@ -309,13 +340,17 @@ def private_payload(service, count, rows, table):
             '{"row":[' + ",".join(items) + ']}]}\n')
 
 
-def validate_cap(cap):
-    require(type(cap) is int and MIN_CALLS <= cap <= MAX_CALLS, "--max-calls must be an integer from 8 through 20")
+def validate_cap(cap, bounds=(MIN_CALLS, MAX_CALLS)):
+    low, high = bounds
+    require(type(cap) is int and low <= cap <= high, f"--max-calls must be an integer from {low} through {high}")
 
 
 class Collector:
-    def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep):
-        validate_cap(cap)
+    def __init__(self, key: Secret, cap, get=http_get, *, clock=time.monotonic, pause=time.sleep,
+                 cap_bounds=(MIN_CALLS, MAX_CALLS), post=http_post_form):
+        self.cap_bounds = cap_bounds
+        self.post = post
+        validate_cap(cap, cap_bounds)
         value = key.reveal()
         require(value.isascii() and value.isprintable() and not any(c.isspace() for c in value)
                 and len(value) <= 1024 and "*" not in value, "Invalid R-ONE credential")
@@ -326,15 +361,30 @@ class Collector:
         self.call_count, self.last_finished = 0, None
 
     def fetch(self, stage, filename, service, params, page):
-        validate_cap(self.cap)
-        require(self.call_count < self.cap, "R-ONE call cap reached")
+        text = self._call(lambda: self.get(url(service, params, page, self.key.reveal())))
+        clean = redact(text, self.key.reveal())
+        count, rows = parse_response(clean, service)
+        projected = private_payload(service, count, rows, params["STATBL_ID"])
+        require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
+        payload = projected.encode("utf-8")
+        atomic_write(stage / filename, payload)
+        return count, rows, {"name": filename, "sha256": digest(payload)}
+
+    def fetch_form(self, request_url, form):
+        """One keyless form request under the same cap, pacing and error rules; returns redacted text."""
+        return redact(self._call(lambda: self.post(request_url, form)), self.key.reveal())
+
+    def _call(self, request):
+        validate_cap(self.cap, self.cap_bounds)
+        if self.call_count >= self.cap:
+            raise CapReached("R-ONE call cap reached")
         if self.last_finished is not None:
             while (delay := 1.0 - (self.clock() - self.last_finished)) > 0:
                 self.pause(delay)
         self.call_count += 1
         failure = None
         try:
-            text = self.get(url(service, params, page, self.key.reveal()))
+            text = request()
         except HTTPError as exc:
             failure = "R-ONE HTTP error"
             exc.close()
@@ -344,34 +394,53 @@ class Collector:
             self.last_finished = self.clock()
         if failure:
             raise Invalid(failure)
-        clean = redact(text, self.key.reveal())
-        count, rows = parse_response(clean, service)
-        projected = private_payload(service, count, rows, params["STATBL_ID"])
-        require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
-        payload = projected.encode("utf-8")
-        (stage / filename).write_bytes(payload)
-        return count, rows, {"name": filename, "sha256": digest(payload)}
+        return text
 
-    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None):
+    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None, replay=None):
+        """Fetch a paginated unit, or with ``replay`` re-validate its journaled pages without any call."""
         page, total = 1, None
         refs, rows, seen = [], [], set()
         while True:
-            count, batch, ref = self.fetch(stage, f"{prefix}-{page:03d}.json", service, params, page)
+            name = f"{prefix}-{page:03d}.json"
+            if replay is None:
+                count, batch, ref = self.fetch(stage, name, service, params, page)
+            else:
+                require(isinstance(replay, list) and page <= len(replay), "Journaled unit has too few pages")
+                count, batch, ref = load_page(stage, name, replay[page - 1], service, params["STATBL_ID"])
             total = page_count(count, len(batch), params["pSize"], len(rows), total, expected)
             remain = total - len(rows) - len(batch)
             require(not one_page or not remain, "Metadata endpoint returned more than one page")
-            require((remain + params["pSize"] - 1) // params["pSize"] <= self.cap - self.call_count,
-                    "Cannot finish pagination within R-ONE call cap")
+            if replay is None and (remain + params["pSize"] - 1) // params["pSize"] > self.cap - self.call_count:
+                raise CapReached("Cannot finish pagination within R-ONE call cap")
             if identity:
                 for row in batch:
                     key = identity(row)
-                    require(key not in seen, "Duplicate row across R-ONE pages")
+                    if key in seen:
+                        raise PageInstability("Duplicate row across R-ONE pages")
                     seen.add(key)
             refs.append(ref)
             rows.extend(batch)
             if len(rows) == total:
+                require(replay is None or len(replay) == len(refs), "Journaled unit has extra pages")
                 return refs, rows
             page += 1
+
+
+def load_page(stage, name, ref, service, table):
+    """Reload one checkpointed page; it must hash-match and round-trip the exact projection."""
+    require(isinstance(ref, dict) and ref.get("name") == name and type(ref.get("sha256")) is str,
+            "Invalid journaled page reference")
+    path = checked_path(stage / name)
+    try:
+        payload = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        payload = None
+    if payload is None or digest(payload) != ref["sha256"]:
+        raise StaleCheckpoint("Checkpointed R-ONE page is missing or changed")
+    count, rows = parse_response(payload.decode("utf-8"), service)
+    require(private_payload(service, count, rows, table).encode("utf-8") == payload,
+            "Checkpointed R-ONE page is not an exact projection")
+    return count, rows, {"name": name, "sha256": ref["sha256"]}
 
 
 def page_count(count, length, size, so_far, total, expected=None):
@@ -387,37 +456,177 @@ def scoped_identity(row, table, weeks, item, cls):
     return identity
 
 
+JOURNAL_SCHEMA = "rone-collect-journal/1"
+
+
+# R-ONE pagination is occasionally unstable on multi-page requests: a row repeats on a later page
+# (so, with list_total_count fixed, another row is missing). Such a unit is never deduplicated or
+# accepted; all its pages are discarded and the whole unit is fetched again, a bounded number of times.
+PAGE_ATTEMPTS = 3
+RETRY_PAUSE_SECONDS = 5.0
+
+
+def fetch_consistent(client, stage, prefix, service, params, budget=0, **checks):
+    """Fetch a whole unit until one attempt is internally consistent; every call counts toward the cap."""
+    for attempt in range(1, PAGE_ATTEMPTS + 1):
+        if attempt > 1:
+            if budget > client.cap - client.call_count:
+                raise CapReached("R-ONE call cap reached before re-fetching an unstable unit")
+            client.pause(RETRY_PAUSE_SECONDS)  # On top of the usual 1 s spacing between calls.
+        try:
+            # Pages of a failed attempt are overwritten by the next attempt or removed at completion;
+            # nothing from it is journaled.
+            return client.pages(stage, prefix, service, params, **checks)
+        except PageInstability:
+            if attempt == PAGE_ATTEMPTS:
+                raise PageInstability(
+                    f"Duplicate row across R-ONE pages of {prefix} in {PAGE_ATTEMPTS} consecutive fetches; "
+                    "the unit was not journaled, rerun to retry it") from None
+
+
+def journal_unit(journal, journal_path, client, stage, prefix, service, params, check=lambda rows: None, *,
+                 live=False, invalidates=(), budget=0, **checks):
+    """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it.
+
+    ``budget`` is the number of calls a live fetch is expected to need; if this run cannot
+    afford it, stop with ``CapReached`` before calling instead of abandoning a half-fetched unit.
+    """
+    request = {"service": service, "params": params}
+    entry = journal["units"].get(prefix)
+    if not live and isinstance(entry, dict) and entry.get("request") == request:
+        try:
+            refs, rows = client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
+            return refs, rows, check(rows)
+        except Invalid:
+            pass  # Missing, changed or no longer acceptable: fetch the unit again.
+    if budget > client.cap - client.call_count:
+        raise CapReached("R-ONE call cap reached before the next request unit")
+    # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
+    # and a kill mid-refetch must still let the next run see what dependents were built on.
+    refs, rows = fetch_consistent(client, stage, prefix, service, params, budget, **checks)
+    result = check(rows)  # Raises before journaling: a rejected response is never replayed.
+    if isinstance(entry, dict) and entry.get("pages") != refs:
+        # Dependents were derived from the superseded response; drop them in the same write.
+        for dependent in invalidates:
+            journal["units"].pop(dependent, None)
+    journal["units"][prefix] = {"request": request, "pages": refs}
+    atomic_write(journal_path, json_bytes(journal))
+    return refs, rows, result
+
+
+def resume_scope(end):
+    """Everything that determines the requests and bytes; the per-run call cap is a budget, not scope."""
+    return {"schema": JOURNAL_SCHEMA, "end_week": end, "tables": list(TABLES), "regions": list(REGIONS),
+            "page_size": PAGE_SIZE, "week_count": WEEK_COUNT, "api": API}
+
+
+def partial_dir(raw_dir):
+    return checked_path(raw_dir.parent / f".{raw_dir.name}.partial")
+
+
+def open_journal(work, end, observed, scope=None):
+    """Start a new journal or reopen one whose scope is identical; anything else stops."""
+    scope = resume_scope(end) if scope is None else scope
+    journal_path, pages = work / "journal.json", work / "pages"
+    if work.exists():
+        require(work.is_dir() and not work.is_symlink(), "Resume work path is not a directory")
+        if journal_path.is_file():
+            try:
+                journal = json_doc(journal_path.read_bytes().decode("utf-8"))
+            except (OSError, UnicodeDecodeError):
+                raise Invalid("Unreadable R-ONE resume journal") from None
+            require(isinstance(journal, dict) and journal.get("scope") == scope,
+                    "R-ONE resume parameters differ from the interrupted run; refusing to mix snapshots")
+            require(isinstance(journal.get("units"), dict) and type(journal.get("observed_at")) is str,
+                    "Invalid R-ONE resume journal")
+            require(pages.is_dir() and not pages.is_symlink(), "R-ONE resume journal has no page directory")
+            return journal
+        # Killed before the first journal write: only an empty pages/ and orphan journal
+        # temporaries (atomic_write's ".journal.json.*.tmp") may exist; clear them and start fresh.
+        orphans = []
+        for entry in work.iterdir():
+            if entry.name == "pages" and entry.is_dir() and not entry.is_symlink():
+                require(not any(entry.iterdir()), "Unrecognized files in R-ONE resume directory")
+            else:
+                require(re.fullmatch(r"\.journal\.json\..+\.tmp", entry.name) is not None
+                        and entry.is_file() and not entry.is_symlink(),
+                        "Unrecognized files in R-ONE resume directory")
+                orphans.append(entry)
+        for entry in orphans:
+            entry.unlink()
+    else:
+        work.mkdir()
+    pages.mkdir(exist_ok=True)
+    journal = {"scope": scope,
+               "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "units": {}}
+    atomic_write(journal_path, json_bytes(journal))
+    return journal
+
+
 def collect(raw_dir, end, client, observed):
+    """Collect into ``raw_dir``; an interrupted run resumes from ``.<raw_dir>.partial`` with the same end week.
+
+    Each completed request unit (metadata, discovery or one regional series) is journaled with its
+    page digests only after its pages are atomically written *and* its semantic checks pass, so a
+    rejected response is never replayed. A resumed run re-validates journaled units offline and calls
+    the API only for the remaining units, except that each table with remaining units first re-fetches
+    its metadata: if the table definition or basis changed, that table's checkpoints are discarded and
+    the table is collected again so old and new bases never mix. The finished snapshot is
+    byte-identical to an uninterrupted run started at the first run's observation time.
+    """
     weeks = validate_end(end, observed)
     validate_cap(client.cap)
     raw_dir = checked_path(raw_dir)
     require(not raw_dir.exists(), "Raw target must be new")
     raw_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".rone-raw-", dir=raw_dir.parent) as temporary:
-        stage = Path(temporary) / "complete"
-        stage.mkdir()
-        snapshots = {}
-        for table in TABLES:
-            refs, rows = client.pages(stage, f"{table}-meta", META, meta_params(table), expected=1, one_page=True)
+    work = partial_dir(raw_dir)
+    journal = open_journal(work, end, observed)
+    journal_path, stage = work / "journal.json", work / "pages"
+    suffixes = ("meta", "discovery", *(f"series{i}" for i in range(1, len(REGIONS) + 1)))
+    resumed = bool(journal["units"])
+    incomplete = {table for table in TABLES if any(f"{table}-{s}" not in journal["units"] for s in suffixes)}
+
+    def unit(prefix, service, params, check=lambda rows: None, **options):
+        return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
+
+    def check_meta(table):
+        def check(rows):
             validate_meta(rows[0], table)
             base_reference(rows[0].get("RPSTUI_NM"))
-            snapshots[table] = {"meta": refs}
-        for table, snapshot in snapshots.items():
-            refs, rows = client.pages(stage, f"{table}-discovery", DATA, data_params(table, end, end),
-                                      identity=lambda row: row_identity(row, table, [end]))
-            item, regions = discover(rows, table, end)
-            snapshot.update(discovery=refs, series={})
-            for index, region in enumerate(REGIONS, 1):
-                cls = regions[region]["cls_id"]
-                refs, _ = client.pages(stage, f"{table}-series{index}", DATA,
-                                       data_params(table, weeks[0], end, item=item, cls=cls), expected=WEEK_COUNT,
-                                       identity=lambda row: scoped_identity(row, table, weeks, item, cls))
-                snapshot["series"][region] = refs
-        manifest = json_bytes({"schema_version": 1, "end_week": end,
-            "observed_at": observed.astimezone(timezone.utc).isoformat(timespec="seconds"), "tables": snapshots})
-        manifest_text = manifest.decode("utf-8")
-        require(runtime_redact(manifest_text, [client.key]) == manifest_text
-                and redact(manifest_text, client.key.reveal()) == manifest_text, "Residual credential in snapshot index")
-        (stage / "snapshot.json").write_bytes(manifest)
-        stage.rename(raw_dir)
+        return check
+
+    snapshots = {}
+    for table in TABLES:
+        # On resume, a table with remaining live requests re-reads its current definition first;
+        # if it was rebased or redefined since the interruption, the table's snapshot restarts.
+        refs, _, _ = unit(f"{table}-meta", META, meta_params(table), check_meta(table),
+                          live=resumed and table in incomplete,
+                          invalidates=[f"{table}-{suffix}" for suffix in suffixes[1:]], expected=1, one_page=True)
+        snapshots[table] = {"meta": refs}
+    for table, snapshot in snapshots.items():
+        refs, _, (item, regions) = unit(f"{table}-discovery", DATA, data_params(table, end, end),
+                                        lambda rows: discover(rows, table, end),
+                                        identity=lambda row: row_identity(row, table, [end]))
+        snapshot.update(discovery=refs, series={})
+        for index, region in enumerate(REGIONS, 1):
+            cls = regions[region]["cls_id"]
+            refs, _, _ = unit(f"{table}-series{index}", DATA, data_params(table, weeks[0], end, item=item, cls=cls),
+                              expected=WEEK_COUNT, identity=lambda row: scoped_identity(row, table, weeks, item, cls))
+            snapshot["series"][region] = refs
+    manifest = json_bytes({"schema_version": 1, "end_week": end,
+        "observed_at": journal["observed_at"], "tables": snapshots})
+    manifest_text = manifest.decode("utf-8")
+    require(runtime_redact(manifest_text, [client.key]) == manifest_text
+            and redact(manifest_text, client.key.reveal()) == manifest_text, "Residual credential in snapshot index")
+    atomic_write(stage / "snapshot.json", manifest)
+    # Drop superseded pages and orphan temporaries so the tree equals an uninterrupted run.
+    wanted = {"snapshot.json"} | {ref["name"] for snapshot in snapshots.values()
+                                  for refs in (snapshot["meta"], snapshot["discovery"], *snapshot["series"].values())
+                                  for ref in refs}
+    for path in stage.iterdir():
+        if path.name not in wanted:
+            require(path.is_file() and not path.is_symlink(), "Unexpected entry in R-ONE page directory")
+            path.unlink()
+    stage.rename(raw_dir)
+    shutil.rmtree(work)
     return client.call_count

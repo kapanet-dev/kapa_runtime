@@ -42,6 +42,7 @@ PACK_PATH = re.compile(r'blobs/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{64})\.pack'
 ROOTS = {'state', 'accumulation', 'staging', 'manifests', 'daily'}
 INDEX = 'state-index.json'
 RECEIPT = '.state-parent.json'
+COMMIT_TITLE = 'Save private continuation state'
 
 
 class StateBundleError(p.PipelineError):
@@ -710,8 +711,8 @@ def _write_head(settings, writer, mode, *, auth=None):
                                                              'manifests/selection/')) for n in tree):
         raise StateBundleError('state_market_destination_refused')
     legacy_repo = state_auth.legacy_signing_repo(writer.repo_id)
-    _start_transfer(settings, writer, head, tree, mode,
-                    legacy_repo=legacy_repo if auth is not None and INDEX in tree else None)
+    pending = _start_transfer(settings, writer, head, tree, mode,
+                              legacy_repo=legacy_repo if auth is not None and INDEX in tree else None)
     _safe_path(settings.state_db)
     if not settings.state_db.is_file():
         raise StateBundleError('state_local_ledger_required')
@@ -720,7 +721,53 @@ def _write_head(settings, writer, mode, *, auth=None):
                 'SELECT 1 FROM repository_evidence WHERE repo_id IN (?,?)',
                 (writer.repo_id, historical_hf_repo_alias(writer.repo_id))).fetchone():
             raise StateBundleError('state_market_destination_refused')
-    return head, tree
+    return head, tree, pending
+
+
+def _unrecorded_commit(settings, writer, parent, head, tree, mode):
+    """Identify the single commit a run made after its pre-commit checkpoint.
+
+    A process killed between ``create_commit`` and the post-commit checkpoint
+    leaves the checkpoint at the parent. Only a head whose first parent is that
+    exact checkpoint, carrying this writer's commit title and shaped like one
+    of its own operations (content-addressed packs added, or the index alone,
+    or unreferenced packs deleted by GC), is a candidate. The caller still
+    binds it to the resumed plan before adopting it; anything else refuses.
+    """
+    refused = StateBundleError('state_parent_changed')
+    try:
+        read = getattr(writer.api, 'commit_prefix', None) or writer.api.list_repo_commits
+        first, second = read(writer.repo_id, revision=head, repo_type='dataset',
+                             token=writer._read_token)[:2]
+        before = writer.api.list_repo_files(writer.repo_id, repo_type='dataset', revision=parent,
+                                            token=writer._read_token)
+    except Exception:
+        raise refused from None
+    if (getattr(first, 'commit_id', None) != head or getattr(first, 'title', None) != COMMIT_TITLE
+            or getattr(second, 'commit_id', None) != parent or not isinstance(before, list)
+            or len(set(before)) != len(before)):
+        raise refused
+    added, removed = set(tree) - set(before) - {INDEX}, set(before) - set(tree)
+    index_changed = INDEX in tree and (INDEX not in before or
+                                       _read(writer, settings, parent, INDEX) != _read(writer, settings, head, INDEX))
+    if not all(_managed_object(name) for name in added | removed):
+        raise refused
+    shapes = [bool(added), bool(removed), index_changed]
+    if shapes.count(True) != 1 or (mode == 'gc') != bool(removed):
+        raise refused
+    return {'parent': parent, 'head': head, 'added': sorted(added), 'removed': sorted(removed),
+            'index': index_changed}
+
+
+def _adopt_unrecorded(settings, writer, pending, mode, *, planned_packs=(), index_settled=False,
+                      referenced=()):
+    """Adopt the interrupted commit only if it is exactly part of the resumed plan."""
+    if pending is None:
+        return
+    if (not set(pending['added']) <= set(planned_packs) or (pending['index'] and not index_settled)
+            or set(pending['removed']) & set(referenced)):
+        raise StateBundleError('state_parent_changed')
+    _checkpoint(settings, writer, pending['head'], mode)
 
 
 def _start_transfer(settings, writer, head, tree, mode, *, legacy_repo=None):
@@ -728,9 +775,14 @@ def _start_transfer(settings, writer, head, tree, mode, *, legacy_repo=None):
     _safe_path(receipt)
     _safe_path(checkpoint)
     if checkpoint.exists():
-        if json.loads(checkpoint.read_bytes()) != {'repo': writer.repo_id, 'head': head, 'mode': mode}:
-            raise StateBundleError('state_parent_changed')
-        return
+        bound = json.loads(checkpoint.read_bytes())
+        if bound == {'repo': writer.repo_id, 'head': head, 'mode': mode}:
+            return None
+        if (isinstance(bound, dict) and set(bound) == {'repo', 'head', 'mode'}
+                and bound['repo'] == writer.repo_id and bound['mode'] == mode
+                and isinstance(bound['head'], str) and re.fullmatch('[0-9a-f]{40}', bound['head'])):
+            return _unrecorded_commit(settings, writer, bound['head'], head, tree, mode)
+        raise StateBundleError('state_parent_changed')
     if mode == 'initial':
         if INDEX in tree or receipt.exists():
             raise StateBundleError('state_already_initialized')
@@ -742,6 +794,7 @@ def _start_transfer(settings, writer, head, tree, mode, *, legacy_repo=None):
                 or bound['head'] != head):
             raise StateBundleError('state_parent_changed')
     # Do not create a checkpoint until all local and remote preflights pass.
+    return None
 
 
 def _commit(settings, writer, head, operations, mode):
@@ -750,7 +803,7 @@ def _commit(settings, writer, head, operations, mode):
     writer._require_head(head)
     _checkpoint(settings, writer, head, mode)
     result = writer.api.create_commit(writer.repo_id, repo_type='dataset', operations=operations,
-        parent_commit=head, token=writer._token, commit_message='Save private continuation state')
+        parent_commit=head, token=writer._token, commit_message=COMMIT_TITLE)
     if not isinstance(result.oid, str) or not re.fullmatch('[0-9a-f]{40}', result.oid):
         raise StateBundleError('state_commit_invalid')
     _checkpoint(settings, writer, result.oid, mode)
@@ -957,7 +1010,7 @@ def push(settings, *, initial=False, repack=False, api=None):
         if initial and repack:
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
-        head, tree = _write_head(settings, writer, mode, auth=auth)
+        head, tree, pending = _write_head(settings, writer, mode, auth=auth)
         previous, resign = None, False
         if INDEX in tree:
             body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
@@ -977,6 +1030,9 @@ def push(settings, *, initial=False, repack=False, api=None):
             if len(encoded_index) > MAX_INDEX:
                 raise StateBundleError('state_index_oversize')
             scan_secret_payload(encoded_index, INDEX, secrets)
+            # An interrupted commit must be exactly a part of this same plan.
+            _adopt_unrecorded(settings, writer, pending, mode, planned_packs=index['packs'],
+                              index_settled=not resign and previous == index)
             tree = set(tree)
             if len(tree | index['packs'].keys() | {INDEX}) > MAX_FILES:
                 raise StateBundleError('state_remote_file_limit_gc_required')
@@ -1037,12 +1093,13 @@ def gc(settings, *, api=None):
     with exclusive(settings):
         auth = state_auth.key(StateBundleError, required=settings.hf_namespace == 'kapanet-dev')
         writer = _writer(settings, api)
-        head, tree = _write_head(settings, writer, 'gc', auth=auth)
+        head, tree, pending = _write_head(settings, writer, 'gc', auth=auth)
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
         body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
                                                    auth, writer.repo_id, StateBundleError)
         index = validate_index(body)
+        _adopt_unrecorded(settings, writer, pending, 'gc', referenced=_referenced(index))
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.

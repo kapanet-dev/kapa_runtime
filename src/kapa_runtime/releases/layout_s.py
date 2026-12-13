@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
@@ -674,10 +676,60 @@ def current_closure(m, paths):
             r['path'].split('/bucket=')[0].removesuffix('.parquet') in bases], bases
 
 
+# In-call memo of successful logical verifications (publish-speedup g2). Only an
+# active ``verification_memo()`` scope (one publication invocation) holds keys;
+# nothing is persisted and failures are never remembered.
+_LOGICAL_MEMO = ContextVar('kapa_layout_s_logical_memo', default=None)
+_MEMO_FREE = ('state', 'hugging_face_revisions', 'staging_revision')
+
+
+@contextmanager
+def verification_memo():
+    """Remember logical verification results for this invocation only."""
+    if _LOGICAL_MEMO.get() is not None:
+        yield
+        return
+    token = _LOGICAL_MEMO.set(set())
+    try:
+        yield
+    finally:
+        _LOGICAL_MEMO.reset(token)
+
+
+def _logical_key(m, archive, current_paths):
+    """Manifest content without revision/state fields, plus its inventory hash.
+
+    Every byte the row-level proof reads is bound by SHA-256 and size in the
+    manifest (selection, current and pack references), so a pass is a function
+    of this key. Destination envelopes only add revisions, the published state
+    and the ``manifests/release.json`` entry, none of which the proof reads.
+    """
+    stripped = {k: v for k, v in m.items() if k not in _MEMO_FREE}
+    stripped['files'] = [f for f in m['files'] if f['path'] != 'manifests/release.json']
+    files = sorted((r['path'], r['sha256'], r.get('size'))
+                   for r in m['selection_files'] + m['current_files'] + m['release_packs'])
+    body = _json([stripped, files, bool(archive),
+                  None if current_paths is None else sorted(current_paths)])
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
 def verify(m, loader, *, archive=False, current_paths=None):
     """Stream exact current proofs; an explicit query closure never scans other files."""
-    from ..storage.s_stream import parquet_source, rows as iter_rows, DigestRows
     resolved = resolve(m, loader)
+    memo = _LOGICAL_MEMO.get()
+    key_ = _logical_key(m, archive, current_paths) if memo is not None else None
+    if key_ is not None and key_ in memo:
+        return resolved  # Same bound content already passed in this invocation.
+    from . import metrics
+    metrics.logical_verification()
+    _verify_rows(m, loader, resolved, archive=archive, current_paths=current_paths)
+    if key_ is not None:
+        memo.add(key_)
+    return resolved
+
+
+def _verify_rows(m, loader, resolved, *, archive, current_paths):
+    from ..storage.s_stream import parquet_source, rows as iter_rows, DigestRows
     parts = resolved['selected_partitions']
     refs = m['current_files']
     if current_paths is not None:
@@ -689,7 +741,7 @@ def verify(m, loader, *, archive=False, current_paths=None):
         for part in parts:
             require(part['rows'] == 0 and row_digest(part, []) == part['logical_digest'],
                     'Current logical digest mismatch')
-        return resolved
+        return
     with DigestRows() as proof:
         for ref in refs:
             with parquet_source(loader(ref['path']), ref['path'], ref) as reader:
@@ -767,7 +819,6 @@ def verify(m, loader, *, archive=False, current_paths=None):
                     break  # The withdrawn predecessor is metadata-only, never a retained row source.
                 current = predecessor
             done.update(chain)
-    return resolved
 
 
 def _card_date(value):
