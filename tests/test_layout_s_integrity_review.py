@@ -11,6 +11,7 @@ from kapa_runtime.releases.hf import _HubWriter
 from kapa_runtime.storage.state import StateStore
 from test_layout_s_resume import Stop, day, final_state, kill_once, _unchanged  # noqa: F401 (fixture)
 from test_layout_s import migration, setup  # noqa: F401 (fixtures)
+from test_pipeline import settings  # noqa: F401 (fixture)
 
 STAGE = 'owner/data-staging'
 
@@ -434,3 +435,71 @@ def test_audit_remote_resolves_attributes_through_the_historical_alias(day):
         store._connection.execute('DELETE FROM repository_evidence')
     report = audit_remote(settings, repo=stage, revision=pin, api=api)
     assert report['state'] == 'failed' and report['gitattributes'] == 'unbound'
+
+
+def _v2_retaining_a_historical_partition(settings):
+    """r1 publishes a contract_month=9 partition; the later r2 retains it without listing it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from publication_fixture import seal_publication
+    from test_pipeline import collected
+    from test_public_promotion import MultiRepoApi
+    from kapa_runtime.releases.manifest import dump_manifest, load_manifest
+    from kapa_runtime.storage.parquet import schema_for
+    p = a.p
+    collected(settings)
+    p.build(settings, release_id='r1')
+    api = MultiRepoApi()
+    p.publish(settings, release_id='r1', api=api)
+    manifest_path = p._manifest_path(settings, 'r1')
+    old = load_manifest(manifest_path)
+    old['data_schema_version'] = 'kapa-runtime-data/1'
+    partition = next(f for f in old['files'] if f['path'].endswith('.parquet'))
+    previous_path = partition['path']
+    partition['path'] = previous_path.replace('contract_month=10', 'contract_month=9')
+    snapshot = settings.snapshots_dir / 'r1'
+    for entry in old['files']:
+        if entry['path'].endswith('.parquet'):
+            path = snapshot / (previous_path if entry is partition else entry['path'])
+            table = pq.read_table(pa.BufferReader(path.read_bytes())).replace_schema_metadata(
+                schema_for('kapa-runtime-data/1').metadata)
+            target = snapshot / entry['path']
+            target.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(table, target)
+            if target != path:
+                path.unlink()
+            payload = target.read_bytes()
+            entry['sha256'] = hashlib.sha256(payload).hexdigest()
+            api.repos['owner/data']['files'][entry['path']] = payload
+    dump_manifest(old, manifest_path)
+    seal_publication(settings, old)
+    dump_manifest(old, settings.active_manifest)
+    api.history[('owner/data', api.repos['owner/data']['sha'])] = dict(api.repos['owner/data']['files'])
+    collected(settings, 'r2')
+    p.build(settings, release_id='r2')
+    assert p.publish(settings, release_id='r2', api=api)['state'] == 'published'
+    return api, partition['path']
+
+
+def test_audit_remote_includes_historical_retained_partitions(settings):
+    """Codex P2: a v1/v2 publication that retains older partitions audits as healthy,
+    and the retained bytes are checked against their trusted owner hashes."""
+    from kapa_runtime.releases.audit import audit_remote
+    from kapa_runtime.releases.manifest_v2 import resolve_snapshot_inventory
+    api, historical = _v2_retaining_a_historical_partition(settings)
+    m = a.p._read_manifest(a.p._manifest_path(settings, 'r2'))
+    assert m['schema_version'] != 'kapa-runtime-release/3'  # A v1/v2 (resolver) inventory.
+    ref = m['hugging_face_revisions'][0]
+    repo, pin = ref['repo_id'], ref['commit_sha']
+    own = {e['path'] for e in resolve_snapshot_inventory(
+        m, lambda name: (settings.snapshots_dir / 'r2' / name).read_bytes())}
+    tree = api.history[(repo, pin)]
+    assert historical in tree and historical not in own  # Retained, not listed by r2.
+    commits = len(api.commits)
+    report = audit_remote(settings, repo=repo, revision=pin, release_id='r2', api=api)
+    assert report['state'] == 'passed', report
+    assert report['unlisted_paths'] == [] and report['audited'] == report['files'] == len(tree)
+    tree[historical] = tree[historical][:-1] + bytes([tree[historical][-1] ^ 1])
+    report = audit_remote(settings, repo=repo, revision=pin, release_id='r2', api=api)
+    assert report['state'] == 'failed' and [x['path'] for x in report['mismatches']] == [historical]
+    assert report['unlisted_paths'] == [] and len(api.commits) == commits  # Read-only.

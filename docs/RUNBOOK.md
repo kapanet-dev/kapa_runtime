@@ -1135,7 +1135,11 @@ uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-d
 - Every file of that exact commit is downloaded (no receipts or cached blobs are
   reused), hashed, and compared with the trusted manifest inventory and with the
   file's pinned LFS/Xet SHA-256. For v1/v2 releases the inventory includes every
-  selected partition file, resolved from the manifest shards as publication did.
+  selected partition file, resolved from the manifest shards as publication did,
+  plus every historical file the publication retained from older releases
+  (trusted owners for the audited repository as of that publication; their
+  local snapshots must be present, else `audit_retained_unresolved`). The target
+  manifest stays authoritative for its own paths.
   A hash difference is reported only after an independent re-download agrees.
   When batched metadata fails, the per-path metadata used by the download is the
   one compared; malformed LFS metadata is reported, never stored as "no LFS".

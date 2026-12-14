@@ -79,7 +79,10 @@ An independent integrity review of the cutover candidate `f426f2f` found:
    interrupt-safe through its own progress database
    `cache/remote-audit/<repo>@<sha>.sqlite`. Progress is kept only for an
    interrupted cycle; a completed cycle is followed by a new full cycle. v1/v2
-   inventories are resolved from their partition shards, a ledger-bound
+   inventories are resolved from their partition shards plus the historical
+   files the publication retained (trusted owners for the audited repository as
+   of that publication, the same set activation and rollback verify against;
+   the target manifest stays authoritative for its own paths), a ledger-bound
    `.gitattributes` digest (resolved under the repository ID and its pre-rename
    alias as one repository; conflicting, malformed or missing evidence fails
    closed) makes that file required, and the per-path metadata

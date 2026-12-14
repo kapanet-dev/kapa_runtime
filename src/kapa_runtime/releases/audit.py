@@ -45,13 +45,15 @@ def _trusted_manifest(settings, store, repo, revision, release_id):
     raise p.PipelineError('audit_revision_not_published')
 
 
-def _inventory(m, loader):
+def _inventory(m, loader, retained=()):
     """Every ``{path: sha256}`` the published commit must hold.
 
     Layout S lists its whole inventory in the manifest. v1/v2 manifests list only
     metadata files; the selected partition files are resolved from the shards
     exactly as publication did (``resolve_snapshot_inventory``), each shard read
-    hash-checked against the manifest by the resolver.
+    hash-checked against the manifest by the resolver. v1/v2 publications also
+    keep older releases' files (``retained``: trusted owners as of the audited
+    publication); the target manifest stays authoritative for its own paths.
     """
     if m['schema_version'] == 'kapa-runtime-release/3':
         from .layout_s import inventory
@@ -65,7 +67,25 @@ def _inventory(m, loader):
         name = relative_path(entry['path'])
         if result.setdefault(name, entry['sha256']) != entry['sha256']:
             raise PublishError('Conflicting manifest inventory entries')
+    for entry in retained:
+        result.setdefault(relative_path(entry['path']), entry['sha256'])
     return result
+
+
+def _retained_files(settings, store, repo, m):
+    """Historical files a v1/v2 publication kept in ``repo``, as of that publication.
+
+    The same trusted ownership activation and rollback verify against
+    (``_previous_repo_files(..., as_of=release_id)``). Layout S manifests list
+    their retained packs themselves.
+    """
+    from .. import pipeline as p
+    if m['schema_version'] == 'kapa-runtime-release/3':
+        return []
+    try:
+        return p._previous_repo_files(settings, store, repo, as_of=m['release_id'])
+    except Exception:
+        raise p.PipelineError('audit_retained_unresolved') from None
 
 
 UNBOUND = object()
@@ -123,6 +143,7 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     # so a long audit does not block the daily writer.
     with StateStore(settings.state_db) as store:
         m = _trusted_manifest(settings, store, repo, revision, release_id)
+        retained = _retained_files(settings, store, repo, m)
         bound = _bound_attributes(store, repo)
     # A published repository always has bound attributes evidence (digest or
     # confirmed absence). Missing evidence is a finding, never a silent skip.
@@ -149,7 +170,7 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
         return download_bytes(writer.api, repo, name, revision=revision, cache_dir=hub / 'shards',
                               token=writer._read_token, _force_download=True)
     try:
-        expected = _inventory(m, shard)
+        expected = _inventory(m, shard, retained)
     except Exception:
         shutil.rmtree(hub, ignore_errors=True)
         raise p.PipelineError('audit_inventory_unresolved') from None
