@@ -95,7 +95,7 @@ exact `(repo, commit, path)` cannot change.
    download — never the exact-head blob-id shortcut. If the index moved (the
    index commit landed), the base index is re-read at the base head and must
    pass the HMAC check and equal the receipt digest. Any doubt (no `base`,
-   changed receipt, failed read or MAC) takes the unchanged full range
+   changed receipt, invalid base index or MAC) takes the unchanged full range
    comparison. GC still streams every referenced range before deleting.
 
 ## What did not change
