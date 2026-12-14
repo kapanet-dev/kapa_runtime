@@ -1095,7 +1095,13 @@ class _HubWriter:
             self._require_head(parent)
             return parent  # no request to acknowledge
         if before_commit is not None:
-            before_commit()
+            if delta:
+                # The journal records which paths this exact plan uploads, so
+                # adoption never proves them by parent evidence (ADR-0017).
+                before_commit(uploads=sorted(op.path_in_repo for op in operations
+                                             if isinstance(op, CommitOperationAdd)))
+            else:
+                before_commit()
         if delta:
             self._require_head(parent)
         result = self.api.create_commit(self.repo_id, operations=operations, repo_type="dataset",
