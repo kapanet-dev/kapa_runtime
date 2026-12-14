@@ -207,21 +207,53 @@ def _completed(store, job, code, month):
 
 
 def _reserve(store, job, code, month, amount, day, limits=None):
-    """Both services or neither, using the existing runs daily reservation ledger."""
+    """Both services or neither, using the existing runs daily reservation ledger.
+
+    A zero amount records nothing for that service (a completed service or one
+    whose same-day headroom already covers a full attempt). Returns the created
+    rows as ``{service: (run_id, data)}``. Each row carries a durable
+    ``consumed_requests`` counter, incremented before every provider request.
+    """
     limits = limits or {s: 9000 for s in SERVICES}
     amounts = amount if isinstance(amount, dict) else {s: amount for s in SERVICES}
-    p._require(all(store.reserved_requests(s, day) + amounts[s] <= limits[s] for s in SERVICES), "quota_pause")
+    wanted = [s for s in SERVICES if amounts[s] > 0]
+    p._require(all(store.reserved_requests(s, day) + amounts[s] <= limits[s] for s in wanted), "quota_pause")
+    if not wanted:
+        return {}
     con = store._connection
+    created = {}
     con.execute("BEGIN IMMEDIATE")
     try:
-        for service in SERVICES:
-            store.record_run(uuid4().hex, service_id=service, quota_day=day,
-                             reserved_requests=amounts[service], daily_limit=limits[service],
-                             job_id=job, lawd_code=code, deal_ymd=month)
+        for service in wanted:
+            run_id = uuid4().hex
+            data = dict(service_id=service, quota_day=day, reserved_requests=amounts[service],
+                        consumed_requests=0, daily_limit=limits[service],
+                        job_id=job, lawd_code=code, deal_ymd=month)
+            store.record_run(run_id, data)
+            created[service] = (run_id, {**data, "run_id": run_id})
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")
         raise
+    return created
+
+
+def _pair_reservations(store, job, code, month, day):
+    """One pair's reservation rows on one quota day, per service, oldest first."""
+    rows = {s: [] for s in SERVICES}
+    for run_id, raw in store._connection.execute("SELECT run_id,data FROM runs ORDER BY rowid"):
+        data = json.loads(raw)
+        if (data.get("job_id") == job and data.get("lawd_code") == code and data.get("deal_ymd") == month
+                and data.get("quota_day") == day and data.get("service_id") in rows
+                and "reserved_requests" in data):
+            rows[data["service_id"]].append((run_id, data))
+    return rows
+
+
+def _headroom(rows):
+    """Unused same-day reservation; a row without a durable count is spent."""
+    return sum(data["reserved_requests"] - data["consumed_requests"]
+               for _, data in rows if "consumed_requests" in data)
 
 
 def _verify_result(settings, evidence, code, month, secrets):
@@ -541,13 +573,30 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                     con.execute("UPDATE work_items SET state='complete' WHERE job_id=? AND lawd_code=? AND deal_ymd=?",
                                 (job, code, month))
                     continue
-                days = set()
+                days = {}
                 def reserve():
+                    # Both remaining services before either request, also on
+                    # rollover. Same-day headroom left by an interrupted attempt
+                    # of this pair is reused instead of reserved again.
                     day = _day(clock)
                     if day not in days:
-                        _reserve(store, job, code, month, amount, day, limits)
-                        days.add(day)
-                reserve()  # Both services before either request, also on rollover.
+                        rows = _pair_reservations(store, job, code, month, day)
+                        need = {s: 0 if s in completed else max(0, amount[s] - _headroom(rows[s]))
+                                for s in SERVICES}
+                        for service, row in _reserve(store, job, code, month, need, day, limits).items():
+                            rows[service].append(row)
+                        days[day] = rows
+                    return day
+                def consume(service):
+                    def before_request():
+                        # Durable before the request leaves, so a hard kill never
+                        # under-counts what the provider may have received.
+                        run_id, row = next(r for r in reversed(days[reserve()][service])
+                                           if "consumed_requests" in r[1])
+                        row["consumed_requests"] += 1
+                        con.execute("UPDATE runs SET data=? WHERE run_id=?", (_dump(row), run_id))
+                    return before_request
+                reserve()
                 for service in SERVICES:
                     if service in completed:
                         continue
@@ -562,7 +611,8 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                                 (attempt, job, code, month, service, run))
                     def perform(http):
                         return adapter.collect(spec, secret, lawd_code=code, deal_ymd=month,
-                            client=http, run_id=run, max_pages=amount[service] // 3, before_request=reserve, stop_on_quota=True)
+                            client=http, run_id=run, max_pages=amount[service] // 3, before_request=consume(service),
+                            stop_on_quota=True)
                     if client is None:
                         with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as http:
                             result = perform(http)

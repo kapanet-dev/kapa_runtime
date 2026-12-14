@@ -15,7 +15,7 @@ from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
 from kapa_runtime.releases.manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, dump_manifest, manifest_digest
-from kapa_runtime.releases.manifest_v2 import coverage_for_partitions
+from kapa_runtime.releases.manifest_v2 import coverage_for_partitions, resolve_snapshot
 from kapa_runtime.storage.parquet import write_partition
 from kapa_runtime.storage.state import StateStore
 from test_manifest_v2 import root, partitions
@@ -331,7 +331,7 @@ def test_quota_mid_job(setup):
         assert all(store.reserved_requests(s, '2026-11-12') == 9000 for s in a.SERVICES)
 
 
-def test_midnight_reserves_both_services(setup):
+def test_midnight_reserves_remaining_services(setup):
     current = [NOW]
     def respond(request):
         current[0] = datetime.fromisoformat('2026-11-13T00:00:01+09:00')
@@ -341,7 +341,132 @@ def test_midnight_reserves_both_services(setup):
     with StateStore(setup.state_db) as store:
         for service in a.SERVICES:
             assert store.reserved_requests(service, '2026-11-12') == 3
-            assert store.reserved_requests(service, '2026-11-13') == 6
+        # The first pair's sale finished on 11-12, so the rollover reserves
+        # only its rent again; the second pair reserves both on 11-13.
+        assert store.reserved_requests(a.SERVICES[0], '2026-11-13') == 3
+        assert store.reserved_requests(a.SERVICES[1], '2026-11-13') == 6
+
+
+def _two_page_rent(setup):
+    path = setup.data_root / 'operator-policy.json'
+    policy = json.loads(path.read_text(encoding='utf-8'))
+    policy['services']['molit-apartment-rent']['max_requests'] = 6
+    path.write_text(json.dumps(policy))
+    item = b'<item><dealYear>2026</dealYear><dealMonth>11</dealMonth><dealDay>1</dealDay></item>'
+    def respond(request):
+        if 'Rent' not in request.url.path:
+            return httpx.Response(200, content=ZERO)
+        page = int(request.url.params['pageNo'])
+        payload = ZERO.replace(b'<items/>', b'<items>' + item * (1000 if page == 1 else 1) + b'</items>')
+        payload = payload.replace(b'<totalCount>0</totalCount>', b'<totalCount>1001</totalCount>')
+        payload = payload.replace(b'<pageNo>1</pageNo>', f'<pageNo>{page}</pageNo>'.encode())
+        return httpx.Response(200, content=payload)
+    return respond
+
+
+def _pair_ledger(store, code='11110'):
+    rows = [json.loads(v[0]) for v in store._connection.execute('SELECT data FROM runs ORDER BY rowid')]
+    return [(r['service_id'], r['quota_day'], r['reserved_requests'], r.get('consumed_requests'))
+            for r in rows if 'reserved_requests' in r and r.get('lawd_code') == code]
+
+
+def _final_rows(setup, job):
+    manifest = a.p._read_manifest(setup.manifests_dir / (job + '.json'))
+    parts = resolve_snapshot(manifest, lambda name: (setup.snapshots_dir / job / name).read_bytes())['selected_partitions']
+    # The cumulative snapshot also selects the parent's 202510 partitions.
+    return sorted((v['lawd_code'], v['deal_ymd'], v['service_id'], v['rows']) for v in parts
+                  if v['deal_ymd'] == '202611')
+
+
+def test_kill_mid_service_resume_reuses_reservation(setup):
+    respond = _two_page_rent(setup)
+    calls = []
+    def crash(request):
+        calls.append(request)
+        if 'Rent' in request.url.path and request.url.params['pageNo'] == '2':
+            raise KeyboardInterrupt()  # Hard kill after page 1 of the rent attempt.
+        return respond(request)
+    with client(crash) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='kill', client=http, clock=lambda: NOW)
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        # Counted before each request, including the one the kill interrupted.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2)]
+    resumed = []
+    with client(lambda request: (resumed.append(request), respond(request))[1]) as http:
+        result = a.collect_batch(setup, job_id='kill', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    # No sale re-fetch; rent restarts at page 1 (no cross-process page checkpoint).
+    assert [(('Rent' in r.url.path), r.url.params['pageNo'], r.url.params['LAWD_CD']) for r in resumed] == [
+        (True, '1', '11110'), (True, '2', '11110'),
+        (False, '1', '11140'), (True, '1', '11140'), (True, '2', '11140')]
+    with StateStore(setup.state_db) as store:
+        # Only the 2 requests the interrupted attempt used are topped up (new
+        # counts go to the newest row; only the sums matter); the completed
+        # sale service is not reserved again.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2),
+                                       (rent, '2026-11-12', 2, 2)]
+        assert _pair_ledger(store, '11140') == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2)]
+        assert store.reserved_requests(sale, '2026-11-12') == 6
+        assert store.reserved_requests(rent, '2026-11-12') == 14
+        sent = calls + resumed
+        for service, word in ((sale, 'Trade'), (rent, 'Rent')):
+            consumed = sum(v[3] for code in ('11110', '11140') for v in _pair_ledger(store, code) if v[0] == service)
+            assert consumed == sum(word in r.url.path for r in sent)
+        assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='interrupted'").fetchone()[0] == 1
+    assert _final_rows(setup, 'kill') == [('11110', '202611', rent, 1001), ('11110', '202611', sale, 0),
+                                          ('11140', '202611', rent, 1001), ('11140', '202611', sale, 0)]
+
+
+def test_uninterrupted_two_page_rent_rows_match(setup):
+    with client(_two_page_rent(setup)) as http:
+        assert a.collect_batch(setup, job_id='whole', client=http, clock=lambda: NOW)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    assert _final_rows(setup, 'whole') == [('11110', '202611', rent, 1001), ('11110', '202611', sale, 0),
+                                           ('11140', '202611', rent, 1001), ('11140', '202611', sale, 0)]
+
+
+def test_kill_between_services_resume_reserves_nothing(setup, monkeypatch):
+    loads = []
+    def load_secret(*args):
+        loads.append(1)
+        if len(loads) == 2:
+            raise KeyboardInterrupt()  # After sale completed, before any rent request.
+        return Secret('test-only-secret')
+    monkeypatch.setattr(a.p, 'load_secret', load_secret)
+    with client() as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='between', client=http, clock=lambda: NOW)
+    with client() as http:
+        assert a.collect_batch(setup, job_id='between', client=http, clock=lambda: NOW)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 3, 1)]
+        assert all(store.reserved_requests(s, '2026-11-12') == 6 for s in a.SERVICES)
+
+
+def test_resume_next_day_reserves_only_remaining_service(setup):
+    respond = _two_page_rent(setup)
+    def crash(request):
+        if 'Rent' in request.url.path:
+            raise KeyboardInterrupt()
+        return respond(request)
+    with client(crash) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='nextday', client=http, clock=lambda: NOW)
+    tomorrow = datetime.fromisoformat('2026-11-13T09:00:00+09:00')
+    with client(respond) as http:
+        assert a.collect_batch(setup, job_id='nextday', client=http, clock=lambda: tomorrow)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        # Yesterday's headroom is not today's quota: a full rent attempt is
+        # reserved on 11-13, and the completed sale is not.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 1),
+                                       (rent, '2026-11-13', 6, 2)]
+
+
+def test_headroom_treats_uncounted_rows_as_spent():
+    assert a._headroom([('a', {'reserved_requests': 150})]) == 0
+    assert a._headroom([('a', {'reserved_requests': 150}),
+                        ('b', {'reserved_requests': 6, 'consumed_requests': 2})]) == 4
 
 
 def test_batch_byte_cap(setup, monkeypatch):
