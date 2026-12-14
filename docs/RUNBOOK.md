@@ -690,11 +690,16 @@ Dry-run은 수집/commit/ACTIVE 변경 없이 기존 HF 대상의 전체 invento
 SHA-256·현재 secret/schema/rows 검증을 유지한다. [ADR-0011](adr/0011-pinned-verification-cache.md)의
 동일 pinned commit receipt 또는 ledger-bound unchanged LFS SHA-256 proof와 매번 재해시한
 `cache/verified-content` bytes가 있을 때만 중복 download를 생략한다. 새/변경 content는 staging과
-public 각 commit에서 반드시 다운로드한다. 누락/불일치 metadata와 cache 손상은 기존 full download로
+public 각 commit에서 반드시 다운로드한다. 단, 중단 후 재개할 때는 같은 commit에서 이미 내려받아
+해시를 확인한 파일의 영속 download receipt(ADR-0014 `verified_downloads`)가 그 다운로드를 대신하며
+bytes는 로컬에서 다시 해시한다. 손상이 확인된 commit의 receipt는 수리 전에 폐기한다(ADR-0017). 누락/불일치 metadata와 cache 손상은 기존 full download로
 fallback하며 실패하면 거부한다. cache에는 scan/row receipt나 secret을 저장하지 않는다. 같은 호출의
 동일 hash/schema/secret 집합만 decoded scan을 재사용한다. activate는 새 session으로 다시 검사한다.
 이 cache는 writer를 중지한 뒤 비워도 되며 durable publication-spool/journal과 혼동하지 않는다.
 각 verify는 기본 최대 K=2개의 unchanged 파일도 고정 SHA에서 실제 다운로드해 expected hash와 비교한다.
+표본은 LFS/Xet 메타데이터로 증명되는 경로에서만 고르며(비LFS 파일은 어차피 bytes로 읽는다), 순위는
+저장소·commit·용도(채택 `adopt`, 검증 `verify`, 다음 게시의 부모 baseline `baseline`)로 정해져 같은
+commit에서도 용도마다 다른 파일을 읽는다(ADR-0017). 주기적 전체 bytes 감사는 아래 `audit-remote`를 쓴다.
 trusted Python writer의 `unchanged_sample_size`로 0..32 범위에서 설정하며 0은 표본 검사를 끈다.
 이 deterministic 표본은 HF의 pinned lfs.sha256 신뢰를 대체하지 않는다. Xet-backed 업로드의
 client-asserted SHA-256 검증 여부는 미확인이며 write token 탈취/악성 remote writer는 이 shortcut의
@@ -704,7 +709,8 @@ query/MCP의 full-current-inventory pre/post 검증은 변경하지 않는다. R
 
 종료 코드는 0=게시 성공/정상 dry-run, 1=검증·보안·복구·게시 실패,
 2=설정/CLI 입력 오류다. `collect-batch`의 quota pause 코드 3과 달리 게시 rate limit은
-1로 중지하며 `reason=hub_rate_limited`를 보고한다. commit 429는 최대 3회 시도,
+1로 중지하며 `reason=hub_rate_limited`를 보고한다. commit 429는 최대 3회 시도(재시도 2회),
+병렬 다운로드의 파일별 429도 최대 2회 재시도(ADR-0016 9항),
 Retry-After 최대 60초를 그대로 기다린다. 더 긴 지시는 일찍 재시도하지 않고 중지한다.
 
 중단 시 같은 `--job-id`로 재실행한다. 원격 head가 journal의 전체 frozen inventory와
@@ -1084,6 +1090,10 @@ remote state file by file:
   journal verified at the parent are proven by pinned LFS/Xet SHA-256 and size;
   changed paths, paths without LFS metadata and K=2 forced samples are read as
   bytes once. Any disagreement takes the full byte comparison and its repair.
+  A path the commit's own delta plan uploaded is always read as bytes, and a
+  forward-repair or undo commit is always adopted by a full byte comparison:
+  the damaged commit's receipts are revoked first and it is never parent
+  evidence ([ADR-0017](adr/0017-integrity-review-repair-evidence.md)).
 - A non-migration publication verifies each destination commit once (staging with
   its selected envelope, public with its final envelope); `verify` receives the
   ledger owner evidence of the commit's current paths only.
@@ -1104,6 +1114,40 @@ previous behaviour: `destination_head_changed`/operator review, or full adoption
 Clearing `cache/verified-content` is safe; the next run just downloads again. Do not
 edit `verified_downloads` or `verified_receipts` by hand. Existing state databases
 need no migration: the table is created on first use and older runtimes ignore it.
+
+### Periodic full remote byte audit (ADR-0017)
+
+Publication proves unchanged LFS/Xet files by the Hub's pinned `lfs.sha256` plus
+K forced samples; it does not re-download every unchanged byte. Run a full,
+read-only byte audit of the live pins on a schedule: **weekly** for the public
+`market` repo and staging head, and **monthly** (or after any Hub incident,
+operator review or forward repair) for older pinned revisions you still serve.
+
+```sh
+# The pins of the ACTIVE release (or any published release)
+uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-dev/kapa-market-data --revision <public commit sha>
+uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-dev/kapa-market-data-staging --revision <staging commit sha>
+```
+
+- The revision must be pinned by a trusted published release in the ledger
+  (`hugging_face_revisions` or `staging_revision`); `--release-id` selects one
+  explicitly. Only the configured market and staging repos are accepted.
+- Every file of that exact commit is downloaded (no receipts or cached blobs are
+  reused), hashed, and compared with the trusted manifest inventory and with the
+  file's pinned LFS/Xet SHA-256. A hash difference is reported only after an
+  independent re-download agrees. `.gitattributes` is compared with the ledger's
+  bound digest.
+- It never writes to the Hub or the state ledger. The ledger is opened only to
+  resolve the trusted manifest, so a long audit does not block the daily writer.
+- Interrupt-safe: progress is kept in `cache/remote-audit/<repo>@<sha>.sqlite`;
+  rerunning the same command reads only files not yet hashed. `--restart`
+  discards that progress. Downloaded files are removed as soon as they are hashed.
+- Result `state`: `passed` (exit 0); `failed` (exit 1: `mismatches`,
+  `lfs_metadata_mismatches`, `missing_paths` or `unlisted_paths`); `partial`
+  (exit 1: `unreadable_paths`/`inconsistent_reads`, rerun later). A `failed`
+  audit is an integrity incident: stop the daily publication (`clear-stop` only
+  after review), keep the audit database as evidence and restore the affected
+  release through the documented recovery path; never edit the remote by hand.
 
 ### Ambiguous legacy batch restoration receipt
 
