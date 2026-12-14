@@ -615,3 +615,33 @@ def test_cli_collect_build_verify_offline(tmp_path, monkeypatch):
                          "--previous-tables-raw-dir", str(tmp_path / "tables")]) == 1
     sha = sha256((tmp_path / "out/README.md").read_bytes()).hexdigest()
     assert sha in (tmp_path / "out/manifests/release.json").read_text(encoding="utf-8")
+
+
+def test_new_tables_builds_are_enriched_and_edition_3_still_verifies_and_recovers(tmp_path):
+    from test_stats_rone_land import swap_card
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    out = tmp_path / "out"
+    b.build(weekly_raw, out, tables_raw=tmp_path / "tables")
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert DatasetCard(readme).data.tags == ["real-estate", "korea", "appraisal", "statistics"]
+    for phrase in ("## 대상과 용도", "## 무결성 확인(해시)", "## 인용", "## 이름이 확인되지 않은 분류 다루기",
+                   "가격지수·동향·거래량 표 합계", "| `value_kind` | string | 가격지수·동향·거래량 |", "## 갱신 주기와 다음 판"):
+        assert phrase in readme, phrase
+    assert "land_zoning" not in readme and "daily-20261130-2021" not in readme
+
+    def edition3(tables, release_id, weeks, revision):
+        return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
+                      tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[1])
+
+    pinned_card = swap_card(out, edition3)
+    b.build(weekly_raw, out, verify=True, tables_raw=tmp_path / "tables")
+    sha, committed = "d" * 40, {}
+
+    def commit(repo, files, *, parent_commit):
+        committed.update(files)
+        return "e" * 40
+
+    card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (out / p).read_bytes(), commit=commit)
+    assert committed["README.md"] == pinned_card(sha)

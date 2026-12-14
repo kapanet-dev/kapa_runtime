@@ -93,6 +93,77 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$priva
 - **비교:** `rone-verify --previous-tables-raw-dir <이전 스냅샷>`은 `tables_changes`(`entered_rows`·`expired_rows`·`revised_count`·`revised_keys` 최대 100개)를 낸다. 표 정의·기준 헤더가 바뀌었으면 오류다.
 - 두 커밋 계약과 둘째 커밋 복구(`finish_card_commit`)는 `rone-stats/3`도 읽는다. 지가변동률 포함·미포함 모두 판 3 카드를 메타데이터에서 다시 만든다.
 
+## 카드 판(edition)
+
+카드 템플릿은 판 목록으로 관리한다. 목록의 **첫 판**이 새 카드를 만들고, 나머지 판은 이미 게시한 카드를 바이트 단위로 다시 만들어 검증(`market-verify`, `rone-verify`)과 둘째 커밋 복구(`finish_card_commit`)에 쓴다. 게시한 판은 고치지 않고 새 판을 앞에 추가한다. 시험이 판마다 카드 SHA-256을 고정한다.
+
+| 데이터셋 | 판 목록(최신 먼저) | 최신 판 |
+|---|---|---|
+| `kapa-market-stats` | `stats/common.py::CARD_EDITIONS` | `{"namespace": "kapanet-dev", "enriched": True}` |
+| `rone-stats` 주간 전용(`rone-weekly-stats/1`) | `CARD_EDITIONS` | 위와 같음 |
+| `rone-stats` + 지가변동률(`rone-stats/2`) | `stats/rone.py::LAND_CARD_EDITIONS` | `{"land_card": 2, "enriched": True}` |
+| `rone-stats` + 가격지수·동향·거래량(`rone-stats/3`) | `stats/rone.py::TABLES_CARD_EDITIONS` | `{"tables_card": 3, "enriched": True}` |
+
+**보강 판(`enriched`)** 은 이전 판의 본문을 그대로 두고 다음을 더한다. YAML `pretty_name`, `tags`(real-estate, korea, appraisal, statistics), 전체 행 수로 계산한 `size_categories`, 모든 config의 `split: train`. 본문에는 `대상과 용도`, `무결성 확인(해시)`(HF 트리 `blob_id`·LFS/Xet `sha256`과 `provenance.json`·`manifests/release.json` 대조 코드), `인용`(실제 저장소 ID와 커밋 SHA 고정 방법), `관련 데이터셋`, `갱신 주기`, `문의·오류 신고`(https://github.com/kapanet-dev/kapa_runtime/issues)를 넣는다. Market 카드에는 DuckDB 예시와 시점수정은 `rone-stats`의 `land_zoning`을 보라는 안내가 붙는다. R-ONE 카드에는 열 형식 표, 지가변동률 pandas 예시(곱셈 누적), 이름이 확인되지 않은 분류(`unresolved`) 처리 안내(행 유지, ID로 결합, 명칭 이력 없음), 다음 판의 첫 새 시점이 붙는다.
+
+**다른 데이터셋의 사실을 고정하지 않는다.** 이전 판은 비교표에 다른 데이터셋의 릴리스 ID·커밋·기간을 문자열로 넣어 시간이 지나면 틀렸다. 보강 판의 비교표는 빌드 입력에서만 수치를 만든다. Market 카드의 원본 행은 `--revision`으로 고정한 원본 매니페스트(릴리스 ID, 커밋, 선택된 계약월·구 수)에서 생성한다. R-ONE 카드는 시장 데이터 입력이 없으므로 시장 데이터 행에 수치를 쓰지 않고 해당 카드로 안내한다. Market 카드도 R-ONE의 주차·기준시점은 쓰지 않고 안내만 한다.
+
+**검증 동작.** `market-verify`와 `rone-verify`는 최신 판으로 다시 만든 카드가 기존 카드와 다르면 목록의 다른 판을 차례로 대조한다. 어느 판과도 바이트가 같지 않으면 실패한다(`{"error_code": "stats_operation_failed"}`, 종료 코드 1). 2026-12-13 기준 공개 `kapanet-dev/kapa-market-stats`(커밋 `e87c781`)의 카드는 손으로 고친 것이어서 어떤 판과도 같지 않다. 따라서 그 트리에 대한 `market-verify`는 데이터가 같아도 README 때문에 실패하고, `finish_card_commit`도 `not_the_expected_first_commit_card`로 멈춘다. 이 카드는 복구 대상이 아니다. 새 판으로 다시 게시(아래 두 커밋)하면 이후의 검증·복구가 다시 동작한다.
+
+### 보강 판으로 다시 게시하기
+
+CLI는 게시하지 않는다. 아래는 운영자가 쓰는 순서다. `$out`의 하위 디렉터리는 모두 새 디렉터리여야 한다.
+
+**kapa-market-stats** — 원본을 바꾸지 않고 카드만 새 판으로 바꾸려면 현재 판의 원본 `7cdac82ae64f480e43f212fb406e044764bdc3d0`(`daily-20261130-2021`)을 쓴다. 더 최근 원본으로 갱신하려면 활성화가 확인된 다른 SHA를 쓴다(CSV도 바뀐다).
+
+```powershell
+$source = '7cdac82ae64f480e43f212fb406e044764bdc3d0'
+kapa-runtime stats market-build  --revision $source --output-dir "$out/market-1" --workers 1 --config $config
+kapa-runtime stats market-verify --revision $source --output-dir "$out/market-1" --config $config
+# 첫째 커밋: $out/market-1 전체, parent_commit = 운영자가 확인한 현재 HEAD → $dataSha
+kapa-runtime stats market-build  --revision $source --output-dir "$out/market-2" --workers 1 --config $config --card-data-revision $dataSha
+kapa-runtime stats market-verify --revision $source --output-dir "$out/market-2" --config $config --card-data-revision $dataSha
+# 둘째 커밋: $out/market-2/README.md 하나, parent_commit = $dataSha
+```
+
+**rone-stats** — 공개 판과 같은 비공개 스냅샷으로 다시 빌드하면 Parquet와 `metadata/tables.json`의 바이트는 그대로이고 `README.md`와 매니페스트의 README `sha256`만 바뀐다. 가격지수·동향·거래량 표를 함께 게시할 때만 `--tables-raw-dir`을 붙인다.
+
+```powershell
+$rone = @('--raw-dir', "$private/$week", '--land-raw-dir', "$private/land-$month")  # + '--tables-raw-dir', "$private/tables-v0.1.0"
+kapa-runtime stats rone-build  @rone --output-dir "$out/rone-1"
+kapa-runtime stats rone-verify @rone --output-dir "$out/rone-1"
+# 첫째 커밋: $out/rone-1 전체, parent_commit = 운영자가 확인한 현재 HEAD → $dataSha
+kapa-runtime stats rone-build  @rone --output-dir "$out/rone-2" --card-data-revision $dataSha
+kapa-runtime stats rone-verify @rone --output-dir "$out/rone-2" --card-data-revision $dataSha
+# 둘째 커밋: README.md와 manifests/release.json, parent_commit = $dataSha
+```
+
+두 커밋은 `huggingface_hub`의 `create_commit`으로 만든다. 원격 트리에서 새 후보에 없는 파일(`.gitattributes` 제외)은 같은 커밋에서 지운다.
+
+```python
+from pathlib import Path
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
+from huggingface_hub.hf_api import RepoFile
+
+def publish(repo, root, parent, message, only=None):
+    api, root = HfApi(), Path(root)
+    files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    keep = set(files) if only is None else set(only)
+    ops = [CommitOperationAdd(path, str(root / path)) for path in sorted(keep)]
+    if only is None:  # 첫째 커밋만 트리 전체를 맞춘다
+        remote = {f.path for f in api.list_repo_tree(repo, revision=parent, repo_type="dataset", recursive=True)
+                  if isinstance(f, RepoFile)}
+        ops += [CommitOperationDelete(path) for path in sorted(remote - keep - {".gitattributes"})]
+    return api.create_commit(repo, ops, commit_message=message, repo_type="dataset", parent_commit=parent).oid
+
+# data_sha = publish("kapanet-dev/kapa-market-stats", out_market_1, head, "data: ...")
+# publish("kapanet-dev/kapa-market-stats", out_market_2, data_sha, "card: pin", only=["README.md"])
+# data_sha = publish("kapanet-dev/rone-stats", out_rone_1, head, "data: ...")
+# publish("kapanet-dev/rone-stats", out_rone_2, data_sha, "card: pin", only=["README.md", "manifests/release.json"])
+```
+
+각 커밋 뒤에는 그 SHA의 파일을 익명으로 받아 카드의 `무결성 확인(해시)` 코드로 대조한다. 둘째 커밋이 응답 없이 끊기면 다시 보내지 말고 원격 부모·결과 SHA를 먼저 확인한 뒤 `finish_card_commit`으로 이어 쓴다(아래).
+
 ## 데이터 → 카드: 두 커밋 계약
 
 1. `--card-data-revision` 없이 빌드·검증한다. 운영자가 대상·가시성·트리를 확인하고 예상 부모 SHA를 `parent_commit`으로 지정해 데이터와 미고정 카드를 함께 게시한다. 반환받은 **데이터 커밋의 전체 SHA**를 `$dataSha`로 보관하고 그 SHA의 파일을 익명 검증한다.

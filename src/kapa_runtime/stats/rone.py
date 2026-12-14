@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+import re
 import tempfile
 
 from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, UNOFFICIAL_EN, UNOFFICIAL_KO
 from kapa_runtime.storage.metadata import read_metadata
 
-from .common import CARD_EDITIONS, checked_path, full_sha, read_existing_card, verify_tree
+from .common import CARD_EDITIONS, ISSUES_URL, card_front_matter, checked_path, full_sha, read_existing_card, verify_tree
 from .rone_collect import (
     DATA, KST, META, MISSING, NUMBER, PAGE_SIZE, REGIONS, TABLES, WEEK_COUNT, Invalid, NumberToken,
     base_reference, digest, discover, json_bytes, json_doc,
@@ -24,11 +25,14 @@ SCHEMA_LAND = "rone-stats/2"
 # Card editions for releases with the land tables, newest first (CARD_EDITIONS covers weekly-only ones).
 # Edition 2 adds label provenance (filled/unresolved region names); edition 1 is the #61 card,
 # kept byte-exact so data commits made before label provenance can still be recovered.
-LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
+# The enriched edition (audience, column types, integrity, citation, cadence, unresolved-label guidance) is newest.
+LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
+                      {"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
 # A release that also carries the spec-driven price/trend/volume tables (rone_tables).
 SCHEMA_TABLES = "rone-stats/3"
 # Card editions for releases with those tables (edition 3; with land tables the land text is edition 2).
-TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3},)
+TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3, "enriched": True},
+                        {"namespace": "kapanet-dev", "tables_card": 3})
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
 CATALOG = "https://www.data.go.kr/data/15134761/openapi.do"
 SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
@@ -168,7 +172,7 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
          legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None, tables_more=None,
-         tables_card=None):
+         tables_card=None, enriched=False):
     require((land is None) == (land_card is None) and land_card in (None, 1, 2), "Land tables need a land card edition")
     require((tables_more is None) == (tables_card is None) and tables_card in (None, 3)
             and (tables_more is None or land_card in (None, 2)), "Price/volume tables need card edition 3")
@@ -284,6 +288,10 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
         text = land_sections(text, land, namespace, revision, ext, file_format, land_card)
     if tables_more is not None:
         text = table_sections(text, tables_more, namespace, revision, ext, file_format, land is not None)
+    if enriched:
+        require(not legacy_license and ext == "parquet" and land_card in (None, 2), "Enriched card needs current inputs")
+        text = enrich_card(text, tables, release_id, weeks, revision, card_data_revision is not None, namespace,
+                           land, tables_more)
     return text
 
 
@@ -441,6 +449,252 @@ def table_sections(text, more, namespace, revision, ext, file_format, with_land)
         f"`value_kind`가 `index`인 표만 `basis_raw`·`base_period_raw`·`base_value`가 있다. 형식은 {file_format}(zstd 압축)이다.\n")
 
 
+# --- Enriched card (the newest edition of every release kind) ---------------------------------
+# Peer datasets are never described with pinned facts here: the build has no market inputs, so the
+# rows point to those cards instead of copying their periods, which would go stale.
+
+def _fill(template, **values):
+    for name, value in values.items():
+        template = template.replace(f"@{name}@", value)
+    require("@" not in template, "Unfilled card placeholder")
+    return template
+
+
+def _replace_line(text, prefix, replacement):
+    lines = [line for line in text.splitlines() if line.startswith(prefix)]
+    require(len(lines) == 1, "Card template anchor missing or repeated")
+    return _splice(text, lines[0] + "\n", replacement + "\n")
+
+
+RONE_MARKET_ROWS = (
+    "| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/@NS@/kapa-market-data) | 서울 아파트 매매·전월세 신고 1건"
+    "(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | 이 카드는 다른 데이터셋의 판을 고정하지 않는다. 수록 계약월·구는 "
+    "그 카드와 고정 리비전의 `manifests/release.json`에서 확인. 최신 월은 잠정 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |",
+    "| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/@NS@/kapa-market-stats) | 서울 자치구 × 계약월"
+    "(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 판과 관측 범위는 그 카드와 `coverage.csv`에서 확인. "
+    "**0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |",
+)
+
+RONE_MARKET_BULLET = (
+    "- **거래 자료와 비교할 때는 판본을 맞춘다.** `kapa-market-data`·`kapa-market-stats`의 수록 범위는 각 카드와 고정 리비전의 "
+    "매니페스트로 확인한다(이 카드는 그 판을 고정하지 않는다). 원본에서 거래를 셀 때는 해당 리비전의 `manifests/release.json`이 "
+    "선택한 파일만 사용한다. 모든 Parquet를 합치면 과거 관측분이 중복된다. 최신 계약월의 수치는 잠정치로, 추가 신고·해제에 따라 "
+    "달라질 수 있다."
+)
+
+RONE_LAND_EXAMPLE = """**지가변동률을 pandas로 읽기** — `land_zoning`에서 지역(`grp_*`)과 용도지역(`cls_*`)을 **ID로** 고른 뒤, 최근 3개월(@P1@~@P2@)을 더하지 않고 곱해서 누적한다.
+
+```python
+from decimal import Decimal
+import pandas as pd
+
+rev = "@REVISION@"
+base = f"https://huggingface.co/datasets/@NS@/rone-stats/resolve/{rev}/"
+zoning = pd.read_parquet(base + "data/@ZONING@/current.parquet", engine="pyarrow")
+print(zoning.loc[zoning.grp_fullnm.str.contains("서울", na=False), ["grp_id", "grp_fullnm"]].drop_duplicates().head(30))
+print(zoning[["cls_id", "cls_nm"]].drop_duplicates())
+grp_id, cls_id = "<위에서 고른 grp_id>", "<위에서 고른 cls_id>"
+rows = zoning[(zoning.grp_id == grp_id) & (zoning.cls_id == cls_id)
+              & zoning.period_raw.between("@P1@", "@P2@")].sort_values("period_raw")
+assert rows.value.notna().all(), "결측 달은 missing_reason과 원표를 먼저 확인한다"
+growth = Decimal(1)
+for rate in rows.value:  # Decimal, 단위 %
+    growth *= 1 + rate / 100
+print(rows[["period_raw", "value_raw", "unit_raw"]], "누적(%):", (growth - 1) * 100)
+```
+
+"""
+
+RONE_AUDIENCE = """## 대상과 용도
+
+- **대상:** 한국부동산원 공표 통계를 원표의 값·단위 그대로 기계가 읽을 수 있는 형식으로 쓰려는 감정평가 실무자, 감정평가사 수험생, 연구자.
+- **쓰기 좋은 곳:** @GOOD@
+- **쓰지 않을 곳:** 개별 물건의 가액 결론, 주간 아파트 지수@NOT_INDEX@로 토지 지가변동률을 대신하는 일, 법령·실무기준 적용 판단. 비공식 형식 변환본이며 한국부동산원 공식 배포본이나 법적 검증을 대신하지 않는다.
+
+"""
+
+RONE_UNRESOLVED = """## 이름이 확인되지 않은 분류 다루기
+
+- **무엇인가:** 원표 응답이 분류 이름(`*_nm`·`*_fullnm`)을 비워 보냈고, 같은 표의 R-ONE 분류 목록에서도 그 ID의 이름을 하나로 확인하지 못한 경우다. 원출처가 이름을 준 적이 없으므로 이름을 추측해 넣지 않았다. 이 판에서 그런 이름은 행·축 기준 @TOTAL@건이다(@BREAKDOWN@).
+- **행은 그대로 있다.** ID·값·단위·시점은 원표 그대로이고 `cls_label_source`·`grp_label_source`가 `unresolved`다. 이름으로 거르면 이 행들이 빠지므로 **`cls_id`·`grp_id`로 거르고 결합**한다. 표마다 ID 체계가 다르므로 다른 표의 ID·이름과 잇지 않는다.
+- **과거 명칭 이력은 없다.** R-ONE에서 분류 명칭의 변경 이력(표 이력)을 받을 수 없어 다른 시점·다른 표의 이름으로 복원하지 않았다. 같은 표에서 같은 ID가 다른 달에 이름과 함께 나오더라도 그 이름을 해당 달의 공식 명칭으로 단정하지 않는다. 이름이 꼭 필요하면 원표 화면에서 확인한다.
+- 이름이 있으면 출처가 `source`(원표 응답) 또는 `classification_list`(수집 시점의 분류 목록에서 채움)다.
+
+```python
+import pandas as pd
+
+rev = "@REVISION@"
+base = f"https://huggingface.co/datasets/@NS@/rone-stats/resolve/{rev}/"
+cols = ["grp_id", "grp_label_source", "cls_id", "cls_label_source", "period_raw"]
+t = pd.read_parquet(base + "data/@EXAMPLE@/current.parquet", columns=cols, engine="pyarrow")
+held = t[(t.cls_label_source == "unresolved") | (t.grp_label_source == "unresolved")]
+print(held.groupby(["grp_id", "cls_id"]).period_raw.agg(["min", "max", "count"]))
+```
+
+"""
+
+RONE_TAIL = r"""
+## 무결성 확인(해시)
+
+`manifests/release.json`의 `files[]`가 이 판의 모든 공개 파일(Parquet, `metadata/tables.json`, `README.md`)의 SHA-256을 적는다. 매니페스트 자신은 HF 트리의 `blob_id`(Git blob SHA-1)로 확인한다. Parquet는 HF의 LFS/Xet SHA-256 메타데이터와 대조하므로 내려받지 않아도 되고, 작은 JSON·카드만 내려받아 계산한다. `rev`에는 아래 `인용`의 커밋 SHA를 넣는다.
+
+```python
+import hashlib, json
+from huggingface_hub import HfApi, hf_hub_download
+
+api, repo, rev = HfApi(), "@NS@/rone-stats", "@REV_HINT@"
+
+def read(path):
+    with open(hf_hub_download(repo, path, repo_type="dataset", revision=rev), "rb") as f:
+        return f.read()
+
+raw = read("manifests/release.json")
+manifest = json.loads(raw)
+want = {f["path"]: f["sha256"] for f in manifest["files"]}
+paths = sorted([*want, "manifests/release.json"])
+infos = {i.path: i for n in range(0, len(paths), 100)
+         for i in api.get_paths_info(repo, paths[n:n + 100], repo_type="dataset", revision=rev)}
+assert hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest() == infos["manifests/release.json"].blob_id
+for path, digest in want.items():
+    info = infos[path]
+    got = info.lfs.sha256 if info.lfs is not None else hashlib.sha256(read(path)).hexdigest()
+    assert got == digest, path
+print("ok:", manifest["release_id"], len(want), "files")
+```
+
+비공개 원표 스냅샷을 가진 운영자는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime)의 `kapa-runtime stats rone-verify`로 모든 파일을 바이트 단위로 다시 만들어 비교한다([docs/STATS.md](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/STATS.md)).
+
+## 인용
+
+> KAPANET-DEV. *@TITLE@*(`@NS@/rone-stats`, 한국부동산원 R-ONE 원표의 비공식 형식 변환본). Hugging Face 데이터셋, 리비전 `@REV_HINT@`, 릴리스 `@RELEASE@`. https://huggingface.co/datasets/@NS@/rone-stats/tree/@REV_HINT@ · 원출처: 한국부동산원 R-ONE 부동산통계정보시스템(표 ID·원표 수집일은 `출처 및 이용 안내`) · 조회일: {직접 읽은 날짜, KST}.
+
+- 리비전은 `main`이 아닌 40자리 커밋 SHA로 적는다. @REV_NOTE@
+- 같은 SHA를 `revision=`으로 주면(`hf_hub_download`, `datasets.load_dataset(..., revision=...)`, 위 `resolve/<SHA>/` 링크) 같은 바이트를 다시 얻는다.
+- 수치를 인용할 때는 위 인용 예처럼 표 ID, 파일, 지역·분류 ID, 시점, 단위, 원표 수집일(공표일 아님)을 함께 적는다.
+
+## 관련 데이터셋
+
+- [`@NS@/kapa-market-data`](https://huggingface.co/datasets/@NS@/kapa-market-data) — 국토교통부 실거래가 기반 서울 아파트 매매·전월세 개별 거래. 수록 범위·판은 그 카드에서 확인한다.
+- [`@NS@/kapa-market-stats`](https://huggingface.co/datasets/@NS@/kapa-market-stats) — 위 개별 거래의 서울 자치구 × 계약월 요약. 관측 범위는 그 카드와 `coverage.csv`에서 확인한다.
+
+## 갱신 주기와 다음 판
+
+- 원 통계: @SOURCE_CADENCE@
+- 이 데이터셋은 자동·예약 갱신이 없다. 운영자가 공표가 끝난 시점을 수집·검증해 새 판을 수동으로 게시하며, 날짜를 약속하지 않는다.
+- 다음 판에 들어올 첫 새 시점: @NEXT@. 주간 표는 최근 @WEEKS@주 창을 유지하므로 새 주가 들어오면 가장 오래된 주가 빠진다.
+- 새 판은 데이터셋 페이지의 커밋 이력(*Files and versions → History*)에서 확인한다. 판 사이의 값 차이를 공식 정정으로 단정하지 말고 원표와 대조한다.
+
+## 문의·오류 신고
+
+변환 오류, 카드 문구, 출처 표시 문제는 [kapa_runtime 이슈](@ISSUES@)에 데이터셋 ID, 커밋 SHA, 표 ID·파일과 행(분류 ID·시점)을 적어 알려 준다. 원표 값 자체의 정정은 한국부동산원 R-ONE에 문의한다. 이 프로젝트는 한국산업인력공단(Q-Net)·국토교통부·한국감정평가사협회와 무관하다.
+"""
+
+# (columns, type, release kinds that carry them, meaning); W weekly, L land, T price/trend/volume tables.
+RONE_COLUMNS = (
+    ("statbl_id`, `statbl_nm", "string", "WLT", "원표 ID·이름"),
+    ("dtacycle_cd", "string", "WLT", "주기 코드(`WK` 주, `MM` 월, `QY` 분기, `HY` 반기, `YY` 연)"),
+    ("itm_id`, `itm_nm`, `itm_fullnm", "string", "WLT", "표 안의 항목 ID·이름(주간 표는 `지수`)"),
+    ("grp_id`, `grp_nm`, `grp_fullnm", "string", "LT", "그룹 축(지역 등). 분류가 지역인 표에서는 비어 있음"),
+    ("cls_id`, `cls_nm`, `cls_fullnm", "string", "WLT", "분류 축(지역, 용도지역, 이용상황, 규모 등). `*_fullnm`의 `>`는 원표의 상하위 표기"),
+    ("grp_label_source`, `cls_label_source", "string", "LT", "이름 출처: `source` · `classification_list` · `unresolved`"),
+    ("period_raw", "string", "WLT", "원 시점 코드(주 `YYYYWW`, 월 `YYYYMM`, 분기 `YYYYQQ`, 반기 `YYYYHH`, 연 `YYYY00`)"),
+    ("period_date", "date32", "W", "조사기준일"),
+    ("period_month", "date32", "L", "그 달 1일"),
+    ("period_start", "date32", "T", "그 기간의 첫날(공표일 아님)"),
+    ("period_desc_raw", "string", "LT", "원 응답의 시점 표기"),
+    ("value_raw", "string", "WLT", "원 값의 숫자 표기"),
+    ("value", "decimal(p, s)", "WLT", "정확한 십진값(정밀도·자릿수는 파일마다 다름). 결측·비공표는 null"),
+    ("unit_raw", "string", "WLT", "원 단위(지수, %, 호, 만원/㎡ 등)"),
+    ("value_kind", "string", "T", "`index`(지수) · `rate`(%) · `level`(건수·면적·가격 수준)"),
+    ("basis_raw`, `base_period_raw", "string", "T", "지수 표의 원표 기준 헤더와 기준시점 표기"),
+    ("base_period", "date32", "W", "지수 기준시점"),
+    ("base_value", "decimal(p, s)", "WT", "지수 기준값. 지수가 아닌 표는 null"),
+    ("missing_reason", "string", "WLT", "결측·비공표 유형. 값이 있으면 null"),
+    ("source_published_at", "timestamp[s, UTC]", "WLT", "공표시각. 원 응답에서 확인되지 않아 모두 null"),
+    ("observed_at", "timestamp[s, UTC]", "WLT", "수집시각"),
+    ("release_id", "string", "WLT", "원 스냅샷의 릴리스 ID"),
+)
+
+
+def _next_month(period):
+    year, month = int(period[:4]), int(period[4:])
+    return f"{year + month // 12:04d}{month % 12 + 1:02d}"
+
+
+def _months_back(period, count):
+    index = int(period[:4]) * 12 + int(period[4:]) - 1 - count
+    return f"{index // 12:04d}{index % 12 + 1:02d}"
+
+
+def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, land, more):
+    """Add the enriched sections; every number comes from this release's own metadata."""
+    from .rone_collect import week_code
+
+    require(all("regions" in t for t in tables.values()), "Weekly metadata lacks its region list")
+    require(land is None or all("labels_unresolved" in t for t in land.values()), "Land metadata predates label provenance")
+    kinds = "W" + ("L" if land else "") + ("T" if more else "")
+    weekly_rows = sum(len(weeks) * len(t["regions"]) for t in tables.values())
+    rows = weekly_rows + sum(t["rows"] for t in (*(land or {}).values(), *(more or {}).values()))
+    title = next(line for line in text.splitlines() if line.startswith("# 한국부동산원 R-ONE "))[2:]
+    text = _splice(text, "configs:\n", card_front_matter(f"{title} (비공식 변환본)", rows) + "configs:\n")
+    text = _replace_line(text, "| [개별 거래 · kapa-market-data]", _fill(RONE_MARKET_ROWS[0], NS=namespace))
+    text = _replace_line(text, "| [구·월 요약 · kapa-market-stats]", _fill(RONE_MARKET_ROWS[1], NS=namespace))
+    text = _replace_line(text, "- **거래를 비교할 때는 먼저 판본을 맞춘다.**", RONE_MARKET_BULLET)
+
+    good = ["시장 동향 설명(주간 아파트 매매·전세지수" + (", 가격지수·동향·거래량 표" if more else "") + ")"]
+    if land:
+        good.append("토지 시점수정에 쓸 지가변동률의 조회·누적 계산(아래 `시점수정에 쓸 때`를 따른다)")
+    good.append("원표와의 대조")
+    audience = _fill(RONE_AUDIENCE, GOOD=", ".join(good) + ".", NOT_INDEX="나 다른 가격지수" if more else "")
+    heading = next(line for line in text.splitlines() if re.fullmatch(r"## (세|네|다섯) 데이터 비교", line))
+    text = _splice(text, heading + "\n", audience + heading + "\n")
+
+    from .rone_land import LAND_TABLES
+
+    if land:
+        region_id, zoning_id = list(LAND_TABLES)[:2]
+        end = next(iter(land.values()))["period_end"]
+        start = max(next(iter(land.values()))["period_start"], _months_back(end, 2))
+        example = _fill(RONE_LAND_EXAMPLE, P1=start, P2=end, REVISION=revision, NS=namespace, ZONING=zoning_id)
+        text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
+
+    present = "".join(
+        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {meaning} |\n"
+        for cols, kind, has, meaning in RONE_COLUMNS if set(has) & set(kinds))
+    text += ("\n## 열 형식\n\n모든 공개 파일은 Parquet다. 문자열 열은 `string`, 날짜는 `date32`, 값은 정확한 `decimal`, "
+             "시각은 UTC `timestamp`다. 표에 없는 열은 그 파일에 없다.\n\n| 열 | 형식 | 들어 있는 파일 | 의미 |\n|---|---|---|---|\n"
+             + present)
+
+    if land or more:
+        parts = [f"`{t['config']}` {t['labels_unresolved']:,}" for t in (land or {}).values()]
+        more_total = sum(t["labels_unresolved"] for t in (more or {}).values())
+        if more:
+            parts.append(f"가격지수·동향·거래량 표 합계 {more_total:,}, 표별 건수는 `metadata/tables.json`의 `labels_unresolved`")
+        total = sum(t["labels_unresolved"] for t in (land or {}).values()) + more_total
+        if land:
+            example_id = region_id
+        else:
+            example_id = max(more.values(), key=lambda t: (t["labels_unresolved"], t["statbl_id"]))["statbl_id"]
+        text += "\n" + _fill(RONE_UNRESOLVED, TOTAL=f"{total:,}", BREAKDOWN="; ".join(parts), REVISION=revision,
+                             NS=namespace, EXAMPLE=example_id).rstrip("\n") + "\n"
+
+    cadence = ["주간 아파트 지수를 매주"]
+    nexts = [f"주간 {(nxt := week_code(week_date(weeks[-1]) + timedelta(weeks=1)))}(조사기준일 {week_date(nxt)})"]
+    if land:
+        cadence.append("지가변동률을 매월")
+        nexts.append(f"월간 지가변동률 {_next_month(end)}")
+    if more:
+        cadence.append("가격지수·동향·거래량 표를 표마다 월·분기·반기·연 주기로")
+        nexts.append("가격지수·동향·거래량 표는 동결 수집 대상 목록 v0.1.0의 수록 기간에 고정돼 있어 목록이 개정될 때 늘어난다")
+    rev_hint = revision if pinned else "<커밋 SHA>"
+    rev_note = (f"이 카드의 링크는 데이터 커밋 `{revision}`에 고정돼 있다(카드만 고친 다음 커밋도 같은 데이터다)." if pinned
+                else f'SHA는 데이터셋 페이지의 *Files and versions → History*에서 고르거나 '
+                     f'`HfApi().dataset_info("{namespace}/rone-stats").sha`로 확인한다.')
+    return text + _fill(RONE_TAIL, NS=namespace, REV_HINT=rev_hint, REV_NOTE=rev_note, TITLE=title, RELEASE=release_id,
+                        SOURCE_CADENCE="한국부동산원은 " + ", ".join(cadence) + " 공표한다.", NEXT="; ".join(nexts), WEEKS=str(len(weeks)),
+                        ISSUES=ISSUES_URL)
+
+
 def render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision=None, *, original_card=None):
     """A rone-stats/3 release: weekly tables (bytes unchanged), optional land tables, spec-driven tables."""
     from . import rone_land, rone_tables
@@ -547,7 +801,7 @@ def render(raw, stage, card_data_revision=None, *, original_card=None, land_raw=
     record("metadata/tables.json", len(tables))
     namespace = CARD_EDITIONS[0]["namespace"]
     args = tables, release_id, weeks, ext, card_data_revision
-    card_bytes = card(*args).encode("utf-8")
+    card_bytes = card(*args, **CARD_EDITIONS[0]).encode("utf-8")
     if original_card is not None and card_bytes != original_card:
         for edition in CARD_EDITIONS[1:]:
             candidate = card(*args, **edition).encode("utf-8")
