@@ -77,7 +77,12 @@ An independent integrity review of the cutover candidate `f426f2f` found:
    `.gitattributes` binding. It is read-only (no Hub write, the state ledger is
    held only to resolve the manifest), reuses no receipts or cached blobs, and is
    interrupt-safe through its own progress database
-   `cache/remote-audit/<repo>@<sha>.sqlite`. The RUNBOOK schedules it weekly for
+   `cache/remote-audit/<repo>@<sha>.sqlite`. Progress is kept only for an
+   interrupted cycle; a completed cycle is followed by a new full cycle. v1/v2
+   inventories are resolved from their partition shards, a ledger-bound
+   `.gitattributes` digest makes that file required, and the per-path metadata
+   a download falls back to is the one compared (malformed LFS metadata is a
+   finding, never "no LFS"). The RUNBOOK schedules it weekly for
    the live pins and monthly for older served revisions.
 6. **Same-blob transfers are serialized; 429 retries match the ADR (F4).** In
    the pool, a request whose blob identity (LFS SHA-256, else git blob id, else

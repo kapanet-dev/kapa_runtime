@@ -12,12 +12,15 @@ interrupted audit resumes without re-reading files already hashed.
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import sqlite3
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
-from .hf import PublishError, _clean_download, download_bytes
+from .hf import PublishError, _clean_download, _download_info, download_bytes
 from .manifest import SHA, manifest_digest, relative_path, same_historical_hf_repo_id
 
 _DDL = ('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
@@ -42,20 +45,43 @@ def _trusted_manifest(settings, store, repo, revision, release_id):
     raise p.PipelineError('audit_revision_not_published')
 
 
-def _inventory(m):
+def _inventory(m, loader):
+    """Every ``{path: sha256}`` the published commit must hold.
+
+    Layout S lists its whole inventory in the manifest. v1/v2 manifests list only
+    metadata files; the selected partition files are resolved from the shards
+    exactly as publication did (``resolve_snapshot_inventory``), each shard read
+    hash-checked against the manifest by the resolver.
+    """
     if m['schema_version'] == 'kapa-runtime-release/3':
         from .layout_s import inventory
         entries = inventory(m)
     else:
-        entries = m['files'] + [dict(path=r['path'], sha256=r['sha256'], rows=0)
-                                for r in m.get('coverage_shards', [])]
-    return {relative_path(e['path']): e['sha256'] for e in entries}
+        from .manifest_v2 import resolve_snapshot_inventory
+        entries = resolve_snapshot_inventory(m, loader)
+    entries = entries + [dict(path=r['path'], sha256=r['sha256'], rows=0) for r in m.get('coverage_shards', [])]
+    result = {}
+    for entry in entries:
+        name = relative_path(entry['path'])
+        if result.setdefault(name, entry['sha256']) != entry['sha256']:
+            raise PublishError('Conflicting manifest inventory entries')
+    return result
 
 
-def _lfs_oid(info):
+INVALID_LFS = 'invalid-lfs-metadata'
+
+
+def _lfs_claim(info, size):
+    """The pinned LFS/Xet SHA-256 claim, None for a plain git file, INVALID_LFS otherwise."""
     lfs = getattr(info, 'lfs', None)
+    if lfs is None:
+        return None
     oid = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
-    return oid if isinstance(oid, str) else None
+    lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+    if (not isinstance(oid, str) or re.fullmatch('[0-9a-f]{64}', oid) is None
+            or lfs_size not in (None, size) or getattr(info, 'size', None) != size):
+        return INVALID_LFS
+    return oid
 
 
 def audit_remote(settings, *, repo, revision, release_id=None, restart=False, api=None):
@@ -73,7 +99,6 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     with StateStore(settings.state_db) as store:
         m = _trusted_manifest(settings, store, repo, revision, release_id)
         evidence = store.repository_evidence(repo) or {}
-    expected = _inventory(m)
     attributes = evidence.get('gitattributes_sha256') if isinstance(evidence, dict) else None
     writer = p._publisher(settings, api, staging=roles[repo], read_only=True)
     p._require(writer.repo_id == repo, 'publication_target_changed')
@@ -89,25 +114,57 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     root.mkdir(parents=True, exist_ok=True)
     stem = f"{repo.replace('/', '--')}@{revision}"
     db_path, hub = root / (stem + '.sqlite'), root / (stem + '-hub')
+    shutil.rmtree(hub, ignore_errors=True)
+    hub.mkdir(parents=True)
+
+    def shard(name):
+        # Resolver input only; the resolver hash-checks it against the manifest.
+        return download_bytes(writer.api, repo, name, revision=revision, cache_dir=hub / 'shards',
+                              token=writer._read_token, _force_download=True)
+    try:
+        expected = _inventory(m, shard)
+    except Exception:
+        shutil.rmtree(hub, ignore_errors=True)
+        raise p.PipelineError('audit_inventory_unresolved') from None
+    if attributes is not None:
+        # A bound attributes digest makes .gitattributes a required path.
+        expected.setdefault('.gitattributes', attributes)
     if restart:
         db_path.unlink(missing_ok=True)
     connection = sqlite3.connect(db_path, isolation_level=None)
     try:
         connection.executescript(_DDL)
         digest = manifest_digest(m)
-        bound = connection.execute("SELECT value FROM meta WHERE key='manifest'").fetchone()
-        if bound is None or bound[0] != digest:
+        meta = dict(connection.execute('SELECT key, value FROM meta').fetchall())
+        resumed = (meta.get('manifest') == digest and meta.get('attributes', '') == (attributes or '')
+                   and 'run_id' in meta and 'completed' not in meta)
+        if not resumed:
+            # Progress survives only an interrupted cycle: every completed audit
+            # is followed by a new cycle that transfers every file again.
             connection.execute('DELETE FROM audited')
-            connection.execute("INSERT OR REPLACE INTO meta VALUES ('manifest', ?)", (digest,))
-        targets = {name: expected.get(name, attributes if name == '.gitattributes' else None) for name in remote}
+            connection.execute('DELETE FROM meta')
+            connection.executemany('INSERT INTO meta VALUES (?, ?)', [
+                ('manifest', digest), ('attributes', attributes or ''), ('run_id', uuid4().hex),
+                ('started', datetime.now(timezone.utc).isoformat())])
+        run_id = connection.execute("SELECT value FROM meta WHERE key='run_id'").fetchone()[0]
+        targets = {name: expected.get(name) for name in remote}
         done = {row[0] for row in connection.execute('SELECT path, expected FROM audited').fetchall()
                 if row[0] in targets and (targets[row[0]] or '') == row[1]}
         pending = [name for name in remote if name not in done]
         writer._prefetch_metadata(revision, pending)
-        cache = Path(hub)
+        cache = Path(hub) / 'files'
         cache.mkdir(parents=True, exist_ok=True)
         unreadable, inconsistent = [], []
-        requests = [(name, revision, None, False, False) for name in pending]
+        for name in pending:
+            if (revision, name) not in writer._path_infos:
+                # Batched metadata failed or was incomplete: take the per-path
+                # entry here, keep it, and let the download use the same entry.
+                try:
+                    writer._path_infos[(revision, name)] = _download_info(
+                        writer.api, repo, name, revision=revision, token=writer._read_token)
+                except Exception:
+                    unreadable.append(name)
+        requests = [(name, revision, None, False, False) for name in pending if name not in unreadable]
         with writer._downloads(requests, cache) as fetched:
             for (name, *_), result in fetched:
                 info = writer._path_infos.get((revision, name))
@@ -134,9 +191,12 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
                         inconsistent.append(name)
                         continue
                 connection.execute('INSERT OR REPLACE INTO audited VALUES (?,?,?,?,?)',
-                                   (name, want or '', actual, len(payload), _lfs_oid(info)))
+                                   (name, want or '', actual, len(payload), _lfs_claim(info, len(payload))))
                 del payload
         rows = connection.execute('SELECT path, expected, actual, lfs FROM audited ORDER BY path').fetchall()
+        if not unreadable and not inconsistent:
+            connection.execute("INSERT OR REPLACE INTO meta VALUES ('completed', ?)",
+                               (datetime.now(timezone.utc).isoformat(),))
     finally:
         connection.close()
         shutil.rmtree(hub, ignore_errors=True)
@@ -155,4 +215,5 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     # 'partial' (exit 1): rerun the same command; hashed files are not read again.
     state = 'failed' if failed else 'partial' if unreadable or inconsistent else 'passed'
     return dict(state=state, repo_id=repo, commit_sha=revision, release_id=m['release_id'],
-                files=len(remote), audited=len(rows), transferred=len(pending), **findings)
+                run_id=run_id, resumed=resumed, files=len(remote), audited=len(rows),
+                transferred=len(requests), **findings)

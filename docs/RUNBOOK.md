@@ -1134,14 +1134,20 @@ uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-d
   explicitly. Only the configured market and staging repos are accepted.
 - Every file of that exact commit is downloaded (no receipts or cached blobs are
   reused), hashed, and compared with the trusted manifest inventory and with the
-  file's pinned LFS/Xet SHA-256. A hash difference is reported only after an
-  independent re-download agrees. `.gitattributes` is compared with the ledger's
-  bound digest.
+  file's pinned LFS/Xet SHA-256. For v1/v2 releases the inventory includes every
+  selected partition file, resolved from the manifest shards as publication did.
+  A hash difference is reported only after an independent re-download agrees.
+  When batched metadata fails, the per-path metadata used by the download is the
+  one compared; malformed LFS metadata is reported, never stored as "no LFS".
+  When the ledger binds a `.gitattributes` digest, the file is required and
+  compared with it.
 - It never writes to the Hub or the state ledger. The ledger is opened only to
   resolve the trusted manifest, so a long audit does not block the daily writer.
-- Interrupt-safe: progress is kept in `cache/remote-audit/<repo>@<sha>.sqlite`;
-  rerunning the same command reads only files not yet hashed. `--restart`
-  discards that progress. Downloaded files are removed as soon as they are hashed.
+- Interrupt-safe: progress is kept in `cache/remote-audit/<repo>@<sha>.sqlite`.
+  Rerunning after an interruption resumes that cycle (`resumed: true`) and reads
+  only files not yet hashed; once a cycle completes, the next run starts a new
+  cycle (new `run_id`) and transfers every file again. `--restart` discards an
+  interrupted cycle. Downloaded files are removed as soon as they are hashed.
 - Result `state`: `passed` (exit 0); `failed` (exit 1: `mismatches`,
   `lfs_metadata_mismatches`, `missing_paths` or `unlisted_paths`); `partial`
   (exit 1: `unreadable_paths`/`inconsistent_reads`, rerun later). A `failed`
