@@ -100,7 +100,8 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
             # download every day. Its own entries never add retained demands.
             trusted = [*retained, *(dict(f, data_schema_version=m['data_schema_version'])
                                     for f in s.inventory(m))]
-        report = writer.verify(head, candidate, cache, previous_files=trusted, evidence_store=store)
+        report = writer.verify(head, candidate, cache, previous_files=trusted, evidence_store=store,
+                               sample_purpose='baseline')
         if report.passed:
             payloads = {}
             versions = {name: version for name, _, version in report.verified_inventory}

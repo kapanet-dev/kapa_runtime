@@ -153,3 +153,131 @@ def test_revoking_a_damaged_commit_drops_its_download_receipts(tmp_path):
         rows = store._connection.execute('SELECT commit_sha FROM verified_downloads').fetchall()
         assert [tuple(r) for r in rows] == [(good,)]
         assert all(k[1] == good for k in session.pins | session.downloaded)
+
+
+class _PartLfsApi:
+    """LfsApi whose ``.txt`` files are plain git blobs (no LFS proof)."""
+
+    @staticmethod
+    def make():
+        from test_verification_cache import LfsApi
+
+        class Api(LfsApi):
+            def get_paths_info(self, repo_id, paths, **kwargs):
+                result = super().get_paths_info(repo_id, paths, **kwargs)
+                for info in result:
+                    if info.path.endswith('.txt'):
+                        info.lfs = None
+                return result
+        return Api()
+
+
+@pytest.mark.parametrize('size', [1, 2, 3])
+def test_forced_samples_are_spent_only_on_metadata_proven_paths(tmp_path, size):
+    """Review F2: non-LFS paths are byte-read anyway and never take a sample slot."""
+    from test_verification_cache import commit, manifest, writer
+    api = _PartLfsApi.make()
+    api.create_repo('owner/data', private=True)
+    files = {f'data/{i:02}.json': str(i).encode() for i in range(12)}
+    files.update({f'data/{i:02}.txt': f'text-{i}'.encode() for i in range(12)})
+    first = commit(api, files)
+    old = manifest(files, first)
+    assert writer(api, tmp_path).verify(first, old, tmp_path / 'wire').passed
+    second = commit(api, files)
+    sampled = writer(api, tmp_path, samples=size)
+    api.downloads.clear()
+    assert sampled.verify(second, manifest(files, second), tmp_path / 'wire', previous_files=old['files']).passed
+    names = {name for _, revision, name in api.downloads if revision == second}
+    lfs = {n for n in files if n.endswith('.json')}
+    assert {n for n in names if n.endswith('.txt')} == {n for n in files if n.endswith('.txt')}
+    assert len(names & lfs) == size
+    assert names & lfs == sampled._unchanged_sample(second, lfs, 'verify')
+
+
+def test_sample_ranking_varies_by_purpose_and_commit(tmp_path):
+    """Review F2: adoption, verify and the next baseline do not probe the same files."""
+    from test_verification_cache import LfsApi, writer
+    w = writer(LfsApi(), tmp_path, samples=2)
+    names = {f'data/{i:02}.parquet' for i in range(40)}
+    sha = '1' * 40
+    picks = {purpose: w._unchanged_sample(sha, names, purpose) for purpose in ('adopt', 'verify', 'baseline')}
+    assert all(len(v) == 2 for v in picks.values())
+    assert len({frozenset(v) for v in picks.values()}) == 3
+    assert picks['verify'] == w._unchanged_sample(sha, names, 'verify')  # Deterministic.
+    assert w._unchanged_sample('2' * 40, names, 'verify') != picks['verify']
+
+
+def test_audit_remote_reads_every_file_and_reports_mismatches(day, monkeypatch):
+    """Review F2: periodic read-only full byte audit of one published commit."""
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    pins = final_state(settings, api)
+    commits = len(api.commits)
+    for repo, pin in pins.items():
+        start = len(api.downloads)
+        report = audit_remote(settings, repo=repo, revision=pin, api=api)
+        assert report['state'] == 'passed' and report['release_id'] == 'day'
+        assert {f for r, rev, f in api.downloads[start:] if (r, rev) == (repo, pin)} == set(api.history[(repo, pin)])
+        assert report['audited'] == report['files'] == len(api.history[(repo, pin)])
+    public = 'owner/data'
+    pin = pins[public]
+    tree = api.history[(public, pin)]
+    name = sorted(n for n in tree if n.endswith('.parquet'))[0]
+    tree[name] = tree[name][:-1] + bytes([tree[name][-1] ^ 1])
+    report = audit_remote(settings, repo=public, revision=pin, api=api, restart=True)
+    assert report['state'] == 'failed'
+    assert [m['path'] for m in report['mismatches']] == [name]
+    assert report['lfs_metadata_mismatches'] == []  # The fake Hub reports honest metadata here.
+    assert len(api.commits) == commits  # Read-only.
+    with pytest.raises(a.p.PipelineError, match='audit_revision_not_published'):
+        audit_remote(settings, repo=public, revision='f' * 40, api=api)
+    with pytest.raises(a.p.PipelineError, match='audit_repo_not_configured'):
+        audit_remote(settings, repo='owner/other', revision=pin, api=api)
+
+
+def test_audit_remote_flags_forged_metadata_and_resumes(day, monkeypatch):
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    pin = final_state(settings, api)[STAGE]
+    tree = api.history[(STAGE, pin)]
+    name = sorted(n for n in tree if n.endswith('.parquet'))[0]
+    honest = hashlib.sha256(tree[name]).hexdigest()
+    info = api.get_paths_info
+    def forged(repo_id, paths, **kwargs):
+        result = info(repo_id, paths, **kwargs)
+        for entry in result:
+            if (repo_id, kwargs.get('revision'), entry.path) == (STAGE, pin, name):
+                entry.lfs = {'sha256': '0' * 64, 'size': entry.size}
+        return result
+    monkeypatch.setattr(api, 'get_paths_info', forged)
+    # Interrupt after two files: the rerun reads only what was not yet hashed.
+    download = api.hf_hub_download
+    seen = []
+    def interrupted(*args, **kwargs):
+        if len(seen) == 2:
+            raise Stop()
+        seen.append(args)
+        return download(*args, **kwargs)
+    monkeypatch.setattr(api, 'hf_hub_download', interrupted)
+    with pytest.raises(Stop):
+        audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    monkeypatch.setattr(api, 'hf_hub_download', download)
+    start = len(api.downloads)
+    report = audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    resumed = [f for r, rev, f in api.downloads[start:] if (r, rev) == (STAGE, pin)]
+    assert 0 < len(resumed) < len(tree) and report['audited'] == len(tree)
+    assert report['state'] == 'failed' and report['mismatches'] == []
+    assert report['lfs_metadata_mismatches'] == [dict(path=name, lfs_sha256='0' * 64, actual_sha256=honest)]
+
+
+@pytest.mark.parametrize('state,code', [('passed', 0), ('failed', 1), ('partial', 1)])
+def test_audit_remote_cli(setup, monkeypatch, state, code):
+    from kapa_runtime import cli
+    from kapa_runtime.releases import audit
+    calls = []
+    monkeypatch.setattr(cli.RuntimeSettings, 'load', lambda *args: setup)
+    monkeypatch.setattr(audit, 'audit_remote', lambda settings, **kw: (calls.append(kw) or {'state': state}))
+    assert cli.main(['audit-remote', '--repo', 'owner/data', '--revision', 'a' * 40]) == code
+    assert calls == [dict(repo='owner/data', revision='a' * 40, release_id=None, restart=False)]
