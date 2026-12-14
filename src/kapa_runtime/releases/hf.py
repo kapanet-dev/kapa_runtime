@@ -740,14 +740,33 @@ class _HubWriter:
         return (prior.get('sha256') == entry['sha256'] and prior.get('rows') == entry['rows']
                 and prior.get('data_schema_version', 'kapa-runtime-data/2') == version)
 
-    def _unchanged_sample(self, commit_sha, names):
-        """Bounded deterministic probes, not protection from a targeted writer."""
+    def _unchanged_sample(self, commit_sha, names, purpose='verify'):
+        """Bounded deterministic probes, not protection from a targeted writer.
+
+        ADR-0017: the ranking is seeded by repository, commit and ``purpose``
+        (``adopt``, ``verify``, ``baseline``), so adoption, verification and the
+        next publication's baseline read of one commit probe different files.
+        Callers pass only metadata-proven LFS paths: other paths are byte-read
+        anyway and must not consume a sample slot.
+        """
         if not self.unchanged_sample_size:
             return set()
         def rank(name):
-            identity = f'{self.repo_id}\0{commit_sha}\0{name}'.encode('utf-8')
+            identity = f'{self.repo_id}\0{commit_sha}\0{purpose}\0{name}'.encode('utf-8')
             return hashlib.sha256(identity).digest(), name
         return set(sorted(names, key=rank)[:self.unchanged_sample_size])
+
+    def _lfs_proven(self, revision, name):
+        """Valid pinned LFS/Xet metadata (64-hex SHA-256, consistent size) for ``name``."""
+        info = self._path_infos.get((revision, name))
+        lfs = getattr(info, 'lfs', None)
+        if info is None or lfs is None:
+            return False
+        oid = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
+        lfs_size = lfs.get('size') if isinstance(lfs, dict) else getattr(lfs, 'size', None)
+        size = getattr(info, 'size', None)
+        return (type(size) is int and isinstance(oid, str) and re.fullmatch('[0-9a-f]{64}', oid) is not None
+                and lfs_size in (None, size))
 
     def _inspect(self, payload, name, *, schema_version='kapa-runtime-data/2'):
         """Reuse decoded scan/row evidence only within this trusted invocation.
@@ -1320,7 +1339,8 @@ class _HubWriter:
         self._prefetch_metadata(sha, payloads)
         # Receipt mode (unchanged=None) proves every LFS path by metadata. Fresh
         # mode proves only parent-unchanged LFS paths and reads all new bytes.
-        sampled = (self._unchanged_sample(sha, unchanged.intersection(payloads))
+        sampled = (self._unchanged_sample(sha, {n for n in unchanged.intersection(payloads)
+                                                if self._lfs_proven(sha, n)}, 'adopt')
                    if unchanged is not None else set())
         unproven = []
         for name, expected in sorted(payloads.items()):
@@ -1406,7 +1426,8 @@ class _HubWriter:
             self._inspect(payload, name, schema_version=self._journal_schema(payload, name))
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
-               previous_files=(), evidence_store=None, historical=False) -> VerificationReport:
+               previous_files=(), evidence_store=None, historical=False,
+               sample_purpose='verify') -> VerificationReport:
         """Verify a pinned tree; only historical readers may use the renamed ID."""
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
@@ -1517,8 +1538,9 @@ class _HubWriter:
                              if self._same_file(unchanged.get(entry['path'], {}), entry,
                                                 m['data_schema_version'])}
         sample_candidates.update(retained)
-        sampled = self._unchanged_sample(commit_sha, sample_candidates.intersection(remote))
         self._prefetch_metadata(commit_sha, [entry['path'] for entry in selected] + list(retained))
+        sampled = self._unchanged_sample(commit_sha, {n for n in sample_candidates.intersection(remote)
+                                                      if self._lfs_proven(commit_sha, n)}, sample_purpose)
         # Required owner paths must be present, not merely verified if listed.
         present = [name for name in sorted(retained) if name in remote]
         with self._downloads([(name, commit_sha, retained[name][0]['sha256'], True, name in sampled)
