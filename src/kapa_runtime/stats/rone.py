@@ -381,6 +381,8 @@ def table_sections(text, more, namespace, revision, ext, file_format, with_land)
     def basis(t):
         if t["value_kind"] != "index":
             return "—"
+        if t.get("basis_missing"):
+            return "원표 머리말 없음(기준 미표기)"
         return " / ".join(sorted({v for v in t["basis_raw"].values()}))
 
     rows = "\n".join(
@@ -394,6 +396,17 @@ def table_sections(text, more, namespace, revision, ext, file_format, with_land)
     unobserved_note = (f" 동결 목록에 있으나 이 판의 응답에 없던 항목: {'; '.join(unobserved)}." if unobserved else "")
     skipped = [f"`{t['config']}` {', '.join(t['skipped_cycles'])}" for t in ordered if t["skipped_cycles"]]
     skipped_note = (f" 동결 목록에 수록 시점이 없는 주기는 수집하지 않았다: {'; '.join(skipped)}." if skipped else "")
+    header_notes = "".join(
+        (f"- `{t['config']}`: 원표 머리말에 지수 기준이 표기되어 있으나(`"
+         + " / ".join(sorted({h for h in t["source_header_raw"].values() if h}))
+         + f"`) 항목 단위가 {'%여서 비율' if t['value_kind'] == 'rate' else '수준·건수여서 수준 값'}로 취급한다. "
+           "기준 열(`basis_raw`·`base_period_raw`·`base_value`)은 비워 두었다.\n")
+        if t.get("header_conflict") else
+        (f"- `{t['config']}`: 지수 표이나 원표 머리말에 기준시점이 없어 `basis_raw`·`base_period_raw`·`base_value`가 "
+         "비어 있다. 같은 표·같은 계열 안에서 지수의 비율로만 비교하고 다른 표의 지수와 수준을 견주지 않는다.\n")
+        if t.get("basis_missing") else ""
+        for t in ordered)
+    header_section = f"\n원표 머리말과 항목 단위가 맞지 않는 표:\n\n{header_notes}" if header_notes else ""
     section = f"""## 가격지수·동향·거래량 (R-ONE 표 {len(more)}개)
 
 동결 수집 대상 목록 v0.1.0의 범주 B(가격지수·동향)·D(거래량·시장) 중 한국부동산원 R-ONE 통계표를 표마다 config 하나로 싣는다(config 이름 = 표 ID 소문자). 수록 기간은 동결 목록의 주기별 시작·끝 시점이다.{skipped_note} 지수 표 {counts['index']}개, 비율(%) 표 {counts['rate']}개, 수준·건수 표 {counts['level']}개. 원표 수집일 {retrieved}(KST, `observed_at`은 UTC 수집시각).
@@ -411,7 +424,7 @@ def table_sections(text, more, namespace, revision, ext, file_format, with_land)
 | 계열 | config | 원표 | 주기·수록 기간(기간 수) | 종류: 항목 [단위] | 지수 기준(원표 헤더) | 행 수 |
 |---|---|---|---|---|---|---|
 {rows}
-
+{header_section}
 > **인용 예:** 한국부동산원 R-ONE, [{ordered[0]['statbl_nm']}, {ordered[0]['statbl_id']}]({ordered[0]['source_table_url']}) · `{namespace}/rone-stats` {"@ `" + revision + "`" if revision != "main" else "(인용할 때 HF 커밋 SHA를 함께 기록한다.)"} · `data/{ordered[0]['statbl_id']}/current.{ext}` · 원표 수집일 {retrieved}(KST, 공표일 아님) · 조회일: {{직접 읽은 날짜, KST}}.
 
 """
