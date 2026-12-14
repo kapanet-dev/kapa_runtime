@@ -106,12 +106,34 @@ def repair_commit(store, job, journal, phase, writer, selected, overlap, cache, 
         raise
 
 
+def revoke_damaged(store, job, journal, writer, failed_sha):
+    """A confirmed-damaged commit loses every receipt and is never parent evidence.
+
+    ADR-0017: the verified-pass receipts and exact-commit download receipts of
+    ``failed_sha`` were issued before the damage was found. Keeping them would
+    let a repair commit whose parent is ``failed_sha`` prove its paths from the
+    damaged parent's frozen inventory instead of reading the repaired bytes.
+    """
+    receipts = journal.get('verified_receipts', [])
+    kept = [r for r in receipts if not (isinstance(r, dict) and r.get('repo') == writer.repo_id
+                                        and r.get('sha') == failed_sha)]
+    damaged = journal.get('damaged_commits', [])
+    if kept != receipts or failed_sha not in damaged:
+        journal['verified_receipts'] = kept
+        journal['damaged_commits'] = sorted({*damaged, failed_sha})
+        _save(store, job, journal)
+    session = getattr(writer, 'verification_session', None)
+    if session is not None:
+        session.forget_commit(writer.repo_id, failed_sha)
+
+
 def prepare_forward_repair(store, job, journal, phase, writer, selected, overlap, cache, failed_sha):
     """Return a refusal reason or commit a successfully measured repair intent."""
     head, remote = writer._head_tree()
     current = latest(journal, phase)
     if current is None or head != failed_sha or (journal[current].get('sha') or journal[current].get('damaged_sha')) != head:
         operator_stop(store, job, journal, 'repair_head_changed')
+    revoke_damaged(store, job, journal, writer, failed_sha)
     target_kind = ('selected' if not journal.get('migration') or
                    journal.get(phase + '_cleanup', {}).get('attempted') else 'overlap')
     target = selected if target_kind == 'selected' else overlap

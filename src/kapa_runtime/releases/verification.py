@@ -82,6 +82,18 @@ class VerificationSession:
             except sqlite3.Error:
                 pass
 
+    def forget_commit(self, repo, commit):
+        """Revoke every receipt of one commit (a confirmed-damaged commit, ADR-0017)."""
+        for key in [k for k in (*self.pins, *self.downloaded) if k[:2] == (repo, commit)]:
+            self.pins.discard(key)
+            self.downloaded.discard(key)
+        if self._ledger is not None:
+            try:
+                self._ledger.execute('DELETE FROM verified_downloads WHERE repo_id=? AND commit_sha=?',
+                                     (repo, commit))
+            except sqlite3.Error:
+                pass
+
     def _record(self, key, size):
         if self._ledger is None:
             return

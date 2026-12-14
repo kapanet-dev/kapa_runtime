@@ -5,7 +5,7 @@
 >
 > **주의:** 기억은 한 번의 호출 안에서만 유지되고 저장되지 않는다. 새 바이트는 여전히 목적지 커밋마다 내려받으며(ADR-0011 2항), 근거가 없거나 어긋나면 기존 바이트 경로를 따른다. 운영 전환 승인이 아니다.
 
-**Status:** Implemented; independent review and supervised rollout pending
+**Status:** Implemented; amended by [ADR-0017](0017-integrity-review-repair-evidence.md); supervised rollout pending
 
 **Date:** 2026-12-13
 
@@ -48,7 +48,10 @@ found redundant work in one invocation:
    restoration or preview tree) is remembered by the writer for its invocation,
    keyed by repo, immutable parent commit, exact `{path: sha256}` inventory,
    tombstones and folder deletes. The commit reuses the preview's decision when
-   the freshly re-listed parent tree is identical; it rebuilds every upload
+   the parent tree it lists is identical to the planned one (that listing may
+   come from the per-commit tree cache of item 4: the parent is an immutable
+   commit, and the head compare-and-swap below is what guards against change);
+   it rebuilds every upload
    operation from the current payloads (source identity rechecked), re-applies
    the commit caps, and keeps `_require_head(parent)` immediately before
    `create_commit`. Head CAS, tombstone, unowned-path, cap and visibility checks
@@ -112,7 +115,11 @@ found redundant work in one invocation:
    transfers, drains the transfers already running (their results are kept),
    waits the response's Retry-After (0–60 s, otherwise it stops as
    `hub_rate_limited`), and finishes the call one transfer at a time, retrying a
-   rate-limited file at most twice. `W=1` is exactly the previous sequential
+   rate-limited file at most twice (three attempts in total; ADR-0017 aligned
+   the code, which had allowed a third retry). Requests for identical bytes
+   share one HF cache blob, so a request whose blob an earlier queued request
+   is still fetching or reading is transferred only when it is settled
+   (ADR-0017). `W=1` is exactly the previous sequential
    path. `force_download=True` is kept (design g5 not adopted): the bounded read
    already re-hashes every byte, but replacing it would let a stale Windows
    snapshot copy stand in for a fresh transfer (see `_check_inventory`), so the

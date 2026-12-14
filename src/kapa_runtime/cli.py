@@ -120,7 +120,7 @@ def main(argv=None) -> int:
     adjustment.add_argument('--input', type=Path, required=True, help='사건·선택 지수·사례 JSON')
     adjustment.add_argument('--format', choices=('markdown', 'csv'), default='markdown', help='출력 형식')
     adjustment.add_argument('--output', type=Path, help='새 출력 파일 경로 (생략하면 표준 출력)')
-    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop", "migrate-layout-s", "retire-layout-s-migration", "resume-layout-s-review", "withdraw-layout-s"):
+    for name in ("diagnose", "collect", "build", "publish", "activate", "rollback", "query", "attest-legacy", "plan", "collect-batch", "publish-batch", "bootstrap-cumulative", "state", "daily-run", "clear-stop", "migrate-layout-s", "retire-layout-s-migration", "resume-layout-s-review", "withdraw-layout-s", "audit-remote"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path)
         if name in ('migrate-layout-s', 'retire-layout-s-migration', 'resume-layout-s-review', 'withdraw-layout-s'):
@@ -128,6 +128,11 @@ def main(argv=None) -> int:
             mode = command.add_mutually_exclusive_group()
             mode.add_argument('--apply', action='store_true')
             mode.add_argument('--dry-run', action='store_true', default=True)
+        if name == "audit-remote":
+            command.add_argument("--repo", required=True)
+            command.add_argument("--revision", required=True)
+            command.add_argument("--release-id")
+            command.add_argument("--restart", action="store_true")
         if name == "state":
             command.add_argument("state_action", choices=("pull", "push", "gc"))
             command.add_argument("--initial", action="store_true")
@@ -213,6 +218,10 @@ def main(argv=None) -> int:
                 from .releases.s_recovery import resume_layout_s_review
                 with redirect_stdout(sys.stderr):
                     output = resume_layout_s_review(settings, **args)
+            elif name == 'audit-remote':
+                from .releases.audit import audit_remote
+                with redirect_stdout(sys.stderr):
+                    output = audit_remote(settings, **args)
             elif name == 'retire-layout-s-migration':
                 from .releases.retire_s import retire_layout_s_migration
                 with redirect_stdout(sys.stderr):

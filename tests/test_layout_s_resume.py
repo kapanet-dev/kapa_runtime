@@ -97,9 +97,15 @@ def downloads(api, start):
     return api.downloads[start:]
 
 
-def _rank(repo, sha, names, k=2):
-    """The writer's deterministic forced-sample ranking (ADR-0011 item 8)."""
-    return set(sorted(names, key=lambda n: (hashlib.sha256(f'{repo}\0{sha}\0{n}'.encode()).digest(), n))[:k])
+def _rank(repo, sha, names, k=2, purpose='verify'):
+    """The writer's deterministic forced-sample ranking (ADR-0011 item 8, ADR-0017 purpose seed)."""
+    return set(sorted(names, key=lambda n: (hashlib.sha256(f'{repo}\0{sha}\0{purpose}\0{n}'.encode()).digest(),
+                                            n))[:k])
+
+
+def _samples(repo, sha, names, k=2):
+    """Forced samples of one destination commit: adoption and verify probe independently."""
+    return _rank(repo, sha, names, k, 'adopt') | _rank(repo, sha, names, k, 'verify')
 
 
 def _unchanged(api, repo, parent, pin):
@@ -125,7 +131,7 @@ def test_fresh_run_downloads_only_changed_non_lfs_and_samples(day):
         read = [f for r, rev, f in fresh if (r, rev) == (repo, pin)]
         # ADR-0015: new bytes once at each destination commit; parent-verified
         # unchanged bytes by pinned metadata, except the forced samples.
-        assert set(read) == changed | non_lfs | _rank(repo, pin, unchanged)
+        assert set(read) == changed | non_lfs | _samples(repo, pin, unchanged)
         assert all(n == 1 for f, n in Counter(read).items() if f in changed)
     with StateStore(settings.state_db) as store:
         recorded = {(r[0], r[1]) for r in store._connection.execute('SELECT repo_id,commit_sha FROM verified_downloads')}
@@ -195,7 +201,7 @@ def test_tampered_sampled_path_with_forged_metadata_is_detected(day, monkeypatch
     def tamper(state, tree, unchanged):
         # A writer forging the old SHA-256 and size (outside the ADR-0011 trust
         # model) is caught by the forced sample, never accepted silently.
-        name = sorted(_rank(stage, state['sha'], unchanged, 1))[0]
+        name = sorted(_rank(stage, state['sha'], unchanged, 1, 'adopt'))[0]
         body = tree[name]
         state.update(name=name, lfs={'sha256': hashlib.sha256(body).hexdigest(), 'size': len(body)})
         tree[name] = body[:-1] + bytes([body[-1] ^ 1])
@@ -268,13 +274,13 @@ def test_kill_and_resume_is_lossless(day, monkeypatch, point):
     for repo, pin in pins.items():
         # A destination commit is read at most once, and only if no receipt names
         # it, apart from the forced samples (adoption and verify each probe K).
-        samples = _rank(repo, pin, _unchanged(api, repo, parents[repo], pin))
+        samples = _samples(repo, pin, _unchanged(api, repo, parents[repo], pin))
         assert not [k for k, n in Counter(resumed).items()
                     if n > 1 and k[:2] == (repo, pin) and k[2] not in samples]
     for repo, sha in receipts.items():
         # A receipted commit is never re-read file by file after the restart
         # (verify's forced samples bypass receipts by design, ADR-0011 item 8).
-        samples = _rank(repo, sha, _unchanged(api, repo, parents[repo], sha))
+        samples = _samples(repo, sha, _unchanged(api, repo, parents[repo], sha))
         assert sha == pins[repo] and not [d for d in resumed if d[:2] == (repo, sha) and d[2] not in samples]
     if point in ('after-staging-receipt', 'public-before-commit', 'public-after-commit'):
         # Only the receipted staging commit takes the metadata recheck.

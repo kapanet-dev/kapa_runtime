@@ -86,6 +86,11 @@ def parent_evidence(journal, phase, repo, parent):
     """
     if journal.get('kind') != 'layout-s' or not isinstance(parent, str):
         return None
+    # ADR-0017: a repair or undo commit exists because a commit was found damaged,
+    # and a commit confirmed damaged in this journal is never evidence, even if
+    # an earlier verified-pass receipt or the baseline names it.
+    if phase.endswith(('_repair', '_undo')) or parent in damaged_commits(journal):
+        return None
     base = phase.split('_')[0]
     record = journal.get(base)
     candidates = []
@@ -102,6 +107,15 @@ def parent_evidence(journal, phase, repo, parent):
                                              and isinstance(e.get('sha256'), str) for e in entries):
             return {e['path']: e['sha256'] for e in entries}
     return None
+
+
+def damaged_commits(journal):
+    """Commits this journal confirmed damaged (repair parents and damaged heads)."""
+    found = set(journal.get('damaged_commits', []))
+    for record in journal.values():
+        if isinstance(record, dict) and isinstance(record.get('damaged_sha'), str):
+            found.add(record['damaged_sha'])
+    return found
 
 
 def record_verified(store, job, journal, phase, writer, sha, payloads, report):
@@ -154,11 +168,16 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
                 # Already fully verified at this immutable commit by an earlier
                 # invocation: recheck tree + pinned metadata, not every byte.
                 writer._verify_inventory_metadata(head, payloads, cache)
-            elif is_s and not record.get('damaged_sha') and evidence is not None:
+            elif (is_s and not record.get('damaged_sha') and evidence is not None and repair is None
+                  and (not record.get('attempted') or isinstance(record.get('uploads'), list))
+                  and not record.get('uploads_unknown')):
                 # ADR-0015: paths whose bytes the journal verified at the parent
                 # are proven by pinned metadata; new bytes are still read here.
+                # ADR-0017: a path this commit's own plan uploaded is new bytes
+                # whatever the parent evidence says, so it is always read.
+                uploaded = set(record.get('uploads', ()))
                 unchanged = {name for name, payload in payloads.items()
-                             if evidence.get(name) == fp.identity(payload)[1]}
+                             if name not in uploaded and evidence.get(name) == fp.identity(payload)[1]}
                 writer._verify_inventory_fresh(head, payloads, cache, unchanged)
             elif journal.get('kind') == 'layout-s':
                 writer._verify_inventory_bytes(head, payloads, cache)
@@ -194,12 +213,17 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
         if known is not None:
             stop('destination_head_changed')
         marker = uuid4().hex if is_s else None
-        def before_commit():
+        def before_commit(uploads=None):
             guard()
             writer._require_head(parent)
             if is_s:
                 previous = record.get('markers', [record['marker']] if record.get('marker') else [])
                 record.update(markers=[*previous, marker], marker=marker)
+                if uploads is not None:
+                    # Union over attempts: any of them may be the commit adopted.
+                    record['uploads'] = sorted(set(record.get('uploads', [])) | set(uploads))
+                else:
+                    record['uploads_unknown'] = True  # Unknown plan: adoption reads bytes.
             record['attempted'] = True
             _save(store, job, journal)
         try:
