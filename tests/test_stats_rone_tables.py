@@ -543,6 +543,9 @@ def test_build_with_tables_keeps_weekly_bytes_and_models_kinds(tmp_path):
                    "기준시점 : 2026.06.=100.0", "R-ONE 서비스이용약관"):
         assert phrase in readme, phrase
     assert "KAPA의" not in readme and "pacappkor" not in readme
+    # Yearly codes are bare years in T editions (column table and reading notes); never YYYY00.
+    assert "반기 `YYYYHH`, 연 `YYYY`)" in readme and "연 `YYYY`(원 응답의 4자리 연도)" in readme
+    assert "YYYY00" not in readme
     assert readme.count("저작자·출처: 한국부동산원") == 2 + 3
 
 

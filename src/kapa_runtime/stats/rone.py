@@ -607,6 +607,12 @@ print("ok:", manifest["release_id"], len(want), "files")
 """
 
 # (columns, type, release kinds that carry them, meaning); W weekly, L land, T price/trend/volume tables.
+# Meanings that differ only in editions carrying the price/trend/volume tables (T). Weekly- and
+# land-only editions keep their published bytes; yearly codes exist only in T and are bare years.
+T_MEANINGS = {
+    "period_raw": "원 시점 코드(주 `YYYYWW`, 월 `YYYYMM`, 분기 `YYYYQQ`, 반기 `YYYYHH`, 연 `YYYY`)",
+}
+
 RONE_COLUMNS = (
     ("statbl_id`, `statbl_nm", "string", "WLT", "원표 ID·이름"),
     ("dtacycle_cd", "string", "WLT", "주기 코드(`WK` 주, `MM` 월, `QY` 분기, `HY` 반기, `YY` 연)"),
@@ -614,7 +620,7 @@ RONE_COLUMNS = (
     ("grp_id`, `grp_nm`, `grp_fullnm", "string", "LT", "그룹 축(지역 등). 분류가 지역인 표에서는 비어 있음"),
     ("cls_id`, `cls_nm`, `cls_fullnm", "string", "WLT", "분류 축(지역, 용도지역, 이용상황, 규모 등). `*_fullnm`의 `>`는 원표의 상하위 표기"),
     ("grp_label_source`, `cls_label_source", "string", "LT", "이름 출처: `source` · `classification_list` · `unresolved`"),
-    ("period_raw", "string", "WLT", "원 시점 코드(주 `YYYYWW`, 월 `YYYYMM`, 분기 `YYYYQQ`, 반기 `YYYYHH`, 연 `YYYY`)"),
+    ("period_raw", "string", "WLT", "원 시점 코드(주 `YYYYWW`, 월 `YYYYMM`, 분기 `YYYYQQ`, 반기 `YYYYHH`, 연 `YYYY00`)"),
     ("period_date", "date32", "W", "조사기준일"),
     ("period_month", "date32", "L", "그 달 1일"),
     ("period_start", "date32", "T", "그 기간의 첫날(공표일 아님)"),
@@ -678,7 +684,7 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
         text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
 
     present = "".join(
-        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {meaning} |\n"
+        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {T_MEANINGS.get(cols, meaning) if 'T' in kinds else meaning} |\n"
         for cols, kind, has, meaning in RONE_COLUMNS if set(has) & set(kinds))
     text += ("\n## 열 형식\n\n모든 공개 파일은 Parquet다. 문자열 열은 `string`, 날짜는 `date32`, 값은 정확한 `decimal`, "
              "시각은 UTC `timestamp`다. 표에 없는 열은 그 파일에 없다.\n\n| 열 | 형식 | 들어 있는 파일 | 의미 |\n|---|---|---|---|\n"
