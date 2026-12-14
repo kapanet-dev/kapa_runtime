@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`e0dd2dd1461c2a4c96ba9b01241d6a45a2effa24` (local tag `t4-baseline/e0dd2dd`) with uv 0.11.14, managed CPython
+`509303ec7dd3511468d57edf47bd43ec9a50d50f` (local tag `t4-baseline/509303e`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -215,3 +215,21 @@ to update it.
   the pre-rebase regeneration `d499bdc` → `4972ea6` (dropped in the rebase).
   The tag `t4-baseline/e0dd2dd` is local only (not pushed); the stale
   `t4-baseline/4972ea6` was deleted with its commit.
+- 2026-12-14, baseline `e0dd2dd` (main `c7b9edb`) → `509303e`: the
+  `kapa-market-data` cards (v2 `accumulation._dataset_card` and Layout S
+  `layout_s.card`) gain YAML `pretty_name`/`tags`/`size_categories` and the
+  use-limits, attribution, cadence, integrity, citation, related-datasets and
+  contact sections. The single-release P0 card is unchanged.
+  Old package SHA-256 `65b0261fefd14ee3b69118f3aa5379be06920a95b77c7a698a1195661d22af04`, new `b1e2697a68dc5cc24eb7e7efc68779b4642c5a7dbf158231a7a7bda125fa3564`.
+  Control: the same harness run on `c7b9edb` (main, the parent of `509303e`)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed (673 other values): only
+  `v2-batch-active` and the four S snapshots. Their README bytes (snapshot,
+  frozen and cache copies) and what binds them change: release and pointer
+  manifests (`README.md` hash in `files[]`, manifest digests), S selection
+  Parquet (parent digests), content-addressed spool/cache paths (same file
+  counts, renamed), Hub commit SHAs, digest arguments in the Hub trace, SQLite
+  statement values, and checkpoint/ledger state digests. P0 and v2-active /
+  v2-interrupted snapshots are unchanged; every snapshot keeps its Hub call
+  sequence and count, Hub operations, tags, SQLite statement count and provider
+  calls. The tag `t4-baseline/509303e` is local only (not pushed).

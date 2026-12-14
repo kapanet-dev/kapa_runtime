@@ -17,8 +17,10 @@ import httpx
 
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
-from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
-                           market_card_link, public_market_repo_id)
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CONTACT, MARKET_USE_LIMITS,
+                           MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO, V2_HASH_FIELDS, V2_WANT, market_cadence_lines,
+                           market_card_link, market_citation_lines, market_front_matter, market_integrity_lines,
+                           market_load_lines, market_related_lines, public_market_repo_id)
 from .normalization.rtms import normalize
 from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
@@ -671,16 +673,18 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
     lines = ['---', LICENSE_METADATA,
-             'language: [ko]', 'configs:', '- config_name: default', '  data_files:',
+             'language: [ko]', *market_front_matter(title, rows.total()),
+             'configs:', '- config_name: default', '  data_files:',
              '  - split: train', '    path:',
              *('    - ' + json.dumps(path) for path in paths), '---',
              f'# {title}', '',
              UNOFFICIAL_KO, '',
              UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
-             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
-             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
-             '', '## 출처와 이용조건', '',
+             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.', '',
+             *MARKET_USE_LIMITS,
+             '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
+             '', '## 출처와 이용조건', '', MARKET_ATTRIBUTION, '',
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
@@ -694,12 +698,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
         lines.append(f'- {source} — {reviewed}')
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
-              '', '## 시작하기', '',
-              '`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
-              '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
-              '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '',
-              '```python', 'from datasets import load_dataset', '',
-              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              '', '## 시작하기', '', *market_load_lines(market_repo_id),
               'Parquet을 직접 읽을 때는 같은 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`selected_partitions[].files[].path`에 나열된 파일만 읽으세요. '
               '`coverage_shards`가 있으면 매니페스트에 명시된 샤드의 선택 목록도 포함하세요. '
@@ -719,7 +718,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               '지역·계약월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
               '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
-              '이어받은 파티션의 이전 릴리스 파일은 포함됩니다.', '',
+              '이어받은 파티션의 이전 릴리스 파일은 포함됩니다.', '', *market_cadence_lines(),
               '`fetched_at`은 파티션별 수집시각입니다. 같은 계약월 안에서도 지역·서비스별로 다를 수 있으며, '
               '계약일이나 제공기관의 공표시각이 아닙니다. 최근 계약월은 신고·정정·취소가 뒤늦게 반영될 수 있는 잠정치입니다.',
               '', '## 주요 열·단위·결측 규칙', '',
@@ -749,7 +748,10 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               f'- 런타임 코드 Git SHA: `{revision}` (HF 커밋 SHA와 별개)',
               '- 현행 검증 근거는 `manifests/release.json.quality`(릴리스 매니페스트의 `quality` 필드)입니다. '
               '매니페스트에는 선택 파일의 해시와 행 수도 기록합니다.',
-              '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '']
+              '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '',
+              *market_integrity_lines(market_repo_id, V2_HASH_FIELDS, V2_WANT),
+              *market_citation_lines(market_repo_id, title, snapshot['release_id']),
+              *market_related_lines(), *MARKET_CONTACT]
     return '\n'.join(lines)
 
 

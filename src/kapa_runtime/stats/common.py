@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from kapa_runtime.dataset_card import LICENSE_SCOPE_KAPA
+from kapa_runtime.dataset_card import CARD_TAGS, ISSUES_URL, LICENSE_SCOPE_KAPA, size_category  # noqa: F401 (re-exported)
 from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
 
@@ -23,25 +23,6 @@ CARD_EDITIONS = (
     {"namespace": "kapanet-dev", "legacy_license": True},
     {"namespace": "pacappkor", "legacy_license": True},
 )
-
-
-ISSUES_URL = "https://github.com/kapanet-dev/kapa_runtime/issues"
-CARD_TAGS = ("real-estate", "korea", "appraisal", "statistics")
-
-
-def size_category(rows: int) -> str:
-    """Hugging Face ``size_categories`` bucket for a total row count."""
-    if type(rows) is not int or rows < 0:
-        raise ValueError("expected a non-negative row count")
-    names = ("1K", "10K", "100K", "1M", "10M", "100M", "1B", "10B", "100B", "1T")
-    if rows < 1000:
-        return "n<1K"
-    bound = 1000
-    for low, high in zip(names, names[1:]):
-        if rows < bound * 10:
-            return f"{low}<n<{high}"
-        bound *= 10
-    return "n>1T"
 
 
 def card_front_matter(pretty_name: str, rows: int) -> str:
