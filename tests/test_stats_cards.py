@@ -114,7 +114,8 @@ def test_rone_edition_card_golden():
 
 def test_card_editions_new_first_and_kapa_wording_recoverable():
     assert LICENSE_SCOPE.startswith('KAPANET-DEV의 ') and LICENSE_SCOPE_KAPA.startswith('KAPA의 ')
-    assert CARD_EDITIONS[0] == {'namespace': 'kapanet-dev'}
+    assert CARD_EDITIONS[0] == {'namespace': 'kapanet-dev', 'enriched': True}
+    assert CARD_EDITIONS[1] == {'namespace': 'kapanet-dev'}  # the KAPANET-DEV wording before enrichment
     assert {'namespace': 'kapanet-dev', 'license_scope': LICENSE_SCOPE_KAPA} in CARD_EDITIONS[1:]
 
 
@@ -135,3 +136,103 @@ def test_market_recovery_accepts_every_edition(edition, monkeypatch):
     commit = Mock(return_value='c' * 40)
     card_commit.finish_card_commit(repo, data_sha, read_at=lambda r, v, p: blobs[p], commit=commit)
     assert commit.call_args.args[1] == {'README.md': market.readme_bytes(*args, data_sha, **edition)}
+
+
+def test_size_category_buckets():
+    from kapa_runtime.stats.common import size_category
+
+    assert [size_category(n) for n in (0, 999, 1000, 9999, 10_000, 6_963, 999_999, 1_000_000, 12_345_678)] == [
+        'n<1K', 'n<1K', '1K<n<10K', '1K<n<10K', '10K<n<100K', '1K<n<10K', '100K<n<1M', '1M<n<10M', '10M<n<100M']
+    with pytest.raises(ValueError):
+        size_category(-1)
+
+
+ENRICHED_SECTIONS = ('## 대상과 용도', '## 무결성 확인(해시)', '## 인용', '## 관련 데이터셋', '## 문의·오류 신고',
+                     'https://github.com/kapanet-dev/kapa_runtime/issues')
+# Facts about other datasets' editions that the enriched card must never hard-code.
+STALE_PEER_FACTS = ('daily-20261203-2006', 'efa902db5ef6b3f2adc6377d97b1a011aeca7188',
+                    '3367094df62f291dda0cbdf717e7343d1c0621cb', '2025년 50주~2026년 49주')
+
+
+def market_golden_args():
+    months = ['202510', '202511', '202512', *(f'2026{i:02d}' for i in range(1, 12))]
+    selected = {(month, district, kind): {'fetched_at': '2026-11-01T00:00:00Z'}
+                for month in months for district in (list(market.DISTRICTS)[:19] if month == '202510' else market.DISTRICTS)
+                for kind in ('sale', 'rent')}
+    return ('7cdac82ae64f480e43f212fb406e044764bdc3d0', 'daily-20261130-2021', selected,
+            [(*market.display_key('202610', '11680'), 1, 0, '1', '1', '1', '1', '1')],
+            {'monthly_gu_sale.csv': 344, 'monthly_gu_rent.csv': 344, 'coverage.csv': 6275}, '2026-11')
+
+
+@pytest.mark.parametrize('revision', [None, 'c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78'])
+def test_market_enriched_edition(revision):
+    args = market_golden_args()
+    card = market.readme(*args, revision, **CARD_EDITIONS[0])
+    data = DatasetCard(card).data
+    assert data.license == 'agpl-3.0' and data.pretty_name.startswith('서울 아파트 매매·전월세 월별 실거래 요약')
+    assert data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
+    assert data.size_categories == ['1K<n<10K']  # 344 + 344 + 6,275 rows
+    assert [(c['config_name'], c['data_files']) for c in data.configs] == [
+        ('sale', [{'split': 'train', 'path': 'monthly_gu_sale.csv'}]),
+        ('rent', [{'split': 'train', 'path': 'monthly_gu_rent.csv'}]),
+        ('coverage', [{'split': 'train', 'path': 'coverage.csv'}])]
+    for phrase in (*ENRICHED_SECTIONS, LICENSE_SCOPE, '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
+                   'https://www.data.go.kr/ugs/selectPortalPolicyView.do', 'land_zoning', '제14조 제2항 제2호',
+                   'read_csv(', 'market-verify --revision 7cdac82ae64f480e43f212fb406e044764bdc3d0',
+                   '**이 요약의 원본 판** `daily-20261130-2021`(커밋 `7cdac82ae64f`): 매니페스트가 선택한 계약월 '
+                   '2025-10(19개 구)과 2025-11~2026-11(25개 구)'):
+        assert phrase in card, phrase
+    for stale in (*STALE_PEER_FACTS, '2026-07-06', LICENSE_SCOPE_KAPA, 'pacappkor/'):
+        assert stale not in card, stale
+    if revision:
+        assert f'리비전 `{revision}`' in card and '<커밋 SHA>' not in card
+    else:
+        assert '리비전 `<커밋 SHA>`' in card and 'dataset_info("kapanet-dev/kapa-market-stats").sha' in card
+    # Every edition still renders, and the enriched one differs from all published editions.
+    assert all(market.readme(*args, revision, **e) != card for e in CARD_EDITIONS[1:])
+
+
+def test_market_enriched_edition_golden():
+    # Freeze the enriched edition too: once published it must stay byte-exact for recovery.
+    args = market_golden_args()
+    assert sha256(market.readme_bytes(*args, **CARD_EDITIONS[0])).hexdigest() == ENRICHED_MARKET
+    pinned = market.readme_bytes(*args, 'c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78', **CARD_EDITIONS[0])
+    assert sha256(pinned).hexdigest() == ENRICHED_MARKET_PINNED
+
+
+def rone_tables():
+    return {t: dict(source_table_url=f'{rone.SOURCE}{t}.do', regions={'전국': {}, '서울': {}},
+                    source_catalog_url=f'https://www.data.go.kr/data/{rone.CATALOG_TABLES[t]}/fileData.do',
+                    retrieved_on_kst='2026-12-06', base_period='2026-07-06', base_value='100') for t in TABLES}
+
+
+def test_rone_enriched_weekly_edition():
+    args = rone_tables(), '202649-c14302f9c13896924d27', window('202649'), 'parquet'
+    card = rone.card(*args, **CARD_EDITIONS[0])
+    data = DatasetCard(card).data
+    assert data.pretty_name == '한국부동산원 R-ONE 주간 아파트 가격지수 (비공식 변환본)'
+    assert data.tags == ['real-estate', 'korea', 'appraisal', 'statistics'] and data.size_categories == ['n<1K']
+    for phrase in (*ENRICHED_SECTIONS, '## 열 형식', '| `period_date` | date32 | 주간 |', '## 갱신 주기와 다음 판',
+                   '주간 202650(조사기준일 2026-12-07)', LICENSE_SCOPE, '비공식 프로젝트입니다.',
+                   'R-ONE 서비스이용약관 및 출처 표시', '이 카드는 다른 데이터셋의 판을 고정하지 않는다'):
+        assert phrase in card, phrase
+    for stale in ('daily-20261130-2021', 'daily-20261203-2006', 'c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78',
+                  'efa902db5ef6b3f2adc6377d97b1a011aeca7188', '19개 구', 'land_zoning', '이름이 확인되지 않은'):
+        assert stale not in card, stale
+    assert sha256(card.encode()).hexdigest() == ENRICHED_RONE
+    pinned = rone.card(*args, '3367094df62f291dda0cbdf717e7343d1c0621cb', **CARD_EDITIONS[0])
+    assert '리비전 `3367094df62f291dda0cbdf717e7343d1c0621cb`' in pinned
+    # Published editions are untouched by the enrichment.
+    assert sha256(rone.card(*args, '3367094df62f291dda0cbdf717e7343d1c0621cb').encode()).hexdigest() == \
+        '93f5e922006e677f9bf7dd829dae85c5493a9167f53453decc70dc7bc2a49f0e'
+
+
+def test_rone_enriched_needs_current_metadata():
+    tables = {t: {k: v for k, v in meta.items() if k != 'regions'} for t, meta in rone_tables().items()}
+    with pytest.raises(ValueError, match='region list'):
+        rone.card(tables, 'x', window('202649'), 'parquet', **CARD_EDITIONS[0])
+
+
+ENRICHED_MARKET = '4554568d4ecb055287df8965ad3b15fd331a233d0dc8335092df2f51a795e921'
+ENRICHED_MARKET_PINNED = 'fb753e62fbb4c60d9d5040454c16ea39dab44e17c28d7c25cd5835388fb2418f'
+ENRICHED_RONE = 'ce61fb6c62615e52dd90ae9a4df1e0f7d9dced8bfa620f8311e57c3dfcc73be0'

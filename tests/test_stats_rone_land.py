@@ -425,7 +425,7 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
 
     assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (plain / p).read_bytes(),
                                           commit=commit) == "e" * 40
-    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2}
+    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2, "enriched": True}
     with pytest.raises(c.Invalid):
         b.card({}, "x", c.window(END_WEEK), "parquet", land={})  # land data needs a land edition
 
@@ -689,7 +689,7 @@ def era61_commit(tmp_path):
     land_meta = {t: doc["tables"][t] for t in land.LAND_TABLES}
     weeks = c.window(next(f for f in manifest["files"] if f["path"] == "README.md")["period_end"])
     readme = b.card(tables, manifest["release_id"], weeks, "parquet", land=land_meta,
-                    **b.LAND_CARD_EDITIONS[1]).encode("utf-8")
+                    namespace="kapanet-dev", land_card=1).encode("utf-8")
     (out / "metadata/tables.json").write_bytes(tables_bytes)
     (out / "README.md").write_bytes(readme)
     for entry in manifest["files"]:
@@ -703,7 +703,8 @@ def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_pat
     from hashlib import sha256
 
     _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
-    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2},
+    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
+                                    {"namespace": "kapanet-dev", "land_card": 2},
                                     {"namespace": "kapanet-dev", "land_card": 1})
     assert sha256((out / "README.md").read_bytes()).hexdigest() == CARD_61
     assert sha256((out / "metadata/tables.json").read_bytes()).hexdigest() == TABLES_61
@@ -813,3 +814,65 @@ def test_retry_that_does_not_fit_the_budget_stops_cleanly(tmp_path):
     assert f"{REGION}-m{MONTHS[0]}" in units and f"{REGION}-m{MONTHS[1]}" not in units
     _, result = collect(tmp_path, fake)
     assert result["complete"] and tree(tmp_path / "land") == tree(tmp_path / "reference")
+
+
+def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(tmp_path):
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    out = tmp_path / "out"
+    b.build(weekly_raw, out, land_raw=tmp_path / "land")
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    meta = DatasetCard(readme).data
+    assert meta.tags == ["real-estate", "korea", "appraisal", "statistics"] and meta.size_categories == ["n<1K"]
+    assert meta.pretty_name == "한국부동산원 R-ONE 주간 아파트 가격지수 · 월간 지가변동률 (비공식 변환본)"
+    for phrase in ("## 대상과 용도", "## 무결성 확인(해시)", "## 인용", "## 관련 데이터셋", "## 문의·오류 신고",
+                   "## 이름이 확인되지 않은 분류 다루기", "**`cls_id`·`grp_id`로 거르고 결합**", "**지가변동률을 pandas로 읽기**",
+                   "| `period_month` | date32 | 지가변동률 |", "월간 지가변동률 202603", "시점수정에 쓸 때",
+                   "https://github.com/kapanet-dev/kapa_runtime/issues", UNOFFICIAL_KO, UNOFFICIAL_EN):
+        assert phrase in readme, phrase
+    # The examples stop on missing months and keep land_region's null grp_id rows.
+    import ast
+    blocks = [part.split("```")[0] for part in readme.split("```python\n")[1:]]
+    for block in blocks:
+        ast.parse(block)
+    land_example = next(block for block in blocks if "growth" in block)
+    assert 'months = ["202512", "202601", "202602"]' in land_example and "isin(months)" in land_example
+    assert "rows.period_raw.tolist() != months" in land_example and "between(" not in land_example
+    unresolved_example = next(block for block in blocks if "held = " in block)
+    assert 'groupby(["grp_id", "cls_id"], dropna=False)' in unresolved_example
+    for stale in ("daily-20261130-2021", "daily-20261203-2006", "c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78",
+                  "efa902db5ef6b3f2adc6377d97b1a011aeca7188"):
+        assert stale not in readme, stale
+
+    def edition2(tables, release_id, weeks, revision):
+        return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
+                      land={t: tables[t] for t in land.LAND_TABLES}, **b.LAND_CARD_EDITIONS[1])
+
+    pinned_card = swap_card(out, edition2)
+    b.build(weekly_raw, out, verify=True, land_raw=tmp_path / "land")  # verify picks the matching older edition
+    sha, committed = "d" * 40, {}
+
+    def commit(repo, files, *, parent_commit):
+        assert parent_commit == sha
+        committed.update(files)
+        return "e" * 40
+
+    assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (out / p).read_bytes(),
+                                          commit=commit) == "e" * 40
+    assert committed["README.md"] == pinned_card(sha)
+
+
+def swap_card(out, render):
+    """Replace a built card with ``render(tables, release_id, weeks, revision)`` and re-digest the manifest."""
+    from hashlib import sha256
+
+    doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))["tables"]
+    manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
+    weeks = c.window(next(f for f in manifest["files"] if f["path"] == "README.md")["period_end"])
+    old = render(doc, manifest["release_id"], weeks, None).encode("utf-8")
+    (out / "README.md").write_bytes(old)
+    for entry in manifest["files"]:
+        if entry["path"] == "README.md":
+            entry["sha256"] = sha256(old).hexdigest()
+    (out / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+    return lambda revision: render(doc, manifest["release_id"], weeks, revision).encode("utf-8")
