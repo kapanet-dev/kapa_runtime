@@ -830,6 +830,16 @@ def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(
                    "| `period_month` | date32 | 지가변동률 |", "월간 지가변동률 202603", "시점수정에 쓸 때",
                    "https://github.com/kapanet-dev/kapa_runtime/issues", UNOFFICIAL_KO, UNOFFICIAL_EN):
         assert phrase in readme, phrase
+    # The examples stop on missing months and keep land_region's null grp_id rows.
+    import ast
+    blocks = [part.split("```")[0] for part in readme.split("```python\n")[1:]]
+    for block in blocks:
+        ast.parse(block)
+    land_example = next(block for block in blocks if "growth" in block)
+    assert 'months = ["202512", "202601", "202602"]' in land_example and "isin(months)" in land_example
+    assert "rows.period_raw.tolist() != months" in land_example and "between(" not in land_example
+    unresolved_example = next(block for block in blocks if "held = " in block)
+    assert 'groupby(["grp_id", "cls_id"], dropna=False)' in unresolved_example
     for stale in ("daily-20261130-2021", "daily-20261203-2006", "c1b7e6b4a6ce6ee43a6c9188c705f4e6ca993c78",
                   "efa902db5ef6b3f2adc6377d97b1a011aeca7188"):
         assert stale not in readme, stale

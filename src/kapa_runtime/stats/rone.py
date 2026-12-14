@@ -507,9 +507,13 @@ zoning = pd.read_parquet(base + "data/@ZONING@/current.parquet", engine="pyarrow
 print(zoning.loc[zoning.grp_fullnm.str.contains("서울", na=False), ["grp_id", "grp_fullnm"]].drop_duplicates().head(30))
 print(zoning[["cls_id", "cls_nm"]].drop_duplicates())
 grp_id, cls_id = "<위에서 고른 grp_id>", "<위에서 고른 cls_id>"
+months = [@MONTHS@]
 rows = zoning[(zoning.grp_id == grp_id) & (zoning.cls_id == cls_id)
-              & zoning.period_raw.between("@P1@", "@P2@")].sort_values("period_raw")
-assert rows.value.notna().all(), "결측 달은 missing_reason과 원표를 먼저 확인한다"
+              & zoning.period_raw.isin(months)].sort_values("period_raw")
+if rows.period_raw.tolist() != months:  # 빠진 달이 있으면 더 짧은 기간으로 계산하지 않는다
+    raise ValueError(f"달마다 한 행이 있어야 한다: 요청 {months}, 실제 {rows.period_raw.tolist()}")
+if rows.value.isna().any():
+    raise ValueError("결측 달은 missing_reason과 원표를 먼저 확인한다")
 growth = Decimal(1)
 for rate in rows.value:  # Decimal, 단위 %
     growth *= 1 + rate / 100
@@ -541,7 +545,7 @@ base = f"https://huggingface.co/datasets/@NS@/rone-stats/resolve/{rev}/"
 cols = ["grp_id", "grp_label_source", "cls_id", "cls_label_source", "period_raw"]
 t = pd.read_parquet(base + "data/@EXAMPLE@/current.parquet", columns=cols, engine="pyarrow")
 held = t[(t.cls_label_source == "unresolved") | (t.grp_label_source == "unresolved")]
-print(held.groupby(["grp_id", "cls_id"]).period_raw.agg(["min", "max", "count"]))
+print(held.groupby(["grp_id", "cls_id"], dropna=False).period_raw.agg(["min", "max", "count"]))  # grp_id가 빈 표(land_region)도 남긴다
 ```
 
 """
@@ -668,7 +672,9 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
         region_id, zoning_id = list(LAND_TABLES)[:2]
         end = next(iter(land.values()))["period_end"]
         start = max(next(iter(land.values()))["period_start"], _months_back(end, 2))
-        example = _fill(RONE_LAND_EXAMPLE, P1=start, P2=end, REVISION=revision, NS=namespace, ZONING=zoning_id)
+        months = [_months_back(end, n) for n in range(2, -1, -1) if _months_back(end, n) >= start]
+        example = _fill(RONE_LAND_EXAMPLE, P1=start, P2=end, MONTHS=", ".join(f'"{m}"' for m in months),
+                        REVISION=revision, NS=namespace, ZONING=zoning_id)
         text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
 
     present = "".join(

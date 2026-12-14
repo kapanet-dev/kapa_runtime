@@ -105,7 +105,7 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$priva
 | `rone-stats` + 지가변동률(`rone-stats/2`) | `stats/rone.py::LAND_CARD_EDITIONS` | `{"land_card": 2, "enriched": True}` |
 | `rone-stats` + 가격지수·동향·거래량(`rone-stats/3`) | `stats/rone.py::TABLES_CARD_EDITIONS` | `{"tables_card": 3, "enriched": True}` |
 
-**보강 판(`enriched`)** 은 이전 판의 본문을 그대로 두고 다음을 더한다. YAML `pretty_name`, `tags`(real-estate, korea, appraisal, statistics), 전체 행 수로 계산한 `size_categories`, 모든 config의 `split: train`. 본문에는 `대상과 용도`, `무결성 확인(해시)`(HF 트리 `blob_id`·LFS/Xet `sha256`과 `provenance.json`·`manifests/release.json` 대조 코드), `인용`(실제 저장소 ID와 커밋 SHA 고정 방법), `관련 데이터셋`, `갱신 주기`, `문의·오류 신고`(https://github.com/kapanet-dev/kapa_runtime/issues)를 넣는다. Market 카드에는 DuckDB 예시와 시점수정은 `rone-stats`의 `land_zoning`을 보라는 안내가 붙는다. R-ONE 카드에는 열 형식 표, 지가변동률 pandas 예시(곱셈 누적), 이름이 확인되지 않은 분류(`unresolved`) 처리 안내(행 유지, ID로 결합, 명칭 이력 없음), 다음 판의 첫 새 시점이 붙는다.
+**보강 판(`enriched`)** 은 이전 판의 본문을 그대로 두고 다음을 더한다. YAML `pretty_name`, `tags`(real-estate, korea, appraisal, statistics), 전체 행 수로 계산한 `size_categories`, 모든 config의 `split: train`. 본문에는 `대상과 용도`, `무결성 확인(해시)`(HF 트리 `blob_id`·LFS/Xet `sha256`과 `provenance.json`·`manifests/release.json` 대조 코드), `인용`(실제 저장소 ID와 커밋 SHA 고정 방법), `관련 데이터셋`, `갱신 주기`, `문의·오류 신고`(https://github.com/kapanet-dev/kapa_runtime/issues)를 넣는다. Market 카드에는 DuckDB 예시와 시점수정은 `rone-stats`의 `land_zoning`을 보라는 안내가 붙는다. R-ONE 카드에는 열 형식 표, 지가변동률 pandas 예시(곱셈 누적, 요청한 달마다 한 행이 없으면 멈춤), 이름이 확인되지 않은 분류(`unresolved`) 처리 안내(행 유지, ID로 결합, 명칭 이력 없음), 다음 판의 첫 새 시점이 붙는다.
 
 **다른 데이터셋의 사실을 고정하지 않는다.** 이전 판은 비교표에 다른 데이터셋의 릴리스 ID·커밋·기간을 문자열로 넣어 시간이 지나면 틀렸다. 보강 판의 비교표는 빌드 입력에서만 수치를 만든다. Market 카드의 원본 행은 `--revision`으로 고정한 원본 매니페스트(릴리스 ID, 커밋, 선택된 계약월·구 수)에서 생성한다. R-ONE 카드는 시장 데이터 입력이 없으므로 시장 데이터 행에 수치를 쓰지 않고 해당 카드로 안내한다. Market 카드도 R-ONE의 주차·기준시점은 쓰지 않고 안내만 한다.
 
@@ -150,12 +150,13 @@ def publish(repo, root, parent, message, only=None):
     api, root = HfApi(), Path(root)
     files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
     keep = set(files) if only is None else set(only)
-    ops = [CommitOperationAdd(path, str(root / path)) for path in sorted(keep)]
+    ops = [CommitOperationAdd(path_in_repo=path, path_or_fileobj=str(root / path)) for path in sorted(keep)]
     if only is None:  # 첫째 커밋만 트리 전체를 맞춘다
-        remote = {f.path for f in api.list_repo_tree(repo, revision=parent, repo_type="dataset", recursive=True)
+        remote = {f.path for f in api.list_repo_tree(repo_id=repo, revision=parent, repo_type="dataset", recursive=True)
                   if isinstance(f, RepoFile)}
-        ops += [CommitOperationDelete(path) for path in sorted(remote - keep - {".gitattributes"})]
-    return api.create_commit(repo, ops, commit_message=message, repo_type="dataset", parent_commit=parent).oid
+        ops += [CommitOperationDelete(path_in_repo=path) for path in sorted(remote - keep - {".gitattributes"})]
+    return api.create_commit(repo_id=repo, operations=ops, commit_message=message, repo_type="dataset",
+                             parent_commit=parent).oid
 
 # data_sha = publish("kapanet-dev/kapa-market-stats", out_market_1, head, "data: ...")
 # publish("kapanet-dev/kapa-market-stats", out_market_2, data_sha, "card: pin", only=["README.md"])
