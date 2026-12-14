@@ -1,9 +1,9 @@
 {
-  "package_sha256": "70ab5884e01b5965b801111b4da9ca6a0b367957a874d2d6bf8948650d035e27",
+  "package_sha256": "65b0261fefd14ee3b69118f3aa5379be06920a95b77c7a698a1195661d22af04",
   "provenance": {
-    "baseline_sha": "b7ed2eede060e5bb01d0844ccae75e282bd0fa1b",
+    "baseline_sha": "e0dd2dd1461c2a4c96ba9b01241d6a45a2effa24",
     "format": "t4-apartment-replay/3",
-    "harness_sha256": "f02e4a26d5933af5f4171156d63246ac452abeb87b9785b97fa39a8c5dc6a4df",
+    "harness_sha256": "bbdb21cda9cf43e9281bcab41967c1b925abb01ca7e324034f009c00a9846b51",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
@@ -1605,7 +1605,7 @@
       "state_sha256": "6fc13f6bc676268d0d68c37eaa5216ca2db7810e14438a0dce0b895dda15dc4a"
     },
     "s-active": {
-      "checkpoint_sha256": "4710bee730f4839d507785dae0908f446e52e5ff3d4fdae12d9edf29894a2f49",
+      "checkpoint_sha256": "e78f9be43fcfc2d42423cea157f785be58d895e3848696bf2678cf5941bee0f6",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -1613,8 +1613,8 @@
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "265175e1db81f4b6335b3b4e40903202dad71145348e26949a92837485ae70a6",
         "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "cc0ea7ca755c9e06c9d5586b64b829a2fc9c6e7d33f469d46e494ce084c5ad3c",
-        "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
+        "accumulation/data/observations/00000000-0000-0000-0000-00000000001c/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "accumulation/data/observations/00000000-0000-0000-0000-00000000001c/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/frozen/migration/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "accumulation/frozen/migration/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/migration/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
@@ -1625,8 +1625,8 @@
         "accumulation/frozen/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
-        "accumulation/frozen/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "accumulation/frozen/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
+        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "accumulation/frozen/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/layout-s-baseline/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/layout-s-baseline/manifests/release.json": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
@@ -1675,19 +1675,19 @@
         "cache/s-layout-s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/s-layout-s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s-layout-s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s-layout-s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "cache/s-layout-s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "cache/s-layout-s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/s-layout-s/manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-        "cache/s-layout-s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "cache/s-layout-s/manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+        "cache/s-layout-s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "cache/s/README.md": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98",
         "cache/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "cache/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "cache/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/s/manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-        "cache/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "cache/s/manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+        "cache/s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "cache/v2-batch-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -1710,30 +1710,30 @@
         "cache/verified-content/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/verified-content/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/verified-content/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
-        "cache/verified-content/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "cache/verified-content/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "cache/verified-content/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
         "cache/verified-content/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/verified-content/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/verified-content/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "cache/verified-content/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "cache/verified-content/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "cache/verified-content/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "cache/verified-content/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
+        "cache/verified-content/9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "cache/verified-content/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "cache/verified-content/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/verified-content/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/verified-content/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "cache/verified-content/b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
         "cache/verified-content/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
+        "cache/verified-content/d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "cache/verified-content/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "cache/verified-content/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/verified-content/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/verified-content/ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98",
-        "manifests/active.json": "5b1b68d69418e9970e113d7e39a058c766a043873628086ebe57b3c97cc9c634",
+        "manifests/active.json": "0c5751284b811578b2fa90be636cb5a1708994caebeb9eba24857fba5d4698cf",
         "manifests/migration.json": "dd7def31d64e6ed8eaf45772636e3ace276dd33cf062dcc62b1399617e6c3b1a",
         "manifests/p0.json": "d52d552d9cf7b8194b1ce2c784a1a353114466d54194f71c413b9a593cf7c517",
         "manifests/previous.json": "dd7def31d64e6ed8eaf45772636e3ace276dd33cf062dcc62b1399617e6c3b1a",
-        "manifests/s.json": "5b1b68d69418e9970e113d7e39a058c766a043873628086ebe57b3c97cc9c634",
+        "manifests/s.json": "0c5751284b811578b2fa90be636cb5a1708994caebeb9eba24857fba5d4698cf",
         "manifests/v2-batch.json": "740d01ad0f938bcef5b8d9b7c11c976ec5bb5733a8312154db13cd2d94e547c4",
         "manifests/v2.json": "a7772f5262c071173da8aef7f452b09672a179c16088e7233e36c9ddacb92e3c",
         "operator-policy.json": "ddd1d7bf22eb57befe4553e4e82fc1b659416cec19cc07843cc30b0a5f2b9395",
@@ -1754,10 +1754,10 @@
         "snapshots/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "snapshots/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "snapshots/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "snapshots/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "snapshots/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "snapshots/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "snapshots/s/manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-        "snapshots/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "snapshots/s/manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+        "snapshots/s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "snapshots/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -1776,67 +1776,67 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0125920faa7ea8b66e3f40d5abca614a0345df962304e069072d53ec1fc851e7": "0125920faa7ea8b66e3f40d5abca614a0345df962304e069072d53ec1fc851e7",
         "state/publication-spool/02d2dea9033ffb4a3dcd85494d12ac1093fa4d8edba6ff9481545c80e71c7541": "02d2dea9033ffb4a3dcd85494d12ac1093fa4d8edba6ff9481545c80e71c7541",
         "state/publication-spool/072d734b11c18fefe2fd6ff575992cb9b4e9c64aa8810e58127d54971eef7416": "072d734b11c18fefe2fd6ff575992cb9b4e9c64aa8810e58127d54971eef7416",
+        "state/publication-spool/0830709d66a5e57c1908f15ba5c77cd7dc26c9b5b7f789b061521b02259d2922": "0830709d66a5e57c1908f15ba5c77cd7dc26c9b5b7f789b061521b02259d2922",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "state/publication-spool/0e9fae219d60afe2ad3723a239d822e3ff15055bfbb34f6338824fff85a39224": "0e9fae219d60afe2ad3723a239d822e3ff15055bfbb34f6338824fff85a39224",
-        "state/publication-spool/0fb97504b539b084ba5b644daf1a94697d7f254dd4a9a265659987d69f649f31": "0fb97504b539b084ba5b644daf1a94697d7f254dd4a9a265659987d69f649f31",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "state/publication-spool/12b0fb7f4be29c58f628781fc15db7442f8d7628979b882aab3591f3ea45149d": "12b0fb7f4be29c58f628781fc15db7442f8d7628979b882aab3591f3ea45149d",
         "state/publication-spool/1bd6313a9f8a8fc7a93fbd3d3d37d6479916c8d0b80abeb8a7238ef211012c00": "1bd6313a9f8a8fc7a93fbd3d3d37d6479916c8d0b80abeb8a7238ef211012c00",
+        "state/publication-spool/1c3048a382a81f4699adbc55fa50794ffcf399d6217577464cf93c785f34edc4": "1c3048a382a81f4699adbc55fa50794ffcf399d6217577464cf93c785f34edc4",
         "state/publication-spool/1ebd2c079bcda153e6772bbae95e481c74b22e152db1d99c8ae507d40d767165": "1ebd2c079bcda153e6772bbae95e481c74b22e152db1d99c8ae507d40d767165",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/2e87165f2ef4eb7e4306cffda6e6f0f1b22dd1fdf99da4c7e8856a993814f375": "2e87165f2ef4eb7e4306cffda6e6f0f1b22dd1fdf99da4c7e8856a993814f375",
-        "state/publication-spool/34117c856cb8014140f0bcdf9215f96580baab72fbd00b54e486a75c7ec77293": "34117c856cb8014140f0bcdf9215f96580baab72fbd00b54e486a75c7ec77293",
+        "state/publication-spool/2d455686b5aa5ace35950eb19c98f6ce575a059d28322508040f9412d93e14c2": "2d455686b5aa5ace35950eb19c98f6ce575a059d28322508040f9412d93e14c2",
         "state/publication-spool/36581bb985cae82f887b6f172bf17ae5954548fbc95abe4567e0f7c8ab129247": "36581bb985cae82f887b6f172bf17ae5954548fbc95abe4567e0f7c8ab129247",
         "state/publication-spool/375dc8c4e635f28ecc2d073b40e608b4d9867a0db34114fc6c9e982551fb2cbf": "375dc8c4e635f28ecc2d073b40e608b4d9867a0db34114fc6c9e982551fb2cbf",
-        "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "state/publication-spool/4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86": "4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
-        "state/publication-spool/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
-        "state/publication-spool/4fffebe9f5b9f5c59b94db7eb144ef15e13ee21367be3200d8bf6dc139e7a0e9": "4fffebe9f5b9f5c59b94db7eb144ef15e13ee21367be3200d8bf6dc139e7a0e9",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/562c00061fe5da7dd759de42fb89fe49f142a0397064a5f301ba55a242116e20": "562c00061fe5da7dd759de42fb89fe49f142a0397064a5f301ba55a242116e20",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "state/publication-spool/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "state/publication-spool/6f8ebd2234d6b4b7dae22e6d7b7322fcec5067b2cef7cb3188e2ff52b384df1a": "6f8ebd2234d6b4b7dae22e6d7b7322fcec5067b2cef7cb3188e2ff52b384df1a",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
+        "state/publication-spool/7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e": "7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
         "state/publication-spool/7bee5a18e8cf275db73495fa78155b6ad50e0ab09b7d59968f9ad8f977540dbe": "7bee5a18e8cf275db73495fa78155b6ad50e0ab09b7d59968f9ad8f977540dbe",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
-        "state/publication-spool/90d50afe6a50541a9d4b5fd932b3469729b78e917b93444d59de740b178d0540": "90d50afe6a50541a9d4b5fd932b3469729b78e917b93444d59de740b178d0540",
-        "state/publication-spool/9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42": "9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42",
+        "state/publication-spool/9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
+        "state/publication-spool/a588fdcc8d87caafeff6a09cb061e11c2d2014f12256cde90f40402ee98916f3": "a588fdcc8d87caafeff6a09cb061e11c2d2014f12256cde90f40402ee98916f3",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "state/publication-spool/b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
         "state/publication-spool/b828c16679cbe0e7e361b4a762665fc58dd04dfd6acedae4582841f87eb3e27c": "b828c16679cbe0e7e361b4a762665fc58dd04dfd6acedae4582841f87eb3e27c",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
-        "state/publication-spool/c48a9e7ebfe62dbda072903f38195870269157ecc86f95c07f547d0e14be54a4": "c48a9e7ebfe62dbda072903f38195870269157ecc86f95c07f547d0e14be54a4",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
         "state/publication-spool/c95ed75da56862a7c22bb56dd9fcf3cdb0bf398f4335dc59bebf5134b3d510c5": "c95ed75da56862a7c22bb56dd9fcf3cdb0bf398f4335dc59bebf5134b3d510c5",
         "state/publication-spool/cc83372d02bbf36355a97ffb7a94c905c62a1a88d1b380544a3f0adc3d378bdd": "cc83372d02bbf36355a97ffb7a94c905c62a1a88d1b380544a3f0adc3d378bdd",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
+        "state/publication-spool/d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "state/publication-spool/db60b8a7f8bc35053f7b327034e4b05fe93e76781cd3a0f57f83953c6aeaf93d": "db60b8a7f8bc35053f7b327034e4b05fe93e76781cd3a0f57f83953c6aeaf93d",
+        "state/publication-spool/de83393be79061464358bc6d6df16c2cf51e7a5b76b341a70e9cfc6bb213847b": "de83393be79061464358bc6d6df16c2cf51e7a5b76b341a70e9cfc6bb213847b",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
+        "state/publication-spool/e20a912cffdbbd6735b28b1c03f327d4d904c1c344e14fd1eb4bd6b5dd70bc53": "e20a912cffdbbd6735b28b1c03f327d4d904c1c344e14fd1eb4bd6b5dd70bc53",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "state/publication-spool/e73f4f4b41dbe58452148865cd942385ffd365f12cf8e1141adffd3d462f7f42": "e73f4f4b41dbe58452148865cd942385ffd365f12cf8e1141adffd3d462f7f42",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
-        "state/publication-spool/f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371": "f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371",
         "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "state/publication-spool/ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98"
       },
@@ -1980,10 +1980,10 @@
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
             "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+            "data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-            "manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8"
+            "manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+            "manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c"
           },
           "pin": "000000000000000000000000000000000000000b",
           "repo": "owner/data-staging"
@@ -1995,10 +1995,10 @@
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
             "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+            "data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-            "manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8"
+            "manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+            "manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c"
           },
           "pin": "000000000000000000000000000000000000000c",
           "repo": "owner/data"
@@ -2244,7 +2244,7 @@
           "repo": "owner/data"
         },
         {
-          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
+          "message": "Replace verified release inventory [0000000000000000000000000000001d]",
           "parent": "0000000000000000000000000000000000000008",
           "paths": [
             [
@@ -2271,7 +2271,7 @@
           "repo": "owner/data-staging"
         },
         {
-          "message": "Replace verified release inventory [0000000000000000000000000000001f]",
+          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
           "parent": "000000000000000000000000000000000000000a",
           "paths": [
             [
@@ -2973,11 +2973,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -3073,11 +3073,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -3273,7 +3273,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86\",\"size\":12878}}','041571e5e624b5625682da95440c422380e1d9ae3e58418f5eb3d4929b68347d')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e\",\"size\":12878}}','cdb4f196645d36c118f5ecb5d521b4d08736e2024be53e0a70528131dd562943')"
         ],
         [
           "runtime.sqlite3",
@@ -3333,7 +3333,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/releases/2026/s.parquet','40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4',15732)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','data/releases/2026/s.parquet','9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74',15732)"
         ],
         [
           "runtime.sqlite3",
@@ -3349,7 +3349,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/release.json','6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d',3468)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/release.json','b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663',3468)"
         ],
         [
           "runtime.sqlite3",
@@ -3357,11 +3357,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/selection/sido=11.parquet','47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8',6773)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data','000000000000000000000000000000000000000c','manifests/selection/sido=11.parquet','d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c',6779)"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"0fb97504b539b084ba5b644daf1a94697d7f254dd4a9a265659987d69f649f31\",\"size\":12927}}','17ce77e3d6ac35820ff89d5ee89b2f48c9767b0a18bef0e70e230642d1a8613b')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"e20a912cffdbbd6735b28b1c03f327d4d904c1c344e14fd1eb4bd6b5dd70bc53\",\"size\":12927}}','366190cda4dfc20b91dd37284bf7193b8cc1e8417ca3b0310ef8af56c127ac14')"
         ],
         [
           "runtime.sqlite3",
@@ -3373,11 +3373,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"2e87165f2ef4eb7e4306cffda6e6f0f1b22dd1fdf99da4c7e8856a993814f375\",\"size\":13101}}','abad9f13490cadfb5bf85fd8e34d6bfccc7ae2a3eae3911ef96756769600e451')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"1c3048a382a81f4699adbc55fa50794ffcf399d6217577464cf93c785f34edc4\",\"size\":13101}}','d5940eb1c7427e87e2a491a7033c23aaba604e27f30799c3112219f631ae9845')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"4fffebe9f5b9f5c59b94db7eb144ef15e13ee21367be3200d8bf6dc139e7a0e9\",\"size\":16893}}','c8e2bc19ac7932cfb049c27e0bed97baaff224714a55c72c98c04f1a282065fa')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"2d455686b5aa5ace35950eb19c98f6ce575a059d28322508040f9412d93e14c2\",\"size\":16893}}','68d6ccbdb1c74738f9761562f465a13d77df4a3be2d9857ad646955fbf659426')"
         ],
         [
           "runtime.sqlite3",
@@ -3429,7 +3429,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','uploaded-candidate','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"uploaded-candidate\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','uploaded-candidate','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"uploaded-candidate\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -3453,7 +3453,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','published','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"uploaded-candidate\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"commit_reread\":true,\"files_verified\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"published_manifest_sha256\":\"5b1b68d69418e9970e113d7e39a058c766a043873628086ebe57b3c97cc9c634\",\"schema_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"published\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','published','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"uploaded-candidate\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"commit_reread\":true,\"files_verified\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"published_manifest_sha256\":\"0c5751284b811578b2fa90be636cb5a1708994caebeb9eba24857fba5d4698cf\",\"schema_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"published\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -3489,7 +3489,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO layout_s_admission_fifo VALUES (1,'{\"anchor\":{\"digest\":\"5b1b68d69418e9970e113d7e39a058c766a043873628086ebe57b3c97cc9c634\",\"release_id\":\"s\"},\"inputs\":[],\"version\":\"kapa-s-admission/2\"}','2de37724c8346050468719b54003a8be787ed2cde62d9e7c72797ddd0622ba7e')"
+          "INSERT OR REPLACE INTO layout_s_admission_fifo VALUES (1,'{\"anchor\":{\"digest\":\"0c5751284b811578b2fa90be636cb5a1708994caebeb9eba24857fba5d4698cf\",\"release_id\":\"s\"},\"inputs\":[],\"version\":\"kapa-s-admission/2\"}','c10ba0567ed9bfd89575191daf8620fa6937edc236035aca820b8cb4a6582936')"
         ],
         [
           "runtime.sqlite3",
@@ -3665,11 +3665,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -3765,11 +3765,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -4033,11 +4033,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -4133,11 +4133,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -4221,7 +4221,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','active','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"uploaded-candidate\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"commit_reread\":true,\"files_verified\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"published_manifest_sha256\":\"5b1b68d69418e9970e113d7e39a058c766a043873628086ebe57b3c97cc9c634\",\"schema_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"published\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"manifest_atomically_replaced\":true,\"repo_revisions_verified\":true},\"state\":\"active\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','active','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"validated\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"allowlist_verified\":true,\"job_id\":\"s\",\"namespace_verified\":true,\"private_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"uploaded-candidate\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"commit_reread\":true,\"files_verified\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"published_manifest_sha256\":\"0c5751284b811578b2fa90be636cb5a1708994caebeb9eba24857fba5d4698cf\",\"schema_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"published\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"manifest_atomically_replaced\":true,\"repo_revisions_verified\":true},\"state\":\"active\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -4380,10 +4380,10 @@
           "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000016' ORDER BY raw"
         ]
       ],
-      "state_sha256": "66e5b3b2a19e1bea7575a03314ec89b5d540951ee45f2a80b8c75a8bf7dc8199"
+      "state_sha256": "005b5059d6c6e3ed84a7d0a378dd2c3dc15f08c948153c0c9d3609faa1dd13cb"
     },
     "s-collection-interrupted": {
-      "checkpoint_sha256": "92bbf4ae186e97b6762e86e0da09d741303dab94821dd812f8756b58ad1553f8",
+      "checkpoint_sha256": "762ba6e98c3b599bd238d11dbb571076c4b79a7567650c31852cefc2ba948f79",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -5300,6 +5300,10 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT run_id,data FROM runs ORDER BY rowid"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM runs"
         ],
         [
@@ -5312,11 +5316,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000012','{\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000012\",\"service_id\":\"molit-apartment-sale\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000012','{\"consumed_requests\":0,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000012\",\"service_id\":\"molit-apartment-sale\"}')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000013','{\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000013\",\"service_id\":\"molit-apartment-rent\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000013','{\"consumed_requests\":0,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000013\",\"service_id\":\"molit-apartment-rent\"}')"
         ],
         [
           "runtime.sqlite3",
@@ -5329,6 +5333,10 @@
         [
           "runtime.sqlite3",
           "INSERT INTO attempts VALUES ('00000000000000000000000000000015','s','11110','202611','molit-apartment-sale','00000000000000000000000000000014',NULL,'running','{}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "UPDATE runs SET data='{\"consumed_requests\":1,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000012\",\"service_id\":\"molit-apartment-sale\"}' WHERE run_id='00000000000000000000000000000012'"
         ],
         [
           "runtime.sqlite3",
@@ -5353,12 +5361,16 @@
         [
           "runtime.sqlite3",
           "INSERT INTO attempts VALUES ('00000000000000000000000000000018','s','11110','202611','molit-apartment-rent','00000000000000000000000000000017',NULL,'running','{}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "UPDATE runs SET data='{\"consumed_requests\":1,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000013\",\"service_id\":\"molit-apartment-rent\"}' WHERE run_id='00000000000000000000000000000013'"
         ]
       ],
-      "state_sha256": "fba10ecc653aefba9c1c7be834decf4f3a76e37cc986d4e5774cc3b8f1984b32"
+      "state_sha256": "650f4abcf2d097225a500f30e15752d2cadb7aeff7e8a283624a1c633bf88a20"
     },
     "s-interrupted": {
-      "checkpoint_sha256": "1e10c54768aa24d99e32644e9060df3dc8b08bd50d281bf8ef6a2714aa16332f",
+      "checkpoint_sha256": "a541514216c177019729af617847ac74114590eac9084d5b17990b0a7e5b8072",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -5366,8 +5378,8 @@
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/data/observations/00000000-0000-0000-0000-000000000016/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "265175e1db81f4b6335b3b4e40903202dad71145348e26949a92837485ae70a6",
         "accumulation/data/observations/00000000-0000-0000-0000-000000000016/raw/page-00001.xml": "cc0ea7ca755c9e06c9d5586b64b829a2fc9c6e7d33f469d46e494ce084c5ad3c",
-        "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "accumulation/data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
+        "accumulation/data/observations/00000000-0000-0000-0000-00000000001c/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "accumulation/data/observations/00000000-0000-0000-0000-00000000001c/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
         "accumulation/frozen/migration/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "accumulation/frozen/migration/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/migration/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
@@ -5378,8 +5390,8 @@
         "accumulation/frozen/s/data/current/rent/sido=11/year=2025.parquet": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "accumulation/frozen/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
-        "accumulation/frozen/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "accumulation/frozen/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
+        "accumulation/frozen/s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "accumulation/frozen/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/layout-s-baseline/README.md": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/layout-s-baseline/manifests/release.json": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
@@ -5428,10 +5440,10 @@
         "cache/s-layout-s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/s-layout-s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "cache/s-layout-s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "cache/s-layout-s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "cache/s-layout-s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "cache/s-layout-s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "cache/s-layout-s/manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-        "cache/s-layout-s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "cache/s-layout-s/manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+        "cache/s-layout-s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "cache/v2-batch-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/v2-batch-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -5454,21 +5466,21 @@
         "cache/verified-content/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "cache/verified-content/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "cache/verified-content/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
-        "cache/verified-content/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "cache/verified-content/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "cache/verified-content/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
         "cache/verified-content/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/verified-content/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "cache/verified-content/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "cache/verified-content/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "cache/verified-content/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "cache/verified-content/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "cache/verified-content/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
+        "cache/verified-content/9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "cache/verified-content/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "cache/verified-content/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
         "cache/verified-content/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "cache/verified-content/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "cache/verified-content/b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
         "cache/verified-content/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
+        "cache/verified-content/d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "cache/verified-content/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "cache/verified-content/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "cache/verified-content/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
@@ -5477,7 +5489,7 @@
         "manifests/migration.json": "dd7def31d64e6ed8eaf45772636e3ace276dd33cf062dcc62b1399617e6c3b1a",
         "manifests/p0.json": "d52d552d9cf7b8194b1ce2c784a1a353114466d54194f71c413b9a593cf7c517",
         "manifests/previous.json": "740d01ad0f938bcef5b8d9b7c11c976ec5bb5733a8312154db13cd2d94e547c4",
-        "manifests/s.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
+        "manifests/s.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
         "manifests/v2-batch.json": "740d01ad0f938bcef5b8d9b7c11c976ec5bb5733a8312154db13cd2d94e547c4",
         "manifests/v2.json": "a7772f5262c071173da8aef7f452b09672a179c16088e7233e36c9ddacb92e3c",
         "operator-policy.json": "ddd1d7bf22eb57befe4553e4e82fc1b659416cec19cc07843cc30b0a5f2b9395",
@@ -5498,9 +5510,9 @@
         "snapshots/s/data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "snapshots/s/data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "snapshots/s/data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-        "snapshots/s/data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+        "snapshots/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "snapshots/s/data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-        "snapshots/s/manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+        "snapshots/s/manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "snapshots/v2-batch/README.md": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "snapshots/v2-batch/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
@@ -5519,8 +5531,10 @@
         "staging/p0/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "staging/p0/raw/molit-apartment-rent/00000000-0000-0000-0000-000000000004/page-00001.xml": "6f96091afd4840bd3804fbf3e59596562b19966d35fe17afcfae157b489607a7",
         "staging/p0/raw/molit-apartment-sale/00000000-0000-0000-0000-000000000002/page-00001.xml": "f8b929a312a7b22588dd7ac23269d334477c135c3d8e2cf1341cd712048e1b99",
+        "state/publication-spool/0125920faa7ea8b66e3f40d5abca614a0345df962304e069072d53ec1fc851e7": "0125920faa7ea8b66e3f40d5abca614a0345df962304e069072d53ec1fc851e7",
         "state/publication-spool/02d2dea9033ffb4a3dcd85494d12ac1093fa4d8edba6ff9481545c80e71c7541": "02d2dea9033ffb4a3dcd85494d12ac1093fa4d8edba6ff9481545c80e71c7541",
         "state/publication-spool/072d734b11c18fefe2fd6ff575992cb9b4e9c64aa8810e58127d54971eef7416": "072d734b11c18fefe2fd6ff575992cb9b4e9c64aa8810e58127d54971eef7416",
+        "state/publication-spool/0830709d66a5e57c1908f15ba5c77cd7dc26c9b5b7f789b061521b02259d2922": "0830709d66a5e57c1908f15ba5c77cd7dc26c9b5b7f789b061521b02259d2922",
         "state/publication-spool/0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69": "0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69",
         "state/publication-spool/0e9fae219d60afe2ad3723a239d822e3ff15055bfbb34f6338824fff85a39224": "0e9fae219d60afe2ad3723a239d822e3ff15055bfbb34f6338824fff85a39224",
         "state/publication-spool/1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820": "1096c6071b3ae45d6b674196197bb894fdc17695a39d3d97cba451efb7dc3820",
@@ -5529,54 +5543,52 @@
         "state/publication-spool/1ebd2c079bcda153e6772bbae95e481c74b22e152db1d99c8ae507d40d767165": "1ebd2c079bcda153e6772bbae95e481c74b22e152db1d99c8ae507d40d767165",
         "state/publication-spool/23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b": "23acb0953300837dc0f2c0c30620a2b4f7c07cded18dc01b87865bcb51f4ac8b",
         "state/publication-spool/244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409": "244b095af9eace7025ec1d9e12b163fe794c0de408ea518fa39a1299d5853409",
-        "state/publication-spool/34117c856cb8014140f0bcdf9215f96580baab72fbd00b54e486a75c7ec77293": "34117c856cb8014140f0bcdf9215f96580baab72fbd00b54e486a75c7ec77293",
         "state/publication-spool/36581bb985cae82f887b6f172bf17ae5954548fbc95abe4567e0f7c8ab129247": "36581bb985cae82f887b6f172bf17ae5954548fbc95abe4567e0f7c8ab129247",
         "state/publication-spool/375dc8c4e635f28ecc2d073b40e608b4d9867a0db34114fc6c9e982551fb2cbf": "375dc8c4e635f28ecc2d073b40e608b4d9867a0db34114fc6c9e982551fb2cbf",
-        "state/publication-spool/40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
-        "state/publication-spool/4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86": "4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86",
         "state/publication-spool/4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f": "4251f0d21b65e9e40155566dba8861c5a01229a1189ae0b3f8da725ebcb56c5f",
         "state/publication-spool/4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba": "4528a59bbf2de0bc0cf49a859ae3feb4c0c6f85a36a5f0f8a981fc257edda6ba",
-        "state/publication-spool/47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
         "state/publication-spool/4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef": "4bacdd381e713f5fe06ba0e62a8d1dd52ed8c985fa8d48774d41da9d5c31faef",
         "state/publication-spool/513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1": "513e2f209b5020ef4e5141767d166b338400dd37e4729292edc1322f6534b1d1",
+        "state/publication-spool/562c00061fe5da7dd759de42fb89fe49f142a0397064a5f301ba55a242116e20": "562c00061fe5da7dd759de42fb89fe49f142a0397064a5f301ba55a242116e20",
         "state/publication-spool/57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b": "57fbce34ce51daafc3f541e419e86b74c84dc8784441b3fe931bba9f357ae46b",
         "state/publication-spool/5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae": "5b93e0945e9f73d96509caf00d68a4a6313d7ec68cc13269ce2c6f24b6b2d5ae",
         "state/publication-spool/5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "state/publication-spool/5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
         "state/publication-spool/5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74": "5e804ef325df26893ff67bb37b5a3be706679145624d13466bc967a1d73bda74",
         "state/publication-spool/671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
-        "state/publication-spool/6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
         "state/publication-spool/6f8ebd2234d6b4b7dae22e6d7b7322fcec5067b2cef7cb3188e2ff52b384df1a": "6f8ebd2234d6b4b7dae22e6d7b7322fcec5067b2cef7cb3188e2ff52b384df1a",
         "state/publication-spool/7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490": "7095e3f6cd818a80bd7b6e3305aec9dae2a34d73788ee366aab54c3e5462d490",
         "state/publication-spool/730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96": "730831513a5b7a9518f38e798a3a91c15e14615e87c49a5678d02088e7a0bb96",
+        "state/publication-spool/7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e": "7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e",
         "state/publication-spool/75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce": "75c4f201bd74eceec7fbffcb695b036776e0e7f21f8558fceb0848c3991c08ce",
         "state/publication-spool/7bee5a18e8cf275db73495fa78155b6ad50e0ab09b7d59968f9ad8f977540dbe": "7bee5a18e8cf275db73495fa78155b6ad50e0ab09b7d59968f9ad8f977540dbe",
         "state/publication-spool/7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20": "7d2c7aee0a04424f706a5a1cb09d45ca539581f1a3f7616771991611f4ff7e20",
         "state/publication-spool/88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
         "state/publication-spool/88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16": "88837832a7a6f4d78fcb731cd906646a89e33434f2373f880b9d6e568c7eee16",
-        "state/publication-spool/90d50afe6a50541a9d4b5fd932b3469729b78e917b93444d59de740b178d0540": "90d50afe6a50541a9d4b5fd932b3469729b78e917b93444d59de740b178d0540",
-        "state/publication-spool/9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42": "9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42",
+        "state/publication-spool/9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "state/publication-spool/a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f": "a096de0533db3579dafd08824a2d4e5f53a1d6688795adb1f5cfa1ea908ef08f",
         "state/publication-spool/a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be": "a40db8a057482b7c811310ab0884617a7bf25c7f83eef4996f13ccb53ed1a2be",
         "state/publication-spool/a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297": "a44f5d71cc93f96314270fd287222835022e41d454250b874a65126e1c748297",
         "state/publication-spool/a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
+        "state/publication-spool/a588fdcc8d87caafeff6a09cb061e11c2d2014f12256cde90f40402ee98916f3": "a588fdcc8d87caafeff6a09cb061e11c2d2014f12256cde90f40402ee98916f3",
         "state/publication-spool/aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98": "aecf95b145ecce4f96f960c2695892fa5050ca180f810214fb2cfefaccf2fb98",
         "state/publication-spool/b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
+        "state/publication-spool/b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
         "state/publication-spool/b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67": "b4e6226dd4e1cfeda57f336c032e60c5ffa38185d0cc6b2d05a1d70d6a5ceb67",
         "state/publication-spool/b828c16679cbe0e7e361b4a762665fc58dd04dfd6acedae4582841f87eb3e27c": "b828c16679cbe0e7e361b4a762665fc58dd04dfd6acedae4582841f87eb3e27c",
         "state/publication-spool/c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6": "c2e02490e94c195c07be155fa5e04994476d79cb25cfd0a968cb98c35ab378e6",
-        "state/publication-spool/c48a9e7ebfe62dbda072903f38195870269157ecc86f95c07f547d0e14be54a4": "c48a9e7ebfe62dbda072903f38195870269157ecc86f95c07f547d0e14be54a4",
         "state/publication-spool/c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9": "c57b0b0e457a63d78533f5fc4f209c45b2f134f994930a4cccd44d3fbd9a26d9",
         "state/publication-spool/c95ed75da56862a7c22bb56dd9fcf3cdb0bf398f4335dc59bebf5134b3d510c5": "c95ed75da56862a7c22bb56dd9fcf3cdb0bf398f4335dc59bebf5134b3d510c5",
         "state/publication-spool/cc83372d02bbf36355a97ffb7a94c905c62a1a88d1b380544a3f0adc3d378bdd": "cc83372d02bbf36355a97ffb7a94c905c62a1a88d1b380544a3f0adc3d378bdd",
         "state/publication-spool/d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8": "d2e884a900a45744efcac67f54eeddf3e8fdf5d4482c17b2d9775636fb7c4cf8",
         "state/publication-spool/d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee": "d84a9ca4d5caee5f182bd6440ef9284f39f3af050137ca77d45138468c9404ee",
+        "state/publication-spool/d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
         "state/publication-spool/db60b8a7f8bc35053f7b327034e4b05fe93e76781cd3a0f57f83953c6aeaf93d": "db60b8a7f8bc35053f7b327034e4b05fe93e76781cd3a0f57f83953c6aeaf93d",
+        "state/publication-spool/de83393be79061464358bc6d6df16c2cf51e7a5b76b341a70e9cfc6bb213847b": "de83393be79061464358bc6d6df16c2cf51e7a5b76b341a70e9cfc6bb213847b",
         "state/publication-spool/e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
         "state/publication-spool/e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
         "state/publication-spool/e73f4f4b41dbe58452148865cd942385ffd365f12cf8e1141adffd3d462f7f42": "e73f4f4b41dbe58452148865cd942385ffd365f12cf8e1141adffd3d462f7f42",
         "state/publication-spool/eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975": "eebdb1602c192e7222f9cf032199ace36099021f0a619aa39e60e6b46d15d975",
-        "state/publication-spool/f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371": "f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371",
         "state/publication-spool/f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
         "state/publication-spool/ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98": "ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98"
       },
@@ -5720,10 +5732,10 @@
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
             "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+            "data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-            "manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8"
+            "manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+            "manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c"
           },
           "pin": "000000000000000000000000000000000000000b",
           "repo": "owner/data-staging"
@@ -5735,10 +5747,10 @@
             "data/current/sale/sido=11/year=2025.parquet": "e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8",
             "data/current/sale/sido=11/year=2026.parquet": "f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048",
             "data/releases/2026/p0.parquet": "a4ad6dcb5ee1468cdc7ace822f80a0810ef0a9a8157ca4b74b382e93bf0b9e4d",
-            "data/releases/2026/s.parquet": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+            "data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
             "data/releases/2026/v2-batch.parquet": "88633c4ca75fd1a356ae9f6f0e73e7231887e4bfad61e05f78094597370cb87e",
-            "manifests/release.json": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
-            "manifests/selection/sido=11.parquet": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8"
+            "manifests/release.json": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
+            "manifests/selection/sido=11.parquet": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c"
           },
           "pin": "000000000000000000000000000000000000000c",
           "repo": "owner/data"
@@ -5984,7 +5996,7 @@
           "repo": "owner/data"
         },
         {
-          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
+          "message": "Replace verified release inventory [0000000000000000000000000000001d]",
           "parent": "0000000000000000000000000000000000000008",
           "paths": [
             [
@@ -6011,7 +6023,7 @@
           "repo": "owner/data-staging"
         },
         {
-          "message": "Replace verified release inventory [0000000000000000000000000000001f]",
+          "message": "Replace verified release inventory [0000000000000000000000000000001e]",
           "parent": "000000000000000000000000000000000000000a",
           "paths": [
             [
@@ -7076,7 +7088,7 @@
         [
           "create_commit",
           {
-            "commit_message": "Replace verified release inventory [0000000000000000000000000000001e]",
+            "commit_message": "Replace verified release inventory [0000000000000000000000000000001d]",
             "operations": [
               {
                 "path": "README.md",
@@ -7090,17 +7102,17 @@
               },
               {
                 "path": "data/releases/2026/s.parquet",
-                "sha256": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+                "sha256": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
                 "type": "CommitOperationAdd"
               },
               {
                 "path": "manifests/release.json",
-                "sha256": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
+                "sha256": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
                 "type": "CommitOperationAdd"
               },
               {
                 "path": "manifests/selection/sido=11.parquet",
-                "sha256": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+                "sha256": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
                 "type": "CommitOperationAdd"
               }
             ],
@@ -7340,7 +7352,7 @@
         [
           "create_commit",
           {
-            "commit_message": "Replace verified release inventory [0000000000000000000000000000001f]",
+            "commit_message": "Replace verified release inventory [0000000000000000000000000000001e]",
             "operations": [
               {
                 "path": "README.md",
@@ -7354,17 +7366,17 @@
               },
               {
                 "path": "data/releases/2026/s.parquet",
-                "sha256": "40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4",
+                "sha256": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
                 "type": "CommitOperationAdd"
               },
               {
                 "path": "manifests/release.json",
-                "sha256": "6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d",
+                "sha256": "b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663",
                 "type": "CommitOperationAdd"
               },
               {
                 "path": "manifests/selection/sido=11.parquet",
-                "sha256": "47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8",
+                "sha256": "d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c",
                 "type": "CommitOperationAdd"
               }
             ],
@@ -7656,7 +7668,7 @@
         ],
         [
           "runtime.sqlite3",
-          "SELECT data FROM runs"
+          "SELECT run_id,data FROM runs ORDER BY rowid"
         ],
         [
           "runtime.sqlite3",
@@ -7668,11 +7680,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000019','{\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000019\",\"service_id\":\"molit-apartment-sale\"}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('0000000000000000000000000000001a','{\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"0000000000000000000000000000001a\",\"service_id\":\"molit-apartment-rent\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000019','{\"consumed_requests\":0,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":1,\"run_id\":\"00000000000000000000000000000019\",\"service_id\":\"molit-apartment-rent\"}')"
         ],
         [
           "runtime.sqlite3",
@@ -7680,27 +7688,31 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('0000000000000000000000000000001b','{\"job_id\":\"s\",\"run_id\":\"0000000000000000000000000000001b\",\"service_id\":\"molit-apartment-rent\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('0000000000000000000000000000001a','{\"job_id\":\"s\",\"run_id\":\"0000000000000000000000000000001a\",\"service_id\":\"molit-apartment-rent\"}')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO attempts VALUES ('0000000000000000000000000000001c','s','11110','202611','molit-apartment-rent','0000000000000000000000000000001b',NULL,'running','{}')"
+          "INSERT INTO attempts VALUES ('0000000000000000000000000000001b','s','11110','202611','molit-apartment-rent','0000000000000000000000000000001a',NULL,'running','{}')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO observations(observation_id,run_id,data) VALUES ('00000000-0000-0000-0000-00000000001d','0000000000000000000000000000001b','{\"count\":0,\"coverage\":{\"complete\":true,\"deal_ymd\":\"202611\",\"historical_availability\":\"unknown\",\"lawd_code\":\"11110\",\"rows_received\":0},\"dataset_id\":\"15126474\",\"endpoint_id\":\"molit-apartment-rent\",\"fetched_at\":\"2026-11-12 03:00:00+00:00\",\"observation_id\":\"00000000-0000-0000-0000-00000000001d\",\"pages_expected\":1,\"pages_received\":1,\"parser_version\":\"molit-rtms/1\",\"provider\":\"MOLIT\",\"published_at\":null,\"request\":{\"DEAL_YMD\":\"202611\",\"LAWD_CD\":\"11110\",\"numOfRows\":\"1000\"},\"response_schema\":\"molit-rtms-xml/1\",\"run_id\":\"0000000000000000000000000000001b\",\"sanitized_payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\",\"service_id\":\"molit-apartment-rent\",\"source_reference_date\":null,\"started_at\":\"2026-11-12 03:00:00+00:00\",\"status\":\"zero\",\"warnings\":[]}')"
+          "UPDATE runs SET data='{\"consumed_requests\":1,\"daily_limit\":9000,\"deal_ymd\":\"202611\",\"job_id\":\"s\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":1,\"run_id\":\"00000000000000000000000000000019\",\"service_id\":\"molit-apartment-rent\"}' WHERE run_id='00000000000000000000000000000019'"
         ],
         [
           "runtime.sqlite3",
-          "UPDATE attempts SET observation_id='00000000-0000-0000-0000-00000000001d' WHERE attempt_id='0000000000000000000000000000001c'"
+          "INSERT INTO observations(observation_id,run_id,data) VALUES ('00000000-0000-0000-0000-00000000001c','0000000000000000000000000000001a','{\"count\":0,\"coverage\":{\"complete\":true,\"deal_ymd\":\"202611\",\"historical_availability\":\"unknown\",\"lawd_code\":\"11110\",\"rows_received\":0},\"dataset_id\":\"15126474\",\"endpoint_id\":\"molit-apartment-rent\",\"fetched_at\":\"2026-11-12 03:00:00+00:00\",\"observation_id\":\"00000000-0000-0000-0000-00000000001c\",\"pages_expected\":1,\"pages_received\":1,\"parser_version\":\"molit-rtms/1\",\"provider\":\"MOLIT\",\"published_at\":null,\"request\":{\"DEAL_YMD\":\"202611\",\"LAWD_CD\":\"11110\",\"numOfRows\":\"1000\"},\"response_schema\":\"molit-rtms-xml/1\",\"run_id\":\"0000000000000000000000000000001a\",\"sanitized_payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\",\"service_id\":\"molit-apartment-rent\",\"source_reference_date\":null,\"started_at\":\"2026-11-12 03:00:00+00:00\",\"status\":\"zero\",\"warnings\":[]}')"
         ],
         [
           "runtime.sqlite3",
-          "UPDATE attempts SET observation_id='00000000-0000-0000-0000-00000000001d',state='zero',data='{\"pages\":[{\"page\":1,\"path\":\"data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml\",\"sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}],\"parser_version\":\"molit-rtms/1\",\"payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}' WHERE attempt_id='0000000000000000000000000000001c'"
+          "UPDATE attempts SET observation_id='00000000-0000-0000-0000-00000000001c' WHERE attempt_id='0000000000000000000000000000001b'"
         ],
         [
           "runtime.sqlite3",
-          "UPDATE attempts SET state='complete',data='{\"completed\":{\"deal_ymd\":\"202611\",\"evidence_digest\":\"2f28ac32519668822fa138dd966355fb3e5d27a65d0082aa6bda16e6e8a72880\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"lawd_code\":\"11110\",\"observation_id\":\"00000000-0000-0000-0000-00000000001d\",\"origin_digest\":null,\"pages_expected\":1,\"pages_received\":1,\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":null,\"rows\":0,\"run_id\":\"0000000000000000000000000000001b\",\"schema\":\"kapa-runtime-data/2\",\"service_id\":\"molit-apartment-rent\",\"status\":\"zero\"},\"pages\":[{\"page\":1,\"path\":\"data/observations/00000000-0000-0000-0000-00000000001d/raw/page-00001.xml\",\"sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}],\"parser_version\":\"molit-rtms/1\",\"partition\":{\"deal_ymd\":\"202611\",\"evidence_digest\":\"2f28ac32519668822fa138dd966355fb3e5d27a65d0082aa6bda16e6e8a72880\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"lawd_code\":\"11110\",\"observation_id\":\"00000000-0000-0000-0000-00000000001d\",\"origin_digest\":null,\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":null,\"rows\":0,\"run_id\":\"0000000000000000000000000000001b\",\"schema\":\"kapa-runtime-data/2\",\"service_id\":\"molit-apartment-rent\",\"status\":\"zero\"},\"payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}' WHERE attempt_id='0000000000000000000000000000001c'"
+          "UPDATE attempts SET observation_id='00000000-0000-0000-0000-00000000001c',state='zero',data='{\"pages\":[{\"page\":1,\"path\":\"data/observations/00000000-0000-0000-0000-00000000001c/raw/page-00001.xml\",\"sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}],\"parser_version\":\"molit-rtms/1\",\"payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}' WHERE attempt_id='0000000000000000000000000000001b'"
+        ],
+        [
+          "runtime.sqlite3",
+          "UPDATE attempts SET state='complete',data='{\"completed\":{\"deal_ymd\":\"202611\",\"evidence_digest\":\"55e66abc0111bf7db5d433c768df130aad01b4fbbe8f109d4fc88977f2ac7548\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001c/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"lawd_code\":\"11110\",\"observation_id\":\"00000000-0000-0000-0000-00000000001c\",\"origin_digest\":null,\"pages_expected\":1,\"pages_received\":1,\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":null,\"rows\":0,\"run_id\":\"0000000000000000000000000000001a\",\"schema\":\"kapa-runtime-data/2\",\"service_id\":\"molit-apartment-rent\",\"status\":\"zero\"},\"pages\":[{\"page\":1,\"path\":\"data/observations/00000000-0000-0000-0000-00000000001c/raw/page-00001.xml\",\"sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}],\"parser_version\":\"molit-rtms/1\",\"partition\":{\"deal_ymd\":\"202611\",\"evidence_digest\":\"55e66abc0111bf7db5d433c768df130aad01b4fbbe8f109d4fc88977f2ac7548\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001c/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"lawd_code\":\"11110\",\"observation_id\":\"00000000-0000-0000-0000-00000000001c\",\"origin_digest\":null,\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":null,\"rows\":0,\"run_id\":\"0000000000000000000000000000001a\",\"schema\":\"kapa-runtime-data/2\",\"service_id\":\"molit-apartment-rent\",\"status\":\"zero\"},\"payload_sha256\":\"72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7\"}' WHERE attempt_id='0000000000000000000000000000001b'"
         ],
         [
           "runtime.sqlite3",
@@ -7928,11 +7940,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -8028,11 +8040,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -8088,7 +8100,7 @@
         ],
         [
           "runtime.sqlite3",
-          "UPDATE collection_jobs SET state='preparing',data='{\"exclude_parent_city_aggregates\":true,\"parent_digest\":\"dd7def31d64e6ed8eaf45772636e3ace276dd33cf062dcc62b1399617e6c3b1a\",\"parser_version\":\"molit-rtms/1\",\"plan\":{\"day\":\"2026-11-12\",\"deferred_pairs\":[],\"items\":[{\"deal_ymd\":\"202611\",\"lane\":\"refresh\",\"lawd_code\":\"11110\"}],\"overlap_end\":\"202611\",\"overlap_start\":\"202611\",\"pair_capacity\":1,\"refresh_due\":1,\"refresh_share\":1,\"refresh_sla_shortfall\":0,\"reserved_requests_per_service\":3},\"plan_digest\":\"15a75ead6f44c9adaaa12eb47ed60de885f3a07cac9ee6d2c36ee4d365728c70\",\"policy_digest\":\"fdc64072139105ea3b7b39a4e45eb90d1cbe55c6cfae000be5be10ff61b61571\",\"producer_utc_year\":2026,\"reference_digest\":\"05427fcfd4ae3b056f4af383eb544cfb5c8f6888c7d6039400a4bd35094506db\",\"requests_per_attempt\":{\"molit-apartment-rent\":3,\"molit-apartment-sale\":3},\"s_accepted\":[{\"evidence_digest\":\"9a3c323b2a8deaacf6c391562ee690ef9d402274fe88f15171bac81a97f2a6b1\",\"pair\":{\"deal_ymd\":\"202611\",\"lane\":\"refresh\",\"lawd_code\":\"11110\"},\"source_job\":\"s\"}],\"s_admission\":\"kapa-s-admission/2\",\"s_bytes\":45644,\"s_candidate\":{\"sha256\":\"f0053df12d225c2a89657b0692aa6e9dde04c30ff3d1f36afdf00bf6f3430371\",\"size\":3467},\"s_files\":[{\"path\":\"README.md\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98\",\"size\":8304},{\"path\":\"data/current/rent/sido=11/year=2025.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69\",\"size\":11806},{\"path\":\"data/current/sale/sido=11/year=2025.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8\",\"size\":11367},{\"path\":\"data/current/sale/sido=11/year=2026.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048\",\"size\":11367},{\"path\":\"data/releases/2026/s.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4\",\"size\":15732},{\"path\":\"manifests/selection/sido=11.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8\",\"size\":6773}],\"s_files_digest\":\"2440a8790778780a7b98c5822d754413b3f9df207e4eee1936d128edc8ed9aec\",\"s_inputs\":[],\"s_remaining\":[],\"s_scope\":\"4e8daf9d5cc3661db61523548c4f3a60b826efa89245bf0744eded9fc615e773\",\"snapshot_digest\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"}' WHERE job_id='s'"
+          "UPDATE collection_jobs SET state='preparing',data='{\"exclude_parent_city_aggregates\":true,\"parent_digest\":\"dd7def31d64e6ed8eaf45772636e3ace276dd33cf062dcc62b1399617e6c3b1a\",\"parser_version\":\"molit-rtms/1\",\"plan\":{\"day\":\"2026-11-12\",\"deferred_pairs\":[],\"items\":[{\"deal_ymd\":\"202611\",\"lane\":\"refresh\",\"lawd_code\":\"11110\"}],\"overlap_end\":\"202611\",\"overlap_start\":\"202611\",\"pair_capacity\":1,\"refresh_due\":1,\"refresh_share\":1,\"refresh_sla_shortfall\":0,\"reserved_requests_per_service\":3},\"plan_digest\":\"15a75ead6f44c9adaaa12eb47ed60de885f3a07cac9ee6d2c36ee4d365728c70\",\"policy_digest\":\"fdc64072139105ea3b7b39a4e45eb90d1cbe55c6cfae000be5be10ff61b61571\",\"producer_utc_year\":2026,\"reference_digest\":\"05427fcfd4ae3b056f4af383eb544cfb5c8f6888c7d6039400a4bd35094506db\",\"requests_per_attempt\":{\"molit-apartment-rent\":3,\"molit-apartment-sale\":3},\"s_accepted\":[{\"evidence_digest\":\"04c30f9248a56843e86442df95302b2b1c8ab395f3251ebbad8e4b2607fe730a\",\"pair\":{\"deal_ymd\":\"202611\",\"lane\":\"refresh\",\"lawd_code\":\"11110\"},\"source_job\":\"s\"}],\"s_admission\":\"kapa-s-admission/2\",\"s_bytes\":45650,\"s_candidate\":{\"sha256\":\"562c00061fe5da7dd759de42fb89fe49f142a0397064a5f301ba55a242116e20\",\"size\":3467},\"s_files\":[{\"path\":\"README.md\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"ffbe8eb37bf0674991096f7adb3eeaca04491df38815d28eef48ddbe5daaca98\",\"size\":8304},{\"path\":\"data/current/rent/sido=11/year=2025.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"0c217e5d155b4dbc0a62be4e587807c4d6f9c037dad896056d8e61e987787e69\",\"size\":11806},{\"path\":\"data/current/sale/sido=11/year=2025.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"e65322e83f9e3db948d176ccb4fd72d83ea87d9e6cff4d84d3df5dbf44213be8\",\"size\":11367},{\"path\":\"data/current/sale/sido=11/year=2026.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"f8a41c96fc7e5380e0b8a7c987f23697f0ec5a738f6c33a6fcfdc3130b20c048\",\"size\":11367},{\"path\":\"data/releases/2026/s.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74\",\"size\":15732},{\"path\":\"manifests/selection/sido=11.parquet\",\"schema\":\"kapa-runtime-data/2\",\"sha256\":\"d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c\",\"size\":6779}],\"s_files_digest\":\"4b30e6f3522667f27b17a63d731d49ec6cebac6b45c2fbc99886d3c3dc827cb1\",\"s_inputs\":[],\"s_remaining\":[],\"s_scope\":\"4e8daf9d5cc3661db61523548c4f3a60b826efa89245bf0744eded9fc615e773\",\"snapshot_digest\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"}' WHERE job_id='s'"
         ],
         [
           "rows.sqlite",
@@ -8164,11 +8176,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -8264,11 +8276,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -8356,7 +8368,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO partition_selections VALUES ('s','molit-apartment-rent','11110','202611','{\"deal_ymd\":\"202611\",\"evidence_digest\":\"2f28ac32519668822fa138dd966355fb3e5d27a65d0082aa6bda16e6e8a72880\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"lawd_code\":\"11110\",\"logical_digest\":\"ff4987ee364320f726ecfd0c4ee148d78452ac1be7e228fc7b5ab0c12af7dd51\",\"observation_id\":\"00000000-0000-0000-0000-00000000001d\",\"origin_digest\":null,\"pack_path\":\"data/releases/2026/s.parquet\",\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":\"s\",\"rows\":0,\"run_id\":\"0000000000000000000000000000001b\",\"schema\":\"kapa-runtime-data/3\",\"service_id\":\"molit-apartment-rent\",\"source_files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"source_schema\":\"kapa-runtime-data/2\",\"status\":\"zero\"}')"
+          "INSERT INTO partition_selections VALUES ('s','molit-apartment-rent','11110','202611','{\"deal_ymd\":\"202611\",\"evidence_digest\":\"55e66abc0111bf7db5d433c768df130aad01b4fbbe8f109d4fc88977f2ac7548\",\"fetched_at\":\"2026-11-12T03:00:00+00:00\",\"lawd_code\":\"11110\",\"logical_digest\":\"ff4987ee364320f726ecfd0c4ee148d78452ac1be7e228fc7b5ab0c12af7dd51\",\"observation_id\":\"00000000-0000-0000-0000-00000000001c\",\"origin_digest\":null,\"pack_path\":\"data/releases/2026/s.parquet\",\"parser_version\":\"molit-rtms/1\",\"previous_observation\":null,\"producer_release_id\":\"s\",\"rows\":0,\"run_id\":\"0000000000000000000000000000001a\",\"schema\":\"kapa-runtime-data/3\",\"service_id\":\"molit-apartment-rent\",\"source_files\":[{\"path\":\"data/observations/00000000-0000-0000-0000-00000000001c/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=11/part-00001.parquet\",\"rows\":0,\"sha256\":\"671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e\"}],\"source_schema\":\"kapa-runtime-data/2\",\"status\":\"zero\"}')"
         ],
         [
           "runtime.sqlite3",
@@ -8504,11 +8516,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -8604,11 +8616,11 @@
         ],
         [
           "rows.sqlite",
-          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d'"
+          "SELECT count(*) FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c'"
         ],
         [
           "rows.sqlite",
-          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001d' ORDER BY raw"
+          "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-00000000001c' ORDER BY raw"
         ],
         [
           "rows.sqlite",
@@ -9380,7 +9392,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"9c736da69a8be4ed830d1eeda475c6db9c781ef6f786d90ded2b429e564c8e42\",\"size\":12080}}','6ea5839e683556d06f9dff69b2a5a8de2da58f41356a7439e322d5e6ef60d40c')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"0830709d66a5e57c1908f15ba5c77cd7dc26c9b5b7f789b061521b02259d2922\",\"size\":12080}}','e71ebb86390d92f0eed62d7e32577c7d11c434dd96784cf23873d6f3a658de27')"
         ],
         [
           "runtime.sqlite3",
@@ -9420,7 +9432,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','collecting','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','collecting','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -9444,7 +9456,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','collected','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','collected','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -9468,7 +9480,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','normalized','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"normalized\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','normalized','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"normalized\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -9492,7 +9504,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO releases VALUES ('s','validated','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d\"},\"state\":\"validated\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
+          "INSERT INTO releases VALUES ('s','validated','[{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"job_id\":\"s\"},\"state\":\"draft\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"approval_verified\":true,\"job_id\":\"s\",\"output_verified\":true,\"quota_verified\":true,\"scope_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"collecting\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"all_pages_received\":true,\"job_id\":\"s\",\"responses_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\",\"zero_envelope_valid\":true},\"state\":\"collected\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"corrections_valid\":true,\"dates_valid\":true,\"fields_valid\":true,\"job_id\":\"s\",\"units_valid\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"normalized\"},{\"at\":\"2026-11-12T03:00:00+00:00\",\"evidence\":{\"fixtures_passed\":true,\"hashes_verified\":true,\"job_id\":\"s\",\"privacy_checked\":true,\"rows_verified\":true,\"secrets_checked\":true,\"terms_verified\":true,\"validated_manifest_sha256\":\"b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663\"},\"state\":\"validated\"}]','2026-11-12T03:00:00+00:00')\n                ON CONFLICT(release_id) DO UPDATE SET state=excluded.state,\n                guard_evidence=excluded.guard_evidence, updated_at=excluded.updated_at"
         ],
         [
           "runtime.sqlite3",
@@ -9556,7 +9568,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"90d50afe6a50541a9d4b5fd932b3469729b78e917b93444d59de740b178d0540\",\"size\":12352}}','a31e9d3d73f5aaba84da49f3cdfb9777c1cc94cd6a2257235ebae9f8d0c6f791')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"a588fdcc8d87caafeff6a09cb061e11c2d2014f12256cde90f40402ee98916f3\",\"size\":12352}}','b82378046a6a44fffc1a75238739918850d30e55be1b2aaacecda9adfffde2b7')"
         ],
         [
           "runtime.sqlite3",
@@ -9608,7 +9620,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/releases/2026/s.parquet','40bd5eff97245a5a6ee85f4436ebd2076321a067b2d83a2815729aca72da88d4',15732)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','data/releases/2026/s.parquet','9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74',15732)"
         ],
         [
           "runtime.sqlite3",
@@ -9624,7 +9636,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/release.json','6bfca54d86802c0d17c81baaed8db239b643cd33d5e42a6fba88ee26584c1d8d',3468)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/release.json','b45d67cad426e4811de4d5294a07559cc1e4fa5b7b317736a45725cb83acb663',3468)"
         ],
         [
           "runtime.sqlite3",
@@ -9632,11 +9644,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/selection/sido=11.parquet','47deb164e03e451dd8c0311d3ef55146d32b492cc8e37cfe442938ff265f96b8',6773)"
+          "INSERT OR REPLACE INTO verified_downloads VALUES ('owner/data-staging','000000000000000000000000000000000000000b','manifests/selection/sido=11.parquet','d8d97ea958b8fd8b8596a93eeae8f49d56303c80b8a5e1c5deb1d09d39c89e2c',6779)"
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"34117c856cb8014140f0bcdf9215f96580baab72fbd00b54e486a75c7ec77293\",\"size\":12401}}','75400a77520d3e08d31997ec54a6050212122c05d4ebad0351cb24efb00b967d')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"de83393be79061464358bc6d6df16c2cf51e7a5b76b341a70e9cfc6bb213847b\",\"size\":12401}}','2f31e9f26532ede4d1652c0b9829be5fbb52656793e21360419c9c6fa883a3b4')"
         ],
         [
           "runtime.sqlite3",
@@ -9648,7 +9660,7 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"c48a9e7ebfe62dbda072903f38195870269157ecc86f95c07f547d0e14be54a4\",\"size\":12606}}','1b10a638aa3ec0e4635af05f456b557ae8dc43400efc075e19d32a58427dd708')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"0125920faa7ea8b66e3f40d5abca614a0345df962304e069072d53ec1fc851e7\",\"size\":12606}}','2e9e448c9d570c0c17107f20ef825046d8216b7dfa499c1be055a5929796e0b8')"
         ],
         [
           "runtime.sqlite3",
@@ -9704,13 +9716,13 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"4136cbb9fe89489bcfdf053ae87f6bba3fd1351cfc1847e1255a92f3894d3e86\",\"size\":12878}}','041571e5e624b5625682da95440c422380e1d9ae3e58418f5eb3d4929b68347d')"
+          "INSERT OR REPLACE INTO batch_publications VALUES ('s','{\"document_blob\":{\"sha256\":\"7483580dddf1b03795ed1c393cc52ccc9ac9432c77c78fece9bba86f17c5f37e\",\"size\":12878}}','cdb4f196645d36c118f5ecb5d521b4d08736e2024be53e0a70528131dd562943')"
         ]
       ],
-      "state_sha256": "60769c464d85df458387fca9887a61e735b4394ac2982337fbaa6e5daee6a876"
+      "state_sha256": "44ac1564ec850bc213a1ea6334ca1ffcde397a50e20489ba7a90ba1e2f30770c"
     },
     "s-migrated": {
-      "checkpoint_sha256": "d322d5278e27c404f556463670518fc5bec3bcc1da91de4a496e5f044189b16c",
+      "checkpoint_sha256": "bf83fe1d852c0ee15880d4af0c434ccb8d16f7bb7d1b2d96540b62b9557cac3d",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -16464,7 +16476,7 @@
           "SELECT raw FROM rows WHERE oid='00000000-0000-0000-0000-000000000002' ORDER BY raw"
         ]
       ],
-      "state_sha256": "660e1ae17ae7fea7d27a07897d4eb01ccb5832e2b4981431a042a3294989fca2"
+      "state_sha256": "abad45566c3b6ba2f6b21d4908a156f7baf482e01e703e6114db8ec847ecb134"
     },
     "v2-active": {
       "checkpoint_sha256": "109ac0bc8690244cf9229c42dd1f01c4d6e179aa9d3b662475d151e12062078e",
@@ -17721,7 +17733,7 @@
       "state_sha256": "27c6fc6eece8317dd25c315d185753f95e2aa989d2621dd0c6ff4458dc968fc4"
     },
     "v2-batch-active": {
-      "checkpoint_sha256": "19bed1b08202958bd23364b25a0c2470ee871f2751dac71388fb9917e3e7807e",
+      "checkpoint_sha256": "14cf6c6cfd5a3e333aeed467515c55aaaf162aa91286e73cc9783a65c606274e",
       "files": {
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
         "accumulation/data/observations/00000000-0000-0000-0000-00000000000a/raw/page-00001.xml": "72805b3beb2c1a158dd6c5fd18360ebcaa93b7aa620347a32f24df5c692ce5a7",
@@ -19448,6 +19460,10 @@
         ],
         [
           "runtime.sqlite3",
+          "SELECT run_id,data FROM runs ORDER BY rowid"
+        ],
+        [
+          "runtime.sqlite3",
           "SELECT data FROM runs"
         ],
         [
@@ -19460,11 +19476,11 @@
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000006','{\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000006\",\"service_id\":\"molit-apartment-sale\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000006','{\"consumed_requests\":0,\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000006\",\"service_id\":\"molit-apartment-sale\"}')"
         ],
         [
           "runtime.sqlite3",
-          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000007','{\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000007\",\"service_id\":\"molit-apartment-rent\"}')"
+          "INSERT INTO runs(run_id,data) VALUES ('00000000000000000000000000000007','{\"consumed_requests\":0,\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000007\",\"service_id\":\"molit-apartment-rent\"}')"
         ],
         [
           "runtime.sqlite3",
@@ -19477,6 +19493,10 @@
         [
           "runtime.sqlite3",
           "INSERT INTO attempts VALUES ('00000000000000000000000000000009','v2-batch','11110','202610','molit-apartment-sale','00000000000000000000000000000008',NULL,'running','{}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "UPDATE runs SET data='{\"consumed_requests\":1,\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000006\",\"service_id\":\"molit-apartment-sale\"}' WHERE run_id='00000000000000000000000000000006'"
         ],
         [
           "runtime.sqlite3",
@@ -19501,6 +19521,10 @@
         [
           "runtime.sqlite3",
           "INSERT INTO attempts VALUES ('0000000000000000000000000000000c','v2-batch','11110','202610','molit-apartment-rent','0000000000000000000000000000000b',NULL,'running','{}')"
+        ],
+        [
+          "runtime.sqlite3",
+          "UPDATE runs SET data='{\"consumed_requests\":1,\"daily_limit\":9000,\"deal_ymd\":\"202610\",\"job_id\":\"v2-batch\",\"lawd_code\":\"11110\",\"quota_day\":\"2026-11-12\",\"reserved_requests\":3,\"run_id\":\"00000000000000000000000000000007\",\"service_id\":\"molit-apartment-rent\"}' WHERE run_id='00000000000000000000000000000007'"
         ],
         [
           "runtime.sqlite3",
@@ -20639,7 +20663,7 @@
           "SELECT guard_evidence FROM releases WHERE release_id='v2-batch'"
         ]
       ],
-      "state_sha256": "5c1b7118aac64c53125a348fbca80f768085e2563f5e82f0db0734b06ab21362"
+      "state_sha256": "254f90e476f6cb9192461cd961c90cb9a69aef8e6cbca21bdf64b460a4bc69ff"
     },
     "v2-interrupted": {
       "checkpoint_sha256": "c4b85db2bea77ac5bbe093c71600870eeb7678357ead7ab51034dd95e97a78a8",

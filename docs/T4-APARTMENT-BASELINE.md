@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`b7ed2eede060e5bb01d0844ccae75e282bd0fa1b` (local tag `t4-baseline/b7ed2ee`) with uv 0.11.14, managed CPython
+`e0dd2dd1461c2a4c96ba9b01241d6a45a2effa24` (local tag `t4-baseline/e0dd2dd`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -190,3 +190,28 @@ to update it.
   file, SQLite trace, ledger state, Hub commit, operation, pin, tree, tag and
   provider call is unchanged. The tag `t4-baseline/b7ed2ee` is local only (not
   pushed), like `t4-baseline/0961ce7`, whose commit is no longer on the branch.
+- 2026-12-14, baseline `b7ed2ee` → `e0dd2dd`: `collect-batch` resume reuses an
+  interrupted pair's same-day quota reservation instead of reserving again
+  (rebased onto `21c6517`; supersedes the unmerged branch baseline `4972ea6`).
+  Reservation rows carry `consumed_requests`, updated before every provider
+  request; a completed service reserves nothing on resume and an interrupted
+  one tops up only what a full attempt lacks.
+  Old package SHA-256 `70ab5884e01b5965b801111b4da9ca6a0b367957a874d2d6bf8948650d035e27`, new `65b0261fefd14ee3b69118f3aa5379be06920a95b77c7a698a1195661d22af04`.
+  Control: the same harness run on `21c6517` (main, the parent of `e0dd2dd`)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed (441 other values): the
+  SQLite traces of `v2-batch-active` and `s-collection-interrupted` (reservation
+  rows gain `consumed_requests`, one `UPDATE runs` per request, one reservation
+  scan per pair; 327 → 330 and 93 → 96 statements). In `s-interrupted` the
+  resumed pair inserts one rent top-up of 1 (the interrupted rent attempt had
+  sent 1 of 3 requests) instead of re-reserving both services (3 + 3); the sale
+  service is not reserved again. Because one fewer UUID is drawn, the resumed
+  rent run and observation IDs shift by one, which changes the S release
+  Parquet, selection, manifest, content-addressed spool/cache files, the Hub
+  commit messages and operation digests of `s-interrupted` and `s-active`.
+  Hub call counts and trace lengths, commit count, provider calls and P0/v2
+  outputs are unchanged; `s-migrated` changes only its ledger state and
+  checkpoint digests. The change set matches, key category for key category,
+  the pre-rebase regeneration `d499bdc` → `4972ea6` (dropped in the rebase).
+  The tag `t4-baseline/e0dd2dd` is local only (not pushed); the stale
+  `t4-baseline/4972ea6` was deleted with its commit.
