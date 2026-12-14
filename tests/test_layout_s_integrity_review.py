@@ -281,3 +281,78 @@ def test_audit_remote_cli(setup, monkeypatch, state, code):
     monkeypatch.setattr(audit, 'audit_remote', lambda settings, **kw: (calls.append(kw) or {'state': state}))
     assert cli.main(['audit-remote', '--repo', 'owner/data', '--revision', 'a' * 40]) == code
     assert calls == [dict(repo='owner/data', revision='a' * 40, release_id=None, restart=False)]
+
+
+def test_audit_remote_resolves_v2_partition_inventory(day):
+    """Codex P2: a v2 manifest lists only metadata files; partitions come from the resolver."""
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    v2 = a.p._read_manifest(settings.manifests_dir / 'A.json')
+    assert v2['schema_version'] == 'kapa-runtime-release/2'
+    repo, pin = v2['hugging_face_revisions'][0]['repo_id'], v2['hugging_face_revisions'][0]['commit_sha']
+    partitions = {f['path'] for p in v2['selected_partitions'] for f in p['files']}
+    assert partitions and not partitions & {f['path'] for f in v2['files']}
+    start = len(api.downloads)
+    report = audit_remote(settings, repo=repo, revision=pin, release_id='A', api=api)
+    assert report['state'] == 'passed', report
+    assert partitions <= {f for r, rev, f in api.downloads[start:] if (r, rev) == (repo, pin)}
+    tree = api.history[(repo, pin)]
+    name = sorted(partitions)[0]
+    tree[name] = tree[name][:-1] + bytes([tree[name][-1] ^ 1])
+    report = audit_remote(settings, repo=repo, revision=pin, release_id='A', api=api)
+    assert report['state'] == 'failed' and [m['path'] for m in report['mismatches']] == [name]
+
+
+def test_audit_remote_starts_a_new_cycle_after_a_completed_run(day):
+    """Codex P2: a completed audit never makes the next periodic run transfer nothing."""
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    pin = final_state(settings, api)[STAGE]
+    first = audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    assert first['state'] == 'passed' and not first['resumed']
+    tree = api.history[(STAGE, pin)]
+    name = sorted(n for n in tree if n.endswith('.parquet'))[0]
+    tree[name] = tree[name][:-1] + bytes([tree[name][-1] ^ 1])
+    second = audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    assert not second['resumed'] and second['run_id'] != first['run_id']
+    assert second['transferred'] == len(tree)
+    assert second['state'] == 'failed' and [m['path'] for m in second['mismatches']] == [name]
+
+
+def test_audit_remote_requires_bound_gitattributes(day):
+    """Codex P2: a ledger-bound attributes digest makes .gitattributes a required path."""
+    import json
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    pin = final_state(settings, api)[STAGE]
+    assert '.gitattributes' not in api.history[(STAGE, pin)]
+    with StateStore(settings.state_db) as store:
+        store._connection.execute('INSERT OR REPLACE INTO repository_evidence VALUES (?,?)',
+                                  (STAGE, json.dumps({'gitattributes_sha256': 'a' * 64})))
+    report = audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    assert report['state'] == 'failed' and report['missing_paths'] == ['.gitattributes']
+
+
+def test_audit_remote_uses_fallback_metadata_for_lfs_comparison(day, monkeypatch):
+    """Codex P2: when batched metadata fails, the per-path entry is still compared."""
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    pin = final_state(settings, api)[STAGE]
+    tree = api.history[(STAGE, pin)]
+    name = sorted(n for n in tree if n.endswith('.parquet'))[0]
+    info = api.get_paths_info
+    def flaky(repo_id, paths, **kwargs):
+        if len(paths) > 1:
+            raise RuntimeError('synthetic batch metadata failure')
+        result = info(repo_id, paths, **kwargs)
+        for entry in result:
+            if (repo_id, kwargs.get('revision'), entry.path) == (STAGE, pin, name):
+                entry.lfs = {'sha256': '0' * 64, 'size': entry.size}
+        return result
+    monkeypatch.setattr(api, 'get_paths_info', flaky)
+    report = audit_remote(settings, repo=STAGE, revision=pin, api=api)
+    assert report['state'] == 'failed'
+    assert [m['path'] for m in report['lfs_metadata_mismatches']] == [name]
