@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`d499bdc8584e4b0fdaab6b3df83b1bf6387ab121` (tag `t4-baseline/d499bdc`) with uv 0.11.14, managed CPython
+`0961ce7388aaf43af4255cae4acdd7eab0476885` (local tag `t4-baseline/0961ce7`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -156,3 +156,23 @@ to update it.
   `s-migrated` 103/31/47/98 → 99/14/14/86, `s-interrupted` 49/58/21/38 →
   43/51/3/30, `s-active` 22/8/8/15 → 22/6/4/15. The base commit is kept
   reachable by the local tag `t4-baseline/d499bdc`.
+- 2026-12-13, baseline `d499bdc` → `0961ce7`: integrity review of `f426f2f`
+  ([ADR-0017](adr/0017-integrity-review-repair-evidence.md)). Forced samples are
+  drawn only from paths with valid pinned LFS metadata and ranked per purpose
+  (`adopt`/`verify`/`baseline`); S delta commits journal the paths they upload
+  (`uploads`); repair/undo commits never use parent evidence; same-blob pooled
+  transfers are serialized and 429 retries bounded at two (the harness pins one
+  worker, so these two do not change the trace).
+  Old package SHA-256 `d59ab35cc9cb7ffc133dbbbae007b03e495a8ce4ba199d56b718dd19a869dfe3`, new `67f58e4af0019580331b6bda7974e44dbe798d23c8318186ad9f30f8b3127642`.
+  Control: the same harness run on `f426f2f` (the review candidate, parent of
+  the change) reproduced the old package exactly, apart from
+  `provenance.baseline_sha`, `provenance.harness_sha256` and the seal. Changed:
+  `hub_trace` of `v2-active` and `v2-batch-active` (`hf_hub_download` 21/45 →
+  17/43: the fixture's v2 files carry no LFS metadata, so they no longer take
+  sample slots), and the S snapshots: `s-migrated`, `s-interrupted`, `s-active`
+  (Hub and SQLite traces, checkpoint, `cache/layout-s-baseline` sample files and
+  content-addressed journal spool documents, which now carry `uploads`;
+  `hf_hub_download` 99/43/22 → 95/27/18) and `s-collection-interrupted`
+  (checkpoint and spool documents only). Hub commits, operations, tags, pins,
+  trees and provider calls are unchanged. The tag is local only (not pushed);
+  the orchestrator decides whether to publish it with the merge.
