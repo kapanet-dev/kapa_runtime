@@ -25,6 +25,10 @@ SCHEMA_LAND = "rone-stats/2"
 # Edition 2 adds label provenance (filled/unresolved region names); edition 1 is the #61 card,
 # kept byte-exact so data commits made before label provenance can still be recovered.
 LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
+# A release that also carries the spec-driven price/trend/volume tables (rone_tables).
+SCHEMA_TABLES = "rone-stats/3"
+# Card editions for releases with those tables (edition 3; with land tables the land text is edition 2).
+TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3},)
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
 CATALOG = "https://www.data.go.kr/data/15134761/openapi.do"
 SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
@@ -163,8 +167,11 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
-         legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None):
+         legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None, tables_more=None,
+         tables_card=None):
     require((land is None) == (land_card is None) and land_card in (None, 1, 2), "Land tables need a land card edition")
+    require((tables_more is None) == (tables_card is None) and tables_card in (None, 3)
+            and (tables_more is None or land_card in (None, 2)), "Price/volume tables need card edition 3")
     configs = []
     attributions = []
     file_format = "Parquet" if ext == "parquet" else "CSV"
@@ -273,7 +280,11 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 - `value_raw`는 원 값의 숫자 표기를, `value`는 정확한 십진값을 보존합니다. 0과 결측·비공표는 다르며 `missing_reason`이 결측 유형을 기록합니다. {decimal_advice} 수치 열에 십진 파서를 사용하세요.
 - `unit_raw`는 원 단위이며 `base_period`·`base_value`는 조회 당시 원표의 기준입니다. 리베이스·결측 대체·시계열 접합을 하지 않았습니다.
 """
-    return text if land is None else land_sections(text, land, namespace, revision, ext, file_format, land_card)
+    if land is not None:
+        text = land_sections(text, land, namespace, revision, ext, file_format, land_card)
+    if tables_more is not None:
+        text = table_sections(text, tables_more, namespace, revision, ext, file_format, land is not None)
+    return text
 
 
 def _splice(text, anchor, replacement):
@@ -346,7 +357,171 @@ def land_sections(text, land, namespace, revision, ext, file_format, land_card=1
         f"위와 같은 규칙이며 단위는 `unit_raw`(%)다. 형식은 {file_format}(zstd 압축)이다.\n")
 
 
-def render(raw, stage, card_data_revision=None, *, original_card=None, land_raw=None):
+KIND_LABELS = {"index": "지수", "rate": "비율(%)", "level": "수준·건수"}
+
+
+def table_sections(text, more, namespace, revision, ext, file_format, with_land):
+    """Edition 3: the price-index, trend and volume tables (spec-driven), with per-table usage notes."""
+    from .rone_tables import FAMILIES
+
+    families = {family: label for family, label, _ in FAMILIES}
+    require(bool(more) and all(t["family"] in families for t in more.values()), "Unknown table family")
+    order = {family: n for n, (family, _, _) in enumerate(FAMILIES)}
+    ordered = sorted(more.values(), key=lambda t: (order[t["family"]], t["statbl_nm"], t["statbl_id"]))
+    retrieved = {t["retrieved_on_kst"] for t in more.values()}
+    require(len(retrieved) == 1, "Tables must come from one snapshot")
+    retrieved = retrieved.pop()
+
+    def window(t):
+        return "; ".join(f"{c} {w['period_start']}~{w['period_end']} ({w['period_count']})" for c, w in t["cycles"].items())
+
+    def units(t):
+        return ", ".join(f"{i['itm_nm']} [{i['unit_raw']}]" for i in t["items"]) or "—"
+
+    def basis(t):
+        if t["value_kind"] != "index":
+            return "—"
+        return " / ".join(sorted({v for v in t["basis_raw"].values()}))
+
+    rows = "\n".join(
+        f"| {families[t['family']]} | `{t['config']}` | [{t['statbl_nm']}, {t['statbl_id']}]({t['source_table_url']}) | "
+        f"{window(t)} | {KIND_LABELS[t['value_kind']]}: {units(t)} | {basis(t)} | {t['rows']:,} |"
+        for t in ordered)
+    counts = {kind: sum(t["value_kind"] == kind for t in more.values()) for kind in KIND_LABELS}
+    filled = sum(t["labels_from_classification_list"] for t in more.values())
+    unresolved = sum(t["labels_unresolved"] for t in more.values())
+    unobserved = [f"`{t['config']}`({', '.join(t['items_not_observed'])})" for t in ordered if t["items_not_observed"]]
+    unobserved_note = (f" 동결 목록에 있으나 이 판의 응답에 없던 항목: {'; '.join(unobserved)}." if unobserved else "")
+    skipped = [f"`{t['config']}` {', '.join(t['skipped_cycles'])}" for t in ordered if t["skipped_cycles"]]
+    skipped_note = (f" 동결 목록에 수록 시점이 없는 주기는 수집하지 않았다: {'; '.join(skipped)}." if skipped else "")
+    section = f"""## 가격지수·동향·거래량 (R-ONE 표 {len(more)}개)
+
+동결 수집 대상 목록 v0.1.0의 범주 B(가격지수·동향)·D(거래량·시장) 중 한국부동산원 R-ONE 통계표를 표마다 config 하나로 싣는다(config 이름 = 표 ID 소문자). 수록 기간은 동결 목록의 주기별 시작·끝 시점이다.{skipped_note} 지수 표 {counts['index']}개, 비율(%) 표 {counts['rate']}개, 수준·건수 표 {counts['level']}개. 원표 수집일 {retrieved}(KST, `observed_at`은 UTC 수집시각).
+
+- **`value_kind`로 값의 성격을 먼저 확인한다.** `index`는 원표 기준시점을 100으로 둔 지수 수준이다. 기준은 `basis_raw`(원표 헤더), `base_period_raw`, `base_value`에 있고 표와 기준판마다 다르다. 두 시점의 변동률은 **같은 표·같은 기준판 안에서** 지수의 비율(Iₜ/Iₛ − 1)로 구한다. `rate`는 %(전월세전환율, 공실률, 수익률, 전환율 등)이고 지수가 아니다. 기준 열은 비어 있으며 지수처럼 연결하거나 서로 더하지 않는다. `level`은 호·동(호)수·천㎡ 같은 건수·면적, 또는 만원/㎡·천원/㎡ 같은 가격 수준이다. `unit_raw`를 그대로 읽는다.
+- **이 표들은 토지 지가변동률이 아니다.** 주택·오피스텔·상업용부동산 가격지수, 실거래 기반 지수·가격, 거래현황, 그리고 주간 아파트 지수(`sale`·`jeonse`)를 공시지가기준법의 시점수정에 지가변동률 대신 쓰지 않는다. 건물이나 임대료 등 다른 대상의 시점수정에 어떤 지수·변동률을 적용할지는 기준시점에 적용되는 「감정평가에 관한 규칙」과 감정평가 실무기준 원문으로 확인한다. 이 자료는 법적 검증이나 적용 판단을 대신하지 않는다.
+- **나뉜 표는 잇지 않는다.** 상업용부동산 임대동향(2002~2012년, 2013~2016년, 2017~2018년, 2019년, 2020년, 2021년, 2022년~, 2024년3분기~, 2026년3분기~)과 오피스텔 규모별 표(2018년~2020년6월, 2020년7월~2023년12월, 2024년1월~)는 표본·지역 구분·기준이 바뀌어 원표가 따로 공표한 표다. 시계열을 접합·연결·리베이스하지 않았다. 원표가 `시계열`로 이름 붙인 표만 원표 자체의 연결 계열이다.
+- **축:** 지역이 분류(`cls_*`)인 표와 지역이 그룹(`grp_*`)이고 규모·건물용도 등이 분류인 표가 있다. ID 체계는 표마다 다르므로 표끼리 ID나 이름으로 결합하지 않는다. `itm_*`는 표 안의 항목(예: 소득·자본·투자수익률, 동(호)수와 면적)이며 행마다 단위가 다를 수 있다.
+- **기간:** `dtacycle_cd`가 주기다. `period_raw`는 원 시점 코드로 월 `YYYYMM`, 분기 `YYYYQQ`(01~04분기), 반기 `YYYYHH`(01 상반기, 02 하반기), 연 `YYYY00`이다. `period_start`는 그 기간의 첫날이고 공표일이 아니다. `period_desc_raw`는 원 응답의 시점 표기다. 한 표가 여러 주기를 가지면 주기별 행이 함께 있으므로 주기를 골라 읽는다.
+- **결측·0:** 비공표·결측은 `value`가 비어 있고 `missing_reason`에 유형이 남는다. 0은 0이다. 원표에 없는 기간·분류는 채우지 않았다. 거래현황의 건수는 신고 기준 집계이며 개별 거래 자료(`kapa-market-data`)와 범위·기준일이 다르다.
+- **이름이 빈 분류:** 원표가 이름을 주지 않은 분류는 같은 표의 R-ONE 분류 목록에서 ID의 이름이 하나로 확인될 때만 채우고(`*_label_source` = `classification_list`) 확인되지 않으면 비워 둔다(`unresolved`). 이 판에서 목록으로 채운 이름 {filled:,}건, 확인되지 않은 이름 {unresolved:,}건.{unobserved_note}
+- **개정:** 한국부동산원이 과거 값을 정정하면 다음 판과 다를 수 있다. 판 사이의 차이를 공식 정정으로 단정하지 말고 원표와 대조한다. 결측 대체·재계산·지역 합산을 하지 않았다. `source_published_at`은 공표시각이 확인되지 않아 비어 있다.
+- 동결 목록에서 다른 기관 자료를 R-ONE이 전재한 표(주택도시보증공사 분양가격, 국토교통부 주택 공급·미분양 통계)는 원출처 조건을 확인하기 전까지 싣지 않는다.
+
+| 계열 | config | 원표 | 주기·수록 기간(기간 수) | 종류: 항목 [단위] | 지수 기준(원표 헤더) | 행 수 |
+|---|---|---|---|---|---|---|
+{rows}
+
+> **인용 예:** 한국부동산원 R-ONE, [{ordered[0]['statbl_nm']}, {ordered[0]['statbl_id']}]({ordered[0]['source_table_url']}) · `{namespace}/rone-stats` {"@ `" + revision + "`" if revision != "main" else "(인용할 때 HF 커밋 SHA를 함께 기록한다.)"} · `data/{ordered[0]['statbl_id']}/current.{ext}` · 원표 수집일 {retrieved}(KST, 공표일 아님) · 조회일: {{직접 읽은 날짜, KST}}.
+
+"""
+    credits = "".join(
+        f'- 저작자·출처: 한국부동산원, R-ONE 부동산통계정보시스템 「{t["statbl_nm"]}」(통계표 [{t["statbl_id"]}]({t["source_table_url"]})'
+        + (f', [공공데이터포털 원표 목록]({t["source_catalog_url"]})' if t["source_catalog_url"] else "")
+        + f'). 조회일: {t["retrieved_on_kst"]} (KST). 공표값·단위 유지, 형식만 {file_format} 변환. 한국부동산원 공식 배포본이 아님.\n'
+        for t in ordered)
+    require(text.startswith("---\n"), "Card front matter missing")
+    end = text.index("\n---\n", 4)
+    configs = "".join(f"\n- config_name: {t['config']}\n  data_files:\n  - split: train\n"
+                      f"    path: data/{t['statbl_id']}/current.{ext}" for _, t in sorted(more.items()))
+    text = text[:end] + configs + text[end:]
+    title = next(line for line in text.splitlines() if line.startswith("# 한국부동산원 R-ONE "))
+    text = _splice(text, title + "\n", title + " · 가격지수·동향·거래량\n")
+    text = _splice(text, *(("## 네 데이터 비교\n", "## 다섯 데이터 비교\n") if with_land
+                           else ("## 세 데이터 비교\n", "## 네 데이터 비교\n")))
+    last_row = "| 한국부동산원 월간 공표값을 수동 갱신 |\n" if with_land else "| 한국부동산원 주간 공표값을 수동 갱신 |\n"
+    text = _splice(text, last_row, last_row + (
+        f"| [가격지수·동향·거래량 · rone-stats](https://huggingface.co/datasets/{namespace}/rone-stats/tree/{revision}) "
+        f"| 표마다 지역(·규모·용도) × 기간, 표 {len(more)}개 | 지수·%·건수·면적·가격 수준(표와 항목마다 `unit_raw`) "
+        "| 동결 목록 v0.1.0의 표별 수록 기간. **지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 공표값을 수동 갱신 |\n"))
+    text = _splice(text, "## 설치 없이 읽기\n", section + "## 설치 없이 읽기\n")
+    text = _splice(text, f"\n[R-ONE 서비스이용약관]({TERMS})", "\n" + credits + f"\n[R-ONE 서비스이용약관]({TERMS})")
+    return text + (
+        f"- 가격지수·동향·거래량 표: 표마다 `data/<표 ID>/current.{ext}`, 열은 `statbl_id`~`release_id`(위 표 설명). "
+        f"`value_kind`가 `index`인 표만 `basis_raw`·`base_period_raw`·`base_value`가 있다. 형식은 {file_format}(zstd 압축)이다.\n")
+
+
+def render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision=None, *, original_card=None):
+    """A rone-stats/3 release: weekly tables (bytes unchanged), optional land tables, spec-driven tables."""
+    from . import rone_land, rone_tables
+
+    release_id, observed, weeks, tables, by_table = load_snapshot(raw)
+    land_snapshot = rone_land.load(land_raw) if land_raw is not None else None
+    more_snapshot = rone_tables.load(tables_raw)
+    ext = "parquet"
+    all_rows = [r for rows in by_table.values() for r in rows]
+    files = []
+
+    def weekly_record(rel, rows, current_tables):
+        files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": rows,
+                      "period_start": weeks[0], "period_end": weeks[-1], "regions": list(REGIONS),
+                      "source_table_urls": [tables[t]["source_table_url"] for t in current_tables],
+                      "retrieved_on_kst": tables[current_tables[0]]["retrieved_on_kst"]})
+
+    for table, rows in by_table.items():
+        rel = f"data/{table}/current.{ext}"
+        (stage / rel).parent.mkdir(parents=True)
+        write_parquet(stage / rel, rows, all_rows)  # Same rows and schema as a weekly-only release.
+        weekly_record(rel, len(rows), [table])
+    land = {}
+    if land_snapshot is not None:
+        land, shape = rone_land.summarize(land_snapshot)
+        for table, summary in land.items():
+            rel = f"data/{table}/current.{ext}"
+            (stage / rel).parent.mkdir(parents=True)
+            rone_land.write_parquet(stage / rel, land_snapshot, table, shape)
+            files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": summary["rows"],
+                          "config": summary["config"], "period_start": summary["period_start"],
+                          "period_end": summary["period_end"], "source_table_urls": [summary["source_table_url"]],
+                          "retrieved_on_kst": summary["retrieved_on_kst"]})
+    more, shapes = rone_tables.summarize(more_snapshot)
+    for table, summary in more.items():
+        rel = f"data/{table}/current.{ext}"
+        (stage / rel).parent.mkdir(parents=True)
+        rone_tables.write_parquet(stage / rel, more_snapshot, table, shapes[table])
+        files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": summary["rows"],
+                      "config": summary["config"], "cycles": summary["cycles"], "value_kind": summary["value_kind"],
+                      "source_table_urls": [summary["source_table_url"]], "retrieved_on_kst": summary["retrieved_on_kst"]})
+    all_tables = {**tables, **land, **more}
+    extra_urls = [t["source_table_url"] for t in (*land.values(), *more.values())]
+    (stage / "metadata").mkdir()
+    (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA_TABLES, "tables": all_tables}))
+    weekly_record("metadata/tables.json", len(all_tables), list(tables))
+    files[-1]["source_table_urls"] += extra_urls
+    ids = [release_id, *([land_snapshot["release_id"]] if land_snapshot else []), more_snapshot["release_id"]]
+    combined_id = "+".join(ids)
+    edition = TABLES_CARD_EDITIONS[0]
+    land_args = {"land": land, "land_card": 2} if land else {}
+    args = tables, combined_id, weeks, ext, card_data_revision
+    card_bytes = card(*args, **land_args, tables_more=more, **edition).encode("utf-8")
+    if original_card is not None and card_bytes != original_card:
+        for candidate_edition in TABLES_CARD_EDITIONS[1:]:
+            candidate = card(*args, **land_args, tables_more=more, **candidate_edition).encode("utf-8")
+            if candidate == original_card:
+                edition, card_bytes = candidate_edition, candidate
+                break
+    (stage / "README.md").write_bytes(card_bytes)
+    weekly_record("README.md", None, list(tables))
+    if land_snapshot:
+        files[-1].update(monthly_period_start=land_snapshot["months"][0], monthly_period_end=land_snapshot["months"][-1])
+    files[-1]["source_table_urls"] += extra_urls
+    (stage / "manifests").mkdir()
+    rows = len(all_rows) + sum(t["rows"] for t in (*land.values(), *more.values()))
+    snapshots = {"weekly": release_id, **({"land": land_snapshot["release_id"]} if land_snapshot else {}),
+                 "tables": more_snapshot["release_id"]}
+    observed_at = {"weekly": observed, **({"land": land_snapshot["observed_at"]} if land_snapshot else {}),
+                   "tables": more_snapshot["observed_at"]}
+    (stage / "manifests/release.json").write_bytes(json_bytes({
+        "schema_version": SCHEMA_TABLES, "dataset": f"{edition['namespace']}/rone-stats", "release_id": combined_id,
+        "snapshots": snapshots, "observed_at": observed_at, "format": ext, "rows": rows,
+        "files": sorted(files, key=lambda f: f["path"]),
+    }))
+    return rows, ext
+
+
+def render(raw, stage, card_data_revision=None, *, original_card=None, land_raw=None, tables_raw=None):
+    if tables_raw is not None:
+        return render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision, original_card=original_card)
     if land_raw is not None:
         return render_with_land(raw, land_raw, stage, card_data_revision, original_card=original_card)
     release_id, observed, weeks, tables, by_table = load_snapshot(raw)
@@ -450,22 +625,25 @@ def render_with_land(raw, land_raw, stage, card_data_revision=None, *, original_
     return rows, ext
 
 
-def build(raw, output, *, verify=False, card_data_revision=None, land_raw=None):
+def build(raw, output, *, verify=False, card_data_revision=None, land_raw=None, tables_raw=None):
     raw, output = checked_path(raw), checked_path(output)
     require(not raw.is_relative_to(output) and not output.is_relative_to(raw),
             "Private snapshot and public output must be separate trees")
-    if land_raw is not None:
-        land_raw = checked_path(land_raw)
-        require(not land_raw.is_relative_to(output) and not output.is_relative_to(land_raw)
-                and not land_raw.is_relative_to(raw) and not raw.is_relative_to(land_raw),
-                "Private snapshots and public output must be separate trees")
+    others = [checked_path(p) for p in (land_raw, tables_raw) if p is not None]
+    trees = [raw, output, *others]
+    for n, first in enumerate(trees):
+        for second in trees[n + 1:]:
+            require(not first.is_relative_to(second) and not second.is_relative_to(first),
+                    "Private snapshots and public output must be separate trees")
+    land_raw = checked_path(land_raw) if land_raw is not None else None
+    tables_raw = checked_path(tables_raw) if tables_raw is not None else None
     require(output.is_dir() if verify else not output.exists(), "Expected existing output for verify, new output for build")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".rone-build-", dir=output.parent) as temp:
         stage = Path(temp) / "complete"
         stage.mkdir()
         result = render(raw, stage, card_data_revision, original_card=read_existing_card(output) if verify else None,
-                        land_raw=land_raw)
+                        land_raw=land_raw, tables_raw=tables_raw)
         if verify:
             verify_tree(stage, output)
         else:

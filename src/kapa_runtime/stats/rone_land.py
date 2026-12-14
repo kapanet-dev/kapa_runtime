@@ -231,13 +231,15 @@ def dictionary_prefix(table):
     return f"{table}-classes"
 
 
-def dictionary_request(table):
+def dictionary_request(table, tags=None):
+    tags = [tag for _, tag in label_axes(table)] if tags is None else list(tags)
     return {"service": "statEasyItmJson", "url": CLASSIFICATION_LIST,
-            "params": {"statblId": table, "itmTag": [tag for _, tag in label_axes(table)]}}
+            "params": {"statblId": table, "itmTag": tags}}
 
 
-def load_dictionary(stage, refs, table):
-    tags = [tag for _, tag in label_axes(table)]
+def load_dictionary(stage, refs, table, tags=None):
+    """``tags`` defaults to the land table's labelled axes; other R-ONE tables pass their own."""
+    tags = [tag for _, tag in label_axes(table)] if tags is None else list(tags)
     require(isinstance(refs, list) and len(refs) == len(tags), "Invalid classification list reference")
     result = {}
     for page, (ref, tag) in enumerate(zip(refs, tags), 1):
@@ -252,13 +254,13 @@ def load_dictionary(stage, refs, table):
     return result
 
 
-def dictionary_unit(journal, journal_path, client, stage, table):
+def dictionary_unit(journal, journal_path, client, stage, table, tags=None):
     """Fetch (or replay) the table's classification lists as one journaled unit, after validation."""
-    prefix, request = dictionary_prefix(table), dictionary_request(table)
+    prefix, request = dictionary_prefix(table), dictionary_request(table, tags)
     entry = journal["units"].get(prefix)
     if isinstance(entry, dict) and entry.get("request") == request:
         try:
-            load_dictionary(stage, entry.get("pages"), table)
+            load_dictionary(stage, entry.get("pages"), table, request["params"]["itmTag"])
             return entry["pages"]
         except Invalid:
             pass
