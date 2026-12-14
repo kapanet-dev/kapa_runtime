@@ -132,7 +132,7 @@ class FakeRone:
                     value = number(f"{n_item}.{n_cls}{period[-1]}25") if s["kind"] != "level" else 10 * n_cls + int(period[-1])
                     if (table, period, cls) == (IDX, "202510", 50043):
                         value = "-"
-                    out.append(dict(STATBL_ID=table, DTACYCLE_CD=cycle, WRTTIME_IDTFR_ID=period,
+                    out.append(dict(STATBL_ID=table, DTACYCLE_CD=cycle, WRTTIME_IDTFR_ID=rt.source_period(cycle, period),
                                     WRTTIME_DESC=label(cycle, period), GRP_ID=grp, GRP_NM=gname, GRP_FULLNM=gfull,
                                     CLS_ID=cls, CLS_NM=cname, CLS_FULLNM=cfull, ITM_ID=item, ITM_NM=name,
                                     ITM_FULLNM=name, UI_NM=names[name], DTA_VAL=value))
@@ -153,7 +153,9 @@ class FakeRone:
         if service == c.META:
             return envelope(service, self.meta(table), message=f"echo {KEY}")
         cycle = query["DTACYCLE_CD"]
-        rows = [r for p in rt.period_codes(cycle, query["START_WRTTIME"], query["END_WRTTIME"])
+        # The real source speaks bare years for YY (``WRTTIME_IDTFR_ID=2022``); never YYYY00.
+        bounds = [rt.frozen_period(cycle, query[k]) for k in ("START_WRTTIME", "END_WRTTIME")]
+        rows = [r for p in rt.period_codes(cycle, *bounds)
                 for r in self.period_rows(table, cycle, p)]
         size, index = int(query["pSize"]), int(query["pIndex"])
         return envelope(service, rows[(index - 1) * size:index * size], len(rows))
@@ -235,6 +237,52 @@ def test_period_codes_per_cycle():
             rt.period_parts(cycle, bad)
     assert rt.period_ended("QY", "202603", date(2026, 10, 1)) and not rt.period_ended("QY", "202604", date(2026, 12, 6))
     assert rt.period_ended("YY", "202500", date(2026, 1, 1)) and not rt.period_ended("MM", "202612", date(2026, 12, 31))
+
+
+# Minimized from the real A_2024_00346 responses: its QY page (stored) and the YY unit that stopped
+# the 228-table run with "Invalid period code" (R-ONE gives yearly periods as bare years).
+REAL_00346 = "A_2024_00346"
+REAL_00346_SPEC = spec("임대동향 수익률(분기)(2013년~2016년)_오피스", "commercial", "rate",
+                       [["소득수익률", "%"], ["자본수익률", "%"], ["투자수익률", "%"]],
+                       {"QY": ["201301", "201604"], "YY": ["201300", "201600"]}, 65, 0)
+
+
+def real_00346_row(cycle, code, desc):
+    return {"STATBL_ID": REAL_00346, "DTACYCLE_CD": cycle, "WRTTIME_IDTFR_ID": code, "WRTTIME_DESC": desc,
+            "GRP_ID": None, "GRP_NM": None, "GRP_FULLNM": None, "CLS_ID": 500001, "CLS_NM": "전국",
+            "CLS_FULLNM": "전국", "ITM_ID": 100001, "ITM_NM": "소득수익률", "ITM_FULLNM": "소득수익률",
+            "UI_NM": "%", "DTA_VAL": c.NumberToken("1.33")}
+
+
+def test_source_period_codes_yearly_bare_year_strict(monkeypatch):
+    assert [rt.source_period(cy, code) for cy, code in (("YY", "201300"), ("QY", "201301"), ("HY", "200602"),
+                                                        ("MM", "202610"))] == ["2013", "201301", "200602", "202610"]
+    assert rt.frozen_period("YY", "2013") == "201300" and rt.frozen_period("QY", "201604") == "201604"
+    for cycle, bad in (("YY", "201300"), ("YY", "13"), ("YY", "１９９９"), ("YY", 2013), ("YY", "1899"), ("YY", None),
+                       ("QY", "2013"), ("HY", "2006"), ("MM", "2026"), ("QY", "201305"), ("WK", "2013")):
+        with pytest.raises(c.Invalid, match="Invalid period code"):
+            rt.frozen_period(cycle, bad)
+    monkeypatch.setitem(rt.TABLE_SPECS, REAL_00346, REAL_00346_SPEC)
+    params = rt.data_params(REAL_00346, "YY", rt.period_codes("YY", "201300", "201600"))
+    assert (params["START_WRTTIME"], params["END_WRTTIME"]) == ("2013", "2016")
+    params = rt.data_params(REAL_00346, "QY", ["201301", "201302"])
+    assert (params["START_WRTTIME"], params["END_WRTTIME"]) == ("201301", "201302")  # journaled requests unchanged
+    year, quarter = real_00346_row("YY", "2013", "2013년"), real_00346_row("QY", "201301", "2013년 1분기")
+    for row in (year, quarter):
+        payload = rt.table_payload(c.DATA, 1, [row], REAL_00346)
+        assert c.parse_response(payload, c.DATA)[1][0]["WRTTIME_IDTFR_ID"] == row["WRTTIME_IDTFR_ID"]  # raw kept
+    assert rt.identity(year, REAL_00346, "YY", ["201300"])[3] == "201300"
+    with pytest.raises(c.Invalid, match="outside requested"):
+        rt.identity(year, REAL_00346, "YY", ["201400"])
+    for bad in (year | {"WRTTIME_IDTFR_ID": "201300"}, quarter | {"WRTTIME_IDTFR_ID": "2013"}):
+        with pytest.raises(c.Invalid, match="Invalid period code"):
+            rt.table_payload(c.DATA, 1, [bad], REAL_00346)
+    with pytest.raises(c.Invalid, match="period label"):
+        rt.table_payload(c.DATA, 1, [year | {"WRTTIME_DESC": "2014년"}], REAL_00346)
+    check = rt.check_unit(REAL_00346, "YY", ["201300", "201400"], True)
+    assert check([year, year | {"WRTTIME_IDTFR_ID": "2014", "WRTTIME_DESC": "2014년"}]) == 2
+    with pytest.raises(c.Invalid, match="missing"):
+        check([year])
 
 
 def test_units_block_periods_per_cycle_and_plan_estimates_calls(monkeypatch, capsys):
@@ -468,7 +516,8 @@ def test_build_with_tables_keeps_weekly_bytes_and_models_kinds(tmp_path):
     quarter = [r for r in rate if r["period_raw"] == "202503"][0]
     assert quarter["period_start"] == date(2025, 7, 1) and quarter["period_desc_raw"] == "2025년 3분기"
     year = [r for r in rate if r["dtacycle_cd"] == "YY"][0]
-    assert year["period_start"] == date(2023, 1, 1)
+    assert year["period_start"] == date(2023, 1, 1) and year["period_raw"] == "2023"
+    assert {r["period_raw"] for r in rate if r["dtacycle_cd"] == "YY"} == {"2023", "2024"}
     assert {r["itm_nm"] for r in rate} == {"소득수익률", "자본수익률", "투자수익률"}
 
     level = pq.read_table(combined / f"data/{LVL}/current.parquet").to_pylist()
