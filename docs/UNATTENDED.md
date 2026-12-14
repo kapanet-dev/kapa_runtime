@@ -354,7 +354,9 @@ retain trusted offline backups for freshness and recovery.
 
 `daily-run` preserves wrapper exit codes: 0 success/empty/quota pause, 1 unexpected
 failure (writes STOP), 4 STOP/lock refusal. Underlying `collect-batch` exit 3 /
-paused retains the same pending ID next day. Activation requires a query whose
+paused retains the same pending ID next day; a resumed or rerun interrupted pair
+reuses its same-day reservation instead of reserving again (RUNBOOK collect-batch
+resume). Activation requires a query whose
 snapshot ID equals the job. Planning reuses existing coverage-aware refresh
 (new/late), never-collected backfill and audit lanes.
 

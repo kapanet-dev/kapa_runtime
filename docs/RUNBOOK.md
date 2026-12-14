@@ -588,6 +588,15 @@ job-id는 ledger 기록·경로 사용 전에 설정된 모든 secret으로 검�
 재개는 반드시 같은 job-id를 사용한다. page 중단은 새 attempt/run/observation으로 page 1부터
 시작하며 성공한 sibling은 page hash·schema·행수·정규화 replay·secret scan 후 재사용한다.
 partial을 합치지 않는다. `paused`는 quota/provider 중단이며 다음 날 같은 job을 재개한다.
+중단된 pair의 quota는 다시 예약하지 않고 이어 쓴다. 예약 행(`runs`)은 pair·서비스·Asia/Seoul
+날짜마다 `reserved_requests`와 `consumed_requests`를 가지며, 후자는 각 페이지·재시도 요청을
+보내기 **직전에** SQLite에 커밋된다(강제 종료에도 과소 집계 없음). 재개 시 완료된 서비스는 새로
+예약하지 않고, 미완료 서비스는 같은 날짜의 미사용분(`reserved − consumed`)을 쓰고 한 attempt 상한
+(`max_requests`)에 모자라는 만큼만 추가 예약한다. 다른 날짜에 재개하면 그날 미완료 서비스만 전체
+예약한다(자정 전환도 동일). `consumed_requests`가 없는 이전 버전 예약 행은 모두 소비된 것으로
+본다. 미사용분은 환급하지 않는다. 페이지 단위 재개는 하지 않는다: data.go.kr RTMS는 호출 사이의
+정렬·스냅숏을 보장하지 않아 `totalCount` 일치 검사가 한 attempt 안에서만 유효하므로, 중단된
+서비스는 page 1부터 새 attempt로 받는다.
 `blocked`는 auth/schema/security/verification 또는 partition/batch cap 중단이다. 다른 job-id나
 날짜로 우회할 수 없으며 **운영자 조사 전 DB state를 수정하지 않는다**. 자동 unblock CLI는 없다.
 프로세스 강제 종료로 남은 `.lock`은 자동 탈취하지 않는다. 운영자는 해당 writer가 종료했음을
@@ -840,6 +849,10 @@ and activation remain supervised. Never put credentials in arguments/task XML/lo
 
 Exit 0: inspect JSON (validated, empty, or dry-run planned). Exit 3: quota pause,
 resume same ID next Seoul day. Exit 1: failure, stop for inspection, not retry loop.
+A resumed pair does not reserve its quota twice: completed services reserve
+nothing, and an interrupted service tops up only what its same-day reservation
+(`reserved_requests - consumed_requests`, counted durably before each request)
+lacks for one full attempt.
 Exit 2: configuration/CLI error. Publish rate limiting returns 1, not 3. Log
 value-free JSON plus exit codes. Stop on parent/head/digest/visibility changes,
 blocked jobs, auth/schema errors, missing origin/raw bytes, unreconciled journals,
