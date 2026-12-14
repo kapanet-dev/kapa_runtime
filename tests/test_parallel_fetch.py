@@ -243,23 +243,37 @@ def test_queued_cache_hits_are_loaded_only_when_settled(tmp_path, monkeypatch):
 
 
 class SharedBlobApi(LfsApi):
-    """HF cache layout: identical bytes share ``blobs/<sha256>``; force_download replaces it."""
+    """HF cache layout: identical bytes share ``datasets--…/blobs/<sha256>``.
 
-    def __init__(self):
+    A force_download replaces the blob. The returned path is the blob itself,
+    which is what a snapshot symlink resolves to.
+    """
+
+    def __init__(self, race=True):
         super().__init__()
         self.go, self.replaced = threading.Event(), threading.Event()
         self.lock = threading.Lock()
         self.fetched = {}
+        self.race = race
+        self.failures = {}
+        self.threads = []
 
     def hf_hub_download(self, repo_id, filename, *, revision, cache_dir, **kwargs):
         body = self.history[(repo_id, revision)][filename]
         digest = hashlib.sha256(body).hexdigest()
         with self.lock:
+            failure = self.failures.get(filename)
+            if failure:
+                self.failures[filename] = failure[1:]
+        if failure:
+            raise failure[0]
+        with self.lock:
             self.downloads.append((repo_id, revision, filename))
+            self.threads.append((filename, threading.current_thread() is threading.main_thread()))
             count = self.fetched[digest] = self.fetched.get(digest, 0) + 1
-        blobs = Path(cache_dir) / 'blobs'
+        blobs = Path(cache_dir) / ('datasets--' + repo_id.replace('/', '--')) / 'blobs'
         blobs.mkdir(parents=True, exist_ok=True)
-        if count > 1:
+        if count > 1 and self.race:
             # Let a concurrent duplicate land while the first copy is being read.
             self.go.wait(timeout=1)
         partial = blobs / (digest + f'.{threading.get_ident()}.incomplete')
@@ -296,3 +310,109 @@ def test_duplicate_content_files_do_not_race_on_a_shared_cache_blob(tmp_path, mo
         results = {request[0]: result() for request, result in fetched}
     assert results == body
     assert [f for _, _, f in api.downloads].count('data/dup-b.json') == 1
+
+
+def _blobs(cache):
+    return [p for p in Path(cache).rglob('*') if p.is_file() and p.parent.name == 'blobs']
+
+
+def test_release_keeps_a_blob_shared_with_an_outstanding_request(tmp_path):
+    """Review P2: per-file cleanup (audit) must not delete a blob a later request needs.
+
+    Nine files, four workers, files 1 and 9 identical: file 9 is submitted right
+    after file 1 is settled, so deleting file 1's blob then broke file 9.
+    """
+    api = SharedBlobApi(race=False)
+    api.create_repo('owner/data', private=True)
+    body = {f'data/{i}.json': f'payload-{i}'.encode() for i in range(1, 10)}
+    body['data/9.json'] = body['data/1.json']
+    sha = commit(api, body)
+    writer = make(api, tmp_path, 4)
+    requests = [(n, sha, None, False, False) for n in sorted(body)]
+    with writer._downloads(requests, tmp_path / 'wire', release=True) as fetched:
+        results = {request[0]: result() for request, result in fetched}
+    assert results == body
+    assert _blobs(tmp_path / 'wire') == []  # Each blob removed with its last user.
+    # Sequential configuration: same outcome.
+    single = make(api, tmp_path, 1)
+    with single._downloads(requests, tmp_path / 'wire-1', release=True) as fetched:
+        assert {request[0]: result() for request, result in fetched} == body
+    assert _blobs(tmp_path / 'wire-1') == []
+
+
+def test_failed_preflight_keeps_a_blob_an_earlier_request_still_reads(tmp_path, monkeypatch):
+    """A failing request's cleanup never removes the shared blob of an earlier one."""
+    api = SharedBlobApi(race=False)
+    api.create_repo('owner/data', private=True)
+    body = files(4)
+    body['data/dup-a.json'] = body['data/dup-b.json'] = b'identical-bytes'
+    sha = commit(api, body)
+    writer = make(api, tmp_path, 4)
+    landed = threading.Event()
+    fetch = api.hf_hub_download
+    def download(repo_id, filename, **kwargs):
+        try:
+            return fetch(repo_id, filename, **kwargs)
+        finally:
+            if filename == 'data/dup-a.json':
+                landed.set()
+    api.hf_hub_download = download
+    metadata = writer._metadata
+    def broken(revision, name):
+        info = metadata(revision, name)
+        if name == 'data/dup-b.json':
+            landed.wait(timeout=2)  # dup-a's blob is on disk, not yet read.
+            info = SimpleNamespace(path=info.path, size=-1, lfs=info.lfs, blob_id=None)
+        return info
+    monkeypatch.setattr(writer, '_metadata', broken)
+    requests = [(n, sha, hashlib.sha256(body[n]).hexdigest(), False, False)
+                for n in ['data/dup-a.json', 'data/dup-b.json']]
+    outcomes = {}
+    with writer._downloads(requests, tmp_path / 'wire') as fetched:
+        for request, result in fetched:
+            try:
+                outcomes[request[0]] = result()
+            except PublishError:
+                outcomes[request[0]] = 'refused'
+    assert outcomes == {'data/dup-a.json': b'identical-bytes', 'data/dup-b.json': 'refused'}
+
+
+def test_deferred_cache_hit_whose_blob_vanished_serializes_a_same_blob_request(tmp_path, monkeypatch):
+    """A queued cache hit that falls back to a transfer still blocks a concurrent duplicate."""
+    api = SharedBlobApi()
+    api.create_repo('owner/data', private=True)
+    body = files(4)
+    body['data/dup-a.json'] = body['data/dup-b.json'] = b'identical-bytes'
+    sha = commit(api, body)
+    session = VerificationSession(tmp_path / 'verified')
+    digest = hashlib.sha256(b'identical-bytes').hexdigest()
+    session.remember(('owner/data', sha, 'data/dup-a.json', digest), b'identical-bytes')
+    monkeypatch.setattr(session, '_blob', lambda *args: None)  # Present at probe, gone when settled.
+    writer = make(api, tmp_path, 4, session=session)
+    requests = [(n, sha, hashlib.sha256(body[n]).hexdigest(), False, False)
+                for n in ['data/dup-a.json', 'data/dup-b.json', *sorted(files(4))]]
+    with writer._downloads(requests, tmp_path / 'wire') as fetched:
+        results = {request[0]: result() for request, result in fetched}
+    assert results == body
+    dups = [(f, main) for f, main in api.threads if 'dup' in f]
+    # dup-a falls back on the calling thread; dup-b is never fetched concurrently with it.
+    assert dups == [('data/dup-a.json', True), ('data/dup-b.json', True)]
+
+
+def test_rate_limit_with_duplicate_content_keeps_order_and_single_transfers(tmp_path):
+    """429 drain + same-blob serialization: every file once, duplicates never overlap."""
+    api = SharedBlobApi(race=False)
+    api.create_repo('owner/data', private=True)
+    body = files(8)
+    body['data/dup-a.json'] = body['data/dup-b.json'] = b'identical-bytes'
+    sha = commit(api, body)
+    api.failures = {'data/dup-a.json': [rate_limited('0')]}
+    writer = make(api, tmp_path, 4)
+    waits = []
+    writer._sleep = waits.append
+    requests = [(n, sha, hashlib.sha256(body[n]).hexdigest(), False, False) for n in sorted(body)]
+    with writer._downloads(requests, tmp_path / 'wire') as fetched:
+        results = {request[0]: result() for request, result in fetched}
+    assert results == body and waits == [0.0]
+    assert [f for f, _ in api.threads].count('data/dup-b.json') == 1
+    assert dict(api.threads)['data/dup-b.json'] is True  # After the 429: one at a time.

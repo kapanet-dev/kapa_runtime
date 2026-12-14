@@ -356,3 +356,81 @@ def test_audit_remote_uses_fallback_metadata_for_lfs_comparison(day, monkeypatch
     report = audit_remote(settings, repo=STAGE, revision=pin, api=api)
     assert report['state'] == 'failed'
     assert [m['path'] for m in report['lfs_metadata_mismatches']] == [name]
+
+
+def _batchless_api():
+    """LfsApi whose batched metadata call fails; per-path calls still succeed."""
+    from test_verification_cache import LfsApi
+
+    class Api(LfsApi):
+        def get_paths_info(self, repo_id, paths, **kwargs):
+            if len(paths) > 1:
+                raise RuntimeError('synthetic batch metadata failure')
+            return super().get_paths_info(repo_id, paths, **kwargs)
+    return Api()
+
+
+@pytest.mark.parametrize('size', [1, 2])
+def test_forced_samples_survive_a_failed_metadata_batch(tmp_path, size):
+    """Codex P2: fallback per-path LFS metadata keeps paths eligible for sampling.
+
+    Before the fix the failed batch left every path out of the sample set while
+    the download preflight still proved them from cached bytes with the
+    per-path LFS claim: zero real transfers instead of K.
+    """
+    from test_verification_cache import commit, manifest, writer
+    api = _batchless_api()
+    api.create_repo('owner/data', private=True)
+    files = {f'data/{i:02}.json': str(i).encode() for i in range(10)}
+    first = commit(api, files)
+    old = manifest(files, first)
+    assert writer(api, tmp_path).verify(first, old, tmp_path / 'wire').passed
+    second = commit(api, files)
+    sampled = writer(api, tmp_path, samples=size)
+    api.downloads.clear()
+    assert sampled.verify(second, manifest(files, second), tmp_path / 'wire', previous_files=old['files']).passed
+    names = {name for _, revision, name in api.downloads if revision == second}
+    assert len(names) == size and names == sampled._unchanged_sample(second, set(files), 'verify')
+
+
+def test_fresh_adoption_with_a_failed_metadata_batch_still_samples(tmp_path):
+    """Adoption keeps the metadata proof and its K probes when only the batch fails."""
+    from test_verification_cache import commit, writer
+    api = _batchless_api()
+    api.create_repo('owner/data', private=True)
+    files = {f'data/{i:02}.json': str(i).encode() for i in range(10)}
+    sha = commit(api, files)
+    w = writer(api, tmp_path, samples=2)
+    api.downloads.clear()
+    assert w._verify_inventory_fresh(sha, files, tmp_path / 'wire', set(files)) is None
+    names = {name for _, revision, name in api.downloads if revision == sha}
+    assert names == w._unchanged_sample(sha, set(files), 'adopt') and len(names) == 2
+
+
+@pytest.mark.parametrize('migration', ['kapanet-dev'], indirect=True)
+def test_audit_remote_resolves_attributes_through_the_historical_alias(day):
+    """Codex Security: a digest bound only under the pre-rename ID still binds the repo."""
+    import json
+    from kapa_runtime.releases.audit import audit_remote
+    settings, api = day
+    assert publish_batch(settings, job_id='day', api=api)['state'] == 'published'
+    stage = 'kapanet-dev/data-staging'
+    pin = final_state(settings, api)[stage]
+    assert '.gitattributes' not in api.history[(stage, pin)]
+    with StateStore(settings.state_db) as store:
+        store._connection.execute('DELETE FROM repository_evidence WHERE repo_id=?', (stage,))
+        store._connection.execute('INSERT OR REPLACE INTO repository_evidence VALUES (?,?)',
+                                  ('pacappkor/data-staging', json.dumps({'gitattributes_sha256': 'a' * 64})))
+    report = audit_remote(settings, repo=stage, revision=pin, api=api)
+    assert report['state'] == 'failed' and report['missing_paths'] == ['.gitattributes']
+    # The two IDs disagreeing is refused, not resolved by picking one.
+    with StateStore(settings.state_db) as store:
+        store._connection.execute('INSERT OR REPLACE INTO repository_evidence VALUES (?,?)',
+                                  (stage, json.dumps({'gitattributes_sha256': None})))
+    with pytest.raises(a.p.PipelineError, match='audit_attributes_evidence_conflict'):
+        audit_remote(settings, repo=stage, revision=pin, api=api)
+    # No evidence under either ID: the audit fails closed instead of skipping.
+    with StateStore(settings.state_db) as store:
+        store._connection.execute('DELETE FROM repository_evidence')
+    report = audit_remote(settings, repo=stage, revision=pin, api=api)
+    assert report['state'] == 'failed' and report['gitattributes'] == 'unbound'

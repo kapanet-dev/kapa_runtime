@@ -80,7 +80,9 @@ An independent integrity review of the cutover candidate `f426f2f` found:
    `cache/remote-audit/<repo>@<sha>.sqlite`. Progress is kept only for an
    interrupted cycle; a completed cycle is followed by a new full cycle. v1/v2
    inventories are resolved from their partition shards, a ledger-bound
-   `.gitattributes` digest makes that file required, and the per-path metadata
+   `.gitattributes` digest (resolved under the repository ID and its pre-rename
+   alias as one repository; conflicting, malformed or missing evidence fails
+   closed) makes that file required, and the per-path metadata
    a download falls back to is the one compared (malformed LFS metadata is a
    finding, never "no LFS"). The RUNBOOK schedules it weekly for
    the live pins and monthly for older served revisions.
@@ -90,7 +92,28 @@ An independent integrity review of the cutover candidate `f426f2f` found:
    submitted to a worker; it is transferred on the calling thread when settled,
    after the earlier read. A rate-limited file now gets at most
    `RATE_LIMIT_RETRIES = 2` retries (three attempts).
-7. **Documentation (F5).** ADR-0016 item 2 now says the parent listing may come
+7. **Interactions of sampling, metadata fallback, cache hits, shared blobs and
+   cleanup (Codex re-review).** One rule each, so the paths stay consistent:
+   - *Fallback metadata is kept.* When the batched metadata read fails or is
+     incomplete, the per-path entry a download falls back to is stored in the
+     writer's per-commit metadata (`_metadata`, `_ensure_metadata`). Adoption,
+     `verify` sampling, blob identity and the audit's LFS comparison therefore
+     use the same entry, and a fallback LFS proof can never serve cached bytes
+     for a path that was excluded from the K forced samples.
+   - *Shared blobs are removed by their last user.* Every cleanup inside the
+     pool (failed preflight, failed read, `release=True`) keeps a blob that an
+     outstanding prepared request shares; only that path's own snapshot entry
+     goes. `release=True` (used by `audit-remote`) cleans each file inside the
+     pool right after its bytes are read and before any later same-blob request
+     is submitted, instead of leaving cleanup to the caller after a later
+     duplicate may already be in flight.
+   - *Cache hits that vanish and 429 drains keep the serialization.* A queued
+     cache hit whose blob disappears falls back to a transfer on the calling
+     thread, and a cancelled (rate-limited) transfer does the same; in both
+     cases a same-blob request was never submitted concurrently.
+   `state_bundle.py` also calls `_clean_download`, but sequentially and outside
+   the pool, so it is unaffected (and it is outside this change).
+8. **Documentation (F5).** ADR-0016 item 2 now says the parent listing may come
    from the per-commit cache and the head CAS is the guard; the RUNBOOK states
    the resume exception (persisted download receipts) and the revocation above.
 
@@ -122,4 +145,8 @@ receipt revocation; samples spent only on LFS-proven paths and varied by
 purpose; `audit-remote` pass, confirmed mismatch, forged-metadata report,
 interrupt/resume, read-only and CLI exit codes. `tests/test_parallel_fetch.py`:
 duplicate-content files under the pool (fails before the fix), bounded 429
-retries. Updated sample ranking in `tests/test_layout_s_resume.py`.
+retries, per-file release with files 1 and 9 identical under four workers, a
+failed preflight that must keep an earlier request's shared blob, a vanished
+queued cache hit beside a same-blob request, and a 429 drain with duplicates.
+Forced samples and fresh adoption with a failed metadata batch (fail before the
+fix) are in `tests/test_layout_s_integrity_review.py`. Updated sample ranking in `tests/test_layout_s_resume.py`.

@@ -20,8 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from .hf import PublishError, _clean_download, _download_info, download_bytes
-from .manifest import SHA, manifest_digest, relative_path, same_historical_hf_repo_id
+from .hf import PublishError, download_bytes
+from .manifest import SHA, historical_hf_repo_alias, manifest_digest, relative_path, same_historical_hf_repo_id
 
 _DDL = ('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
         'CREATE TABLE IF NOT EXISTS audited (path TEXT PRIMARY KEY, expected TEXT NOT NULL, '
@@ -68,6 +68,31 @@ def _inventory(m, loader):
     return result
 
 
+UNBOUND = object()
+
+
+def _bound_attributes(store, repo):
+    """The ledger's ``.gitattributes`` digest for ``repo``, old and new IDs as one repository.
+
+    Returns the 64-hex digest, None for a bound confirmed absence, or UNBOUND
+    when neither ID has evidence. Malformed or conflicting evidence refuses
+    (fail closed), exactly as ``bind_repository_attributes`` treats both IDs.
+    """
+    from .. import pipeline as p
+    alias = historical_hf_repo_alias(repo)
+    found = set()
+    for identifier in (repo,) if alias is None else (repo, alias):
+        evidence = store.repository_evidence(identifier)
+        if evidence is None:
+            continue
+        digest = evidence.get('gitattributes_sha256', UNBOUND) if isinstance(evidence, dict) else UNBOUND
+        p._require(digest is None or isinstance(digest, str) and re.fullmatch('[0-9a-f]{64}', digest),
+                   'audit_attributes_evidence_invalid')
+        found.add(digest)
+    p._require(len(found) <= 1, 'audit_attributes_evidence_conflict')
+    return found.pop() if found else UNBOUND
+
+
 INVALID_LFS = 'invalid-lfs-metadata'
 
 
@@ -98,8 +123,10 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     # so a long audit does not block the daily writer.
     with StateStore(settings.state_db) as store:
         m = _trusted_manifest(settings, store, repo, revision, release_id)
-        evidence = store.repository_evidence(repo) or {}
-    attributes = evidence.get('gitattributes_sha256') if isinstance(evidence, dict) else None
+        bound = _bound_attributes(store, repo)
+    # A published repository always has bound attributes evidence (digest or
+    # confirmed absence). Missing evidence is a finding, never a silent skip.
+    attributes = None if bound is UNBOUND else bound
     writer = p._publisher(settings, api, staging=roles[repo], read_only=True)
     p._require(writer.repo_id == repo, 'publication_target_changed')
     writer.verification_session = None  # Every file is transferred; no receipts or blobs reused.
@@ -151,21 +178,17 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
         done = {row[0] for row in connection.execute('SELECT path, expected FROM audited').fetchall()
                 if row[0] in targets and (targets[row[0]] or '') == row[1]}
         pending = [name for name in remote if name not in done]
-        writer._prefetch_metadata(revision, pending)
+        # Batched metadata, and a kept per-path entry for any path the batch left
+        # out: the download and the LFS comparison use the same entry.
+        writer._ensure_metadata(revision, pending)
         cache = Path(hub) / 'files'
         cache.mkdir(parents=True, exist_ok=True)
         unreadable, inconsistent = [], []
-        for name in pending:
-            if (revision, name) not in writer._path_infos:
-                # Batched metadata failed or was incomplete: take the per-path
-                # entry here, keep it, and let the download use the same entry.
-                try:
-                    writer._path_infos[(revision, name)] = _download_info(
-                        writer.api, repo, name, revision=revision, token=writer._read_token)
-                except Exception:
-                    unreadable.append(name)
+        unreadable.extend(name for name in pending if (revision, name) not in writer._path_infos)
         requests = [(name, revision, None, False, False) for name in pending if name not in unreadable]
-        with writer._downloads(requests, cache) as fetched:
+        # release=True: each file's cache entry goes once read; a blob shared by
+        # identical files stays until its last outstanding request (ADR-0017).
+        with writer._downloads(requests, cache, release=True) as fetched:
             for (name, *_), result in fetched:
                 info = writer._path_infos.get((revision, name))
                 try:
@@ -173,8 +196,6 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
                 except Exception:
                     unreadable.append(name)
                     continue
-                finally:
-                    _clean_download(cache.resolve(), repo, revision, name, info, None)
                 actual = hashlib.sha256(payload).hexdigest()
                 want = targets[name]
                 if want is not None and actual != want:
@@ -206,12 +227,14 @@ def audit_remote(settings, *, repo, revision, release_id=None, restart=False, ap
     metadata = [dict(path=n, lfs_sha256=o, actual_sha256=a) for n, _, a, o in rows
                 if n in listed and o is not None and o != a]
     missing = sorted(set(expected) - listed)
-    unlisted = sorted(n for n in remote if n not in expected and n != '.gitattributes')
+    # A bound absence makes a present .gitattributes unlisted; only unbound
+    # evidence (itself a failure) leaves it unclassified.
+    unlisted = sorted(n for n in remote if n not in expected and not (n == '.gitattributes' and bound is UNBOUND))
     findings = dict(mismatches=mismatches, lfs_metadata_mismatches=metadata, missing_paths=missing,
                     unlisted_paths=unlisted, unreadable_paths=sorted(unreadable),
                     inconsistent_reads=sorted(inconsistent),
-                    gitattributes='unbound' if '.gitattributes' in listed and attributes is None else 'checked')
-    failed = mismatches or metadata or missing or unlisted
+                    gitattributes='unbound' if bound is UNBOUND else 'checked')
+    failed = mismatches or metadata or missing or unlisted or bound is UNBOUND
     # 'partial' (exit 1): rerun the same command; hashed files are not read again.
     state = 'failed' if failed else 'partial' if unreadable or inconsistent else 'passed'
     return dict(state=state, repo_id=repo, commit_sha=revision, release_id=m['release_id'],

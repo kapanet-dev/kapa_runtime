@@ -1139,8 +1139,12 @@ uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-d
   A hash difference is reported only after an independent re-download agrees.
   When batched metadata fails, the per-path metadata used by the download is the
   one compared; malformed LFS metadata is reported, never stored as "no LFS".
-  When the ledger binds a `.gitattributes` digest, the file is required and
-  compared with it.
+  The ledger's `.gitattributes` evidence is read under the repository ID and its
+  pre-rename alias (`pacappkor/…` ↔ `kapanet-dev/…`) as one repository: a bound
+  digest makes the file required, a bound absence makes a present file
+  unlisted, conflicting or malformed evidence refuses
+  (`audit_attributes_evidence_conflict`/`_invalid`), and no evidence at all
+  fails the audit (`gitattributes: unbound`).
 - It never writes to the Hub or the state ledger. The ledger is opened only to
   resolve the trusted manifest, so a long audit does not block the daily writer.
 - Interrupt-safe: progress is kept in `cache/remote-audit/<repo>@<sha>.sqlite`.
