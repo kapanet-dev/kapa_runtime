@@ -5,7 +5,7 @@
 >
 > **주의:** 신뢰 가정은 ADR-0011 3항과 같다. 메타데이터가 없거나 어긋나면 기존 전체 바이트 비교로 돌아가며 결과 코드와 수리 동작은 바뀌지 않는다. 운영 전환 승인이 아니다.
 
-**Status:** Implemented; independent review and supervised rollout pending
+**Status:** Implemented; amended by [ADR-0017](0017-integrity-review-repair-evidence.md); supervised rollout pending
 
 **Date:** 2026-12-12
 
