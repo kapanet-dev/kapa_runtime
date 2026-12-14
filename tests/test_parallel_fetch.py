@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Publish-speedup PR3 (ADR-0016 item 9): bounded fetch-only download workers."""
 import hashlib
+import os
+from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
@@ -173,13 +175,15 @@ def test_rate_limit_retries_are_bounded(tmp_path):
     writer._sleep = waits.append
     report = writer.verify(sha, manifest(body, sha), tmp_path / 'wire')
     assert report.errors == ('file_verification_failed',)
-    assert waits == [1.0] * (hf.RATE_LIMIT_RETRIES + 1)
+    # ADR-0016 item 9: a rate-limited file is retried at most twice (three attempts).
+    assert waits == [1.0] * hf.RATE_LIMIT_RETRIES == [1.0, 1.0]
+    assert [name for name, _, _ in api.calls].count('data/01.json') == hf.RATE_LIMIT_RETRIES + 1
     api.failures = {'data/01.json': [rate_limited('600')]}
     writer = make(api, tmp_path, 4)
     writer._sleep = waits.append
     # A wait longer than the bounded Retry-After policy stops, never sleeps.
     assert writer.verify(sha, manifest(body, sha), tmp_path / 'wire-2').errors == ('file_verification_failed',)
-    assert waits == [1.0] * (hf.RATE_LIMIT_RETRIES + 1)
+    assert waits == [1.0] * hf.RATE_LIMIT_RETRIES
 
 
 def test_rate_limit_drains_running_transfers_before_retrying(tmp_path):
@@ -236,3 +240,59 @@ def test_queued_cache_hits_are_loaded_only_when_settled(tmp_path, monkeypatch):
             peak = max(peak, len(loads) - index)
             assert result() == body[name]
     assert peak <= 1 and len(loads) == 24 and not api.calls
+
+
+class SharedBlobApi(LfsApi):
+    """HF cache layout: identical bytes share ``blobs/<sha256>``; force_download replaces it."""
+
+    def __init__(self):
+        super().__init__()
+        self.go, self.replaced = threading.Event(), threading.Event()
+        self.lock = threading.Lock()
+        self.fetched = {}
+
+    def hf_hub_download(self, repo_id, filename, *, revision, cache_dir, **kwargs):
+        body = self.history[(repo_id, revision)][filename]
+        digest = hashlib.sha256(body).hexdigest()
+        with self.lock:
+            self.downloads.append((repo_id, revision, filename))
+            count = self.fetched[digest] = self.fetched.get(digest, 0) + 1
+        blobs = Path(cache_dir) / 'blobs'
+        blobs.mkdir(parents=True, exist_ok=True)
+        if count > 1:
+            # Let a concurrent duplicate land while the first copy is being read.
+            self.go.wait(timeout=1)
+        partial = blobs / (digest + f'.{threading.get_ident()}.incomplete')
+        partial.write_bytes(body)
+        os.replace(partial, blobs / digest)
+        if count > 1:
+            self.replaced.set()
+        return str(blobs / digest)
+
+
+def test_duplicate_content_files_do_not_race_on_a_shared_cache_blob(tmp_path, monkeypatch):
+    """Review F4: two tree files with identical bytes under the pool."""
+    api = SharedBlobApi()
+    api.create_repo('owner/data', private=True)
+    body = files(6)
+    body['data/dup-a.json'] = body['data/dup-b.json'] = b'identical-bytes'
+    sha = commit(api, body)
+    fdopen = hf.os.fdopen
+    first = []
+    def reading(*args, **kwargs):
+        stream = fdopen(*args, **kwargs)
+        if not first:
+            first.append(True)
+            api.go.set()
+            api.replaced.wait(timeout=1)  # Before the fix the duplicate replaced the blob here.
+        return stream
+    monkeypatch.setattr(hf.os, 'fdopen', reading)
+    writer = make(api, tmp_path, 4)
+    names = sorted(body)
+    # The first read must be one of the duplicates for the race to apply.
+    requests = [(n, sha, hashlib.sha256(body[n]).hexdigest(), False, False)
+                for n in ['data/dup-a.json', 'data/dup-b.json', *[n for n in names if 'dup' not in n]]]
+    with writer._downloads(requests, tmp_path / 'wire') as fetched:
+        results = {request[0]: result() for request, result in fetched}
+    assert results == body
+    assert [f for _, _, f in api.downloads].count('data/dup-b.json') == 1

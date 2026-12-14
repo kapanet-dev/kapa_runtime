@@ -251,6 +251,17 @@ def _download_preflight(info, repo_id, name, *, revision, expected_sha256=None,
     return size, key, None
 
 
+def _blob_identity(info, digest, revision, name):
+    """The HF cache blob a transfer writes: LFS SHA-256, else git blob id, else the request."""
+    lfs = getattr(info, 'lfs', None)
+    oid = lfs.get('sha256') if isinstance(lfs, dict) else getattr(lfs, 'sha256', None)
+    blob = getattr(info, 'blob_id', None)
+    for value in (oid, blob, digest):
+        if isinstance(value, str) and value:
+            return value
+    return (revision, name)
+
+
 def _download_fetch(api, repo_id, name, *, revision, cache_dir, token):
     """The network transfer alone; safe on a worker (no hashing, no ledger)."""
     return api.hf_hub_download(repo_id, name, repo_type="dataset", revision=revision,
@@ -641,10 +652,14 @@ class _HubWriter:
                     item['info'], self.repo_id, name, revision=revision, expected_sha256=digest,
                     verification_session=self.verification_session, unchanged=unchanged,
                     _force_download=full, _probe=True)
-                item.update(size=size, key=key)
+                item.update(size=size, key=key, blob=_blob_identity(item['info'], digest, revision, name))
                 if cached is not None:
                     item['deferred'] = True
-                elif state['workers'] > 1:
+                elif state['workers'] > 1 and not any(other.get('blob') == item['blob'] for other in pending):
+                    # Identical bytes share one HF cache blob. A second concurrent
+                    # force_download would replace it while an earlier request is
+                    # read ("Download changed during read"), so a same-blob request
+                    # is transferred only when settled, after the earlier read.
                     # The worker sees this thread's metering context, nothing else.
                     item['future'] = pool.submit(contextvars.copy_context().run, _download_fetch,
                         self.api, self.repo_id, name, revision=revision, cache_dir=cache_dir,
@@ -698,6 +713,7 @@ class _HubWriter:
     def _transfer(self, item, cache_dir, pending, state):
         name, revision = item['request'][:2]
         future = item.pop('future', None)
+        retries = 0  # A rate-limited file is retried at most RATE_LIMIT_RETRIES times.
         if future is not None:
             try:
                 return future.result()
@@ -707,14 +723,16 @@ class _HubWriter:
                 if _status(exc) != 429:
                     raise
                 self._throttle(exc, pending, state)
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+                retries = 1
+        while True:
             try:
                 return _download_fetch(self.api, self.repo_id, name, revision=revision,
                                        cache_dir=cache_dir, token=self._read_token)
             except Exception as exc:
-                if _status(exc) != 429 or attempt == RATE_LIMIT_RETRIES:
+                if _status(exc) != 429 or retries >= RATE_LIMIT_RETRIES:
                     raise
                 self._throttle(exc, pending, state)
+                retries += 1
 
     def _throttle(self, exc, pending, state):
         """Rate limited: no new parallel transfers; wait as the Hub asks.
