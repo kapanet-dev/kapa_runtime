@@ -15,11 +15,39 @@ from kapa_runtime.storage.parquet import _safe_path
 # cards; the rest reproduce already-published cards byte-exactly for recovery and
 # verification. No other template is eligible for recovery.
 CARD_EDITIONS = (
+    # Enriched card: YAML pretty_name/tags/size_categories, audience, integrity, citation,
+    # related datasets and issue links; peer facts come only from build inputs.
+    {"namespace": "kapanet-dev", "enriched": True},
     {"namespace": "kapanet-dev"},  # organization named KAPANET-DEV in the license scope
     {"namespace": "kapanet-dev", "license_scope": LICENSE_SCOPE_KAPA},  # published before the KAPANET-DEV wording
     {"namespace": "kapanet-dev", "legacy_license": True},
     {"namespace": "pacappkor", "legacy_license": True},
 )
+
+
+ISSUES_URL = "https://github.com/kapanet-dev/kapa_runtime/issues"
+CARD_TAGS = ("real-estate", "korea", "appraisal", "statistics")
+
+
+def size_category(rows: int) -> str:
+    """Hugging Face ``size_categories`` bucket for a total row count."""
+    if type(rows) is not int or rows < 0:
+        raise ValueError("expected a non-negative row count")
+    names = ("1K", "10K", "100K", "1M", "10M", "100M", "1B", "10B", "100B", "1T")
+    if rows < 1000:
+        return "n<1K"
+    bound = 1000
+    for low, high in zip(names, names[1:]):
+        if rows < bound * 10:
+            return f"{low}<n<{high}"
+        bound *= 10
+    return "n>1T"
+
+
+def card_front_matter(pretty_name: str, rows: int) -> str:
+    """YAML lines shared by the enriched stats cards (inserted before ``configs:``)."""
+    tags = "".join(f"- {tag}\n" for tag in CARD_TAGS)
+    return f'pretty_name: "{pretty_name}"\ntags:\n{tags}size_categories:\n- {size_category(rows)}\n'
 
 
 def read_existing_card(root: Path) -> bytes | None:

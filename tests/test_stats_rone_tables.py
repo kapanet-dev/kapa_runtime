@@ -667,6 +667,10 @@ def test_rate_table_with_reviewed_basis_header_stays_a_rate(tmp_path, monkeypatc
     readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
     assert (f"`{RATE.lower()}`: 원표 머리말에 지수 기준이 표기되어 있으나(`{RATE_BASIS_HEADER}`) "
             "항목 단위가 %여서 비율로 취급한다.") in readme
+    assert "## 무결성 확인(해시)" in readme  # the enriched edition keeps the per-table header notes
+    old = edition3_still_verifies(tmp_path / "out", lambda: b.build(weekly_raw, tmp_path / "out", verify=True,
+                                                                     tables_raw=tmp_path / "tables"))
+    assert "항목 단위가 %여서 비율로 취급한다." in old and "## 무결성 확인(해시)" not in old
 
 
 def test_index_table_without_header_only_when_reviewed(tmp_path, monkeypatch):
@@ -685,6 +689,10 @@ def test_index_table_without_header_only_when_reviewed(tmp_path, monkeypatch):
     assert meta["basis_missing"] is True and meta["basis_raw"] == {"MM": None}
     readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
     assert "원표 머리말 없음(기준 미표기)" in readme and "같은 표·같은 계열 안에서 지수의 비율로만 비교" in readme
+    assert "## 무결성 확인(해시)" in readme
+    old = edition3_still_verifies(tmp_path / "out", lambda: b.build(weekly_raw, tmp_path / "out", verify=True,
+                                                                     tables_raw=tmp_path / "tables"))
+    assert "원표 머리말 없음(기준 미표기)" in old and "## 무결성 확인(해시)" not in old
 
 
 def test_officetel_style_index_header_fills_the_basis(tmp_path):
@@ -698,3 +706,43 @@ def test_officetel_style_index_header_fills_the_basis(tmp_path):
         OFFICETEL_INDEX_HEADER, "2023.12.", Decimal("100"))
     readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
     assert "원표 머리말과 항목 단위가 맞지 않는 표" not in readme
+
+
+def test_new_tables_builds_are_enriched_and_edition_3_still_verifies_and_recovers(tmp_path):
+    from test_stats_rone_land import swap_card
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    out = tmp_path / "out"
+    b.build(weekly_raw, out, tables_raw=tmp_path / "tables")
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert DatasetCard(readme).data.tags == ["real-estate", "korea", "appraisal", "statistics"]
+    for phrase in ("## 대상과 용도", "## 무결성 확인(해시)", "## 인용", "## 이름이 확인되지 않은 분류 다루기",
+                   "가격지수·동향·거래량 표 합계", "| `value_kind` | string | 가격지수·동향·거래량 |", "## 갱신 주기와 다음 판"):
+        assert phrase in readme, phrase
+    assert "land_zoning" not in readme and "daily-20261130-2021" not in readme
+
+    pinned_card = swap_card(out, edition3_card)
+    b.build(weekly_raw, out, verify=True, tables_raw=tmp_path / "tables")
+    sha, committed = "d" * 40, {}
+
+    def commit(repo, files, *, parent_commit):
+        committed.update(files)
+        return "e" * 40
+
+    card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (out / p).read_bytes(), commit=commit)
+    assert committed["README.md"] == pinned_card(sha)
+
+
+def edition3_card(tables, release_id, weeks, revision):
+    return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
+                  tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[1])
+
+
+def edition3_still_verifies(out, verify):
+    """Swap in the pre-enrichment edition-3 card; verify must still accept it. Returns that card's text."""
+    from test_stats_rone_land import swap_card
+
+    swap_card(out, edition3_card)
+    verify()
+    return (out / "README.md").read_text(encoding="utf-8")

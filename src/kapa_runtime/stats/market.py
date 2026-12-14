@@ -24,7 +24,10 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 import pyarrow.parquet as pq
 
 from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO
-from .common import CARD_EDITIONS, UnsupportedReleaseSchema, checked_path, full_sha, read_existing_card, verify_tree
+from .common import (
+    CARD_EDITIONS, ISSUES_URL, UnsupportedReleaseSchema, card_front_matter, checked_path, full_sha, read_existing_card,
+    verify_tree,
+)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
@@ -405,7 +408,8 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
         }
         last = max(m for m, d, k in cov["declared"])
         args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
-        card = readme_bytes(*args, card_data_revision)
+        # New cards use the newest edition; verify may match any published edition byte-exactly.
+        card = readme_bytes(*args, card_data_revision, **CARD_EDITIONS[0])
         if original_card is not None and card != original_card:
             for edition in CARD_EDITIONS[1:]:
                 candidate = readme_bytes(*args, card_data_revision, **edition)
@@ -497,7 +501,7 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE):
+           license_scope=LICENSE_SCOPE, enriched=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -519,7 +523,9 @@ def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
     license_field = "" if legacy_license else f"{LICENSE_METADATA}\n"
     notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
     license_section = "" if legacy_license else f"## 라이선스\n\n{license_scope}\n{MOLIT_TERMS}\n\n"
-    return f"""---
+    if enriched and legacy_license:
+        raise ValueError("The enriched card needs the current license text")
+    text = f"""---
 language: [ko]
 {license_field}configs:
 - config_name: sale
@@ -598,6 +604,164 @@ language: [ko]
 
 아직 누적 중인 데이터다. 이 파일을 서울 전체 기간의 전수 통계로 해석하지 않는다. 구·월마다 수집 시점이 다를 수 있고, 최신 월은 신고·해제 반영에 따라 바뀔 수 있다.
 """
+    if enriched:
+        text = enrich_card(text, sha, release, selected, table_counts, coverage_end, revision, comparison,
+                           card_data_revision is not None, namespace)
+    return text
+
+
+def _once(text, old, new):
+    require(text.count(old) == 1, "Card template anchor missing or repeated")
+    return text.replace(old, new)
+
+
+def _block(text, start, end, new):
+    """Replace ``start`` up to (not including) ``end``; both anchors must be unique."""
+    require(text.count(start) == 1 and text.count(end) == 1, "Card template anchor missing or repeated")
+    a, b = text.index(start), text.index(end)
+    require(a < b, "Card template anchors out of order")
+    return text[:a] + new + text[b:]
+
+
+def _fill(template, **values):
+    for name, value in values.items():
+        template = template.replace(f"@{name}@", value)
+    require("@" not in template.replace("@ `", ""), "Unfilled card placeholder")
+    return template
+
+
+MARKET_AUDIENCE = """## 대상과 용도
+
+- **대상:** 서울 아파트 시장의 구·월 단위 흐름을 빠르게 확인하려는 감정평가 실무자, 감정평가사 수험생, 연구자.
+- **쓰기 좋은 곳:** 감정평가서·의견서의 시장 동향 설명(거래량·중위가 추이), 사례를 고르기 전 구·월별 거래 밀도 확인, 개별 거래 자료(`kapa-market-data`)를 읽기 전의 개관.
+- **쓰지 않을 곳:** 개별 물건의 가액 결론, 거래사례비교법의 사례 대용, 토지의 시점수정(지가변동률은 `rone-stats`), 법령·실무기준 적용의 근거. 비공식 파생 통계이며 법적 검증을 대신하지 않는다.
+
+## 데이터 비교
+
+이 카드는 다른 데이터셋의 판을 고정하지 않는다. 아래 원본 행은 이 판을 만들 때 실제로 읽은 원본 매니페스트에서 생성했고, 나머지는 각 카드로 안내한다.
+
+| 자료 | 한 행 · 지역 | 단위 | 이 판과의 관계 | 갱신 방식 |
+|---|---|---|---|---|
+| [개별 거래 · kapa-market-data](https://huggingface.co/datasets/@NS@/kapa-market-data/tree/@SHA@) | 서울 아파트 매매·전월세 신고 1건(매매 해제 포함) | 거래금액·보증금: 원, 월세액: 원/월, 면적: ㎡ | **이 요약의 원본 판** `@RELEASE@`(커밋 `@SHORT@`): 매니페스트가 선택한 계약월 @SOURCE_SCOPE@. 원본은 이후 릴리스에서 계속 누적되므로 최신 범위는 [그 카드](https://huggingface.co/datasets/@NS@/kapa-market-data)에서 확인 | 수집한 관측을 누적하고 릴리스마다 선택분 갱신 |
+| [구·월 요약 · kapa-market-stats](https://huggingface.co/datasets/@NS@/kapa-market-stats/tree/@REVISION@) (이 데이터셋) | 서울 자치구 × 계약월(매매·전월세 별도 표) | 건, 만원, 만원/㎡, 만원/월 | 원본 `@RELEASE@`: @COMPARISON@. 최신 월(@END@)은 잠정이며 **0건 ≠ 거래 없음** | 고정한 원본 판본에서 재집계할 때 수동 갱신 |
+| [주간 아파트 지수 · rone-stats](https://huggingface.co/datasets/@NS@/rone-stats) (`sale`·`jeonse`) | 전국 또는 서울 × 조사 주차 | 아파트 가격지수(기준시점 = 100, 기준은 그 판의 `base_period`) | 수록 주차·기준시점은 [rone-stats 카드](https://huggingface.co/datasets/@NS@/rone-stats)와 그 판의 `manifests/release.json`에서 확인. **토지 지가변동률이 아니므로 시점수정에 대체 금지** | 한국부동산원 주간 공표값을 수동 갱신 |
+| [월간 지가변동률 · rone-stats](https://huggingface.co/datasets/@NS@/rone-stats/viewer/land_zoning/train) (`land_region`·`land_zoning`·`land_use`) | 지역 × 월, 지역 × 용도지역 또는 이용상황 × 월 | % (전월 대비 변동률, 지수 아님) | 토지 시점수정에 쓰는 자료. 수록 기간은 rone-stats 카드에서 확인 | 한국부동산원 월간 공표값을 수동 갱신 |
+
+"""
+
+MARKET_INDEX_BULLET = ("- **주간 아파트 가격지수는 토지 지가변동률이 아니다.** `rone-stats`의 `sale`·`jeonse`는 기준시점을 100으로 둔 "
+                       "지수 수준이지, 가격(원)이나 주간 변동률(%)이 아니다. 토지의 시점수정에 이 지수나 이 요약의 중위가 변화를 "
+                       "대신 쓰지 않는다. 거래 한 건, 구·월 중위가 또는 지역 지수를 개별 물건의 시가로 전용하지 않는다. "
+                       "이 자료는 법적 정확성이나 가격 판단의 타당성을 보증하지 않는다.")
+
+MARKET_DUCKDB = """**DuckDB가 있는 경우** — 강남구(`11680`)의 관측 상태와 매매 요약을 함께 읽는다(https 읽기는 `httpfs` 확장을 쓴다).
+
+```sql
+SELECT c.year_month, c.gu_name, c.sale_status, s.sale_count, s.price_median_manwon
+FROM read_csv('@BASE@coverage.csv', types = {'year_month': 'VARCHAR', 'lawd_code': 'VARCHAR'}) AS c
+LEFT JOIN read_csv('@BASE@monthly_gu_sale.csv', types = {'year_month': 'VARCHAR', 'lawd_code': 'VARCHAR'}) AS s
+  USING (year_month, lawd_code, gu_name)
+WHERE c.lawd_code = '11680' AND c.sale_status <> 'not_in_manifest'
+ORDER BY c.year_month;
+```
+
+"""
+
+MARKET_TIME_ADJUSTMENT = """>
+> **시점수정은 이 자료로 하지 않는다.** 공시지가기준법의 시점수정은 「감정평가에 관한 규칙」 제14조 제2항 제2호에 따라 지가변동률을 적용한다. 비교표준지가 있는 시·군·구의 같은 용도지역 지가변동률은 [`rone-stats`의 `land_zoning`](https://huggingface.co/datasets/@NS@/rone-stats/viewer/land_zoning/train)에 있다. 이 요약의 중위가 변화나 주간 아파트 지수로 대신하지 않으며, 적용 전에 기준시점에 적용되는 조문과 감정평가 실무기준 원문을 확인한다.
+"""
+
+MARKET_TAIL = r"""
+## 무결성 확인(해시)
+
+게시된 파일이 그대로인지, 집계에 쓴 원본이 고정 판과 같은지 확인한다. `rev`에는 아래 `인용`의 커밋 SHA를 넣는다.
+
+1. **이 데이터셋의 파일:** CSV·`provenance.json`·`README.md`는 일반 Git 파일이다. HF 트리 API가 주는 `blob_id`(Git blob SHA-1)와 내려받은 바이트의 Git blob 해시를 대조한다(`git hash-object --no-filters <파일>`과 같다). LFS/Xet 파일이면 `lfs.sha256`과 SHA-256을 대조한다.
+2. **원본 거래 파일:** `provenance.json`의 `source_revision`(이 판은 `@SHA@`)과 `files[].sha256`을 `@NS@/kapa-market-data`의 LFS/Xet SHA-256 메타데이터와 대조한다. 원본 Parquet를 내려받지 않아도 된다.
+3. **재현:** [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime)의 `kapa-runtime stats market-verify --revision @SHA@ --output-dir <받은 디렉터리>`는 같은 원본에서 다시 집계해 모든 파일을 바이트 단위로 비교한다. 카드에 데이터 커밋이 고정된 판이면 `--card-data-revision <그 데이터 커밋>`을 붙인다([docs/STATS.md](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/STATS.md)).
+
+```python
+import hashlib, json
+from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub.hf_api import RepoFile
+
+api, rev = HfApi(), "@REV_HINT@"
+stats, source = "@NS@/kapa-market-stats", "@NS@/kapa-market-data"
+
+def read(repo, path, revision):
+    with open(hf_hub_download(repo, path, repo_type="dataset", revision=revision), "rb") as f:
+        return f.read()
+
+for info in api.list_repo_tree(stats, revision=rev, repo_type="dataset", expand=True):
+    if isinstance(info, RepoFile):
+        data = read(stats, info.path, rev)
+        if info.lfs is not None:
+            assert hashlib.sha256(data).hexdigest() == info.lfs.sha256, info.path
+        else:
+            assert hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == info.blob_id, info.path
+
+prov = json.loads(read(stats, "provenance.json", rev))
+want = {f["path"]: f["sha256"] for f in prov["files"]}
+paths = sorted(want)
+for i in range(0, len(paths), 100):
+    for info in api.get_paths_info(source, paths[i:i + 100], repo_type="dataset", revision=prov["source_revision"]):
+        got = info.lfs.sha256 if info.lfs is not None else hashlib.sha256(
+            read(source, info.path, prov["source_revision"])).hexdigest()
+        assert got == want[info.path], info.path
+print("ok:", len(want), "source files")
+```
+
+## 인용
+
+> KAPANET-DEV. *서울 아파트 매매·전월세 월별 실거래 요약*(`@NS@/kapa-market-stats`, 비공식 파생 통계). Hugging Face 데이터셋, 리비전 `@REV_HINT@`. 원본: `@NS@/kapa-market-data` 릴리스 `@RELEASE@`(커밋 `@SHA@`), 국토교통부 실거래가 공개시스템. https://huggingface.co/datasets/@NS@/kapa-market-stats/tree/@REV_HINT@ · 조회일: {직접 읽은 날짜, KST}.
+
+- 리비전은 `main`이 아닌 40자리 커밋 SHA로 적는다. @REV_NOTE@
+- 같은 SHA를 `revision=`으로 주면(`hf_hub_download`, `datasets.load_dataset(..., revision=...)`, 위 `resolve/<SHA>/` 링크) 같은 바이트를 다시 얻는다.
+- 수치를 인용할 때는 위 `실무에서 인용할 때`처럼 파일·구·월·단위·관측 상태와 수집일을 함께 적는다.
+
+## 관련 데이터셋
+
+- [`@NS@/kapa-market-data`](https://huggingface.co/datasets/@NS@/kapa-market-data) — 이 요약의 원본인 개별 거래(신고 1건 = 1행). 이 판이 읽은 원본은 커밋 `@SHA@`, 릴리스 `@RELEASE@`다.
+- [`@NS@/rone-stats`](https://huggingface.co/datasets/@NS@/rone-stats) — 한국부동산원 R-ONE 주간 아파트 가격지수와 월간 지가변동률(`land_zoning` 등) 등 공표 통계의 형식 변환본. 수록 범위는 그 카드에서 확인한다.
+
+## 갱신 주기
+
+- 자동·예약 갱신은 없다. 원본 `kapa-market-data`의 새 릴리스를 고정해 다시 집계할 때만 새 판을 게시하며, 정해진 다음 갱신일은 없다.
+- 이 판의 마지막 선언 계약월은 @END@이고 잠정이다. 다음 판에서 같은 구·월의 수치가 바뀔 수 있으므로 커밋 SHA를 함께 인용한다.
+- 새 판은 데이터셋 페이지의 커밋 이력(*Files and versions → History*)에서 확인한다.
+
+## 문의·오류 신고
+
+수치·카드 문구·출처 표시의 오류는 [kapa_runtime 이슈](@ISSUES@)에 데이터셋 ID, 커밋 SHA, 파일과 구·월을 적어 알려 준다. 원천 실거래 신고 내용의 정정은 국토교통부 실거래가 공개시스템에 문의한다. 이 프로젝트는 한국산업인력공단(Q-Net)·국토교통부·한국감정평가사협회와 무관하다.
+"""
+
+
+def enrich_card(text, sha, release, selected, table_counts, coverage_end, revision, comparison, pinned, namespace):
+    """The enriched edition: peer facts only from this build's inputs (the pinned source manifest)."""
+    pairs = {(m, d) for m, d, _ in selected}
+    source_scope = scope_text(pairs)[0]
+    rev_hint = revision if pinned else "<커밋 SHA>"
+    rev_note = (f"이 카드의 링크는 데이터 커밋 `{revision}`에 고정돼 있다(카드만 고친 다음 커밋도 같은 데이터다)." if pinned
+                else f'SHA는 데이터셋 페이지의 *Files and versions → History*에서 고르거나 '
+                     f'`HfApi().dataset_info("{namespace}/kapa-market-stats").sha`로 확인한다.')
+    values = dict(NS=namespace, SHA=sha, SHORT=sha[:12], RELEASE=release, SOURCE_SCOPE=source_scope,
+                  REVISION=revision, COMPARISON=comparison, END=coverage_end, REV_HINT=rev_hint, REV_NOTE=rev_note,
+                  ISSUES=ISSUES_URL,
+                  BASE=f"https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/")
+    files = (("sale", "monthly_gu_sale.csv"), ("rent", "monthly_gu_rent.csv"), ("coverage", "coverage.csv"))
+    configs = "".join(f"- config_name: {name}\n" + ("  default: true\n" if name == "sale" else "")
+                      + f"  data_files:\n  - split: train\n    path: {path}\n" for name, path in files)
+    front = ("---\nlanguage: [ko]\n" + LICENSE_METADATA + "\n"
+             + card_front_matter("서울 아파트 매매·전월세 월별 실거래 요약 (비공식)", sum(table_counts.values()))
+             + "configs:\n" + configs + "---\n")
+    text = _block(text, "---\nlanguage: [ko]\n", "# 서울 아파트 매매·전월세 월별 실거래 요약\n", front)
+    text = _block(text, "## 세 데이터 비교\n", "## 범위와 해석의 한계\n", _fill(MARKET_AUDIENCE, **values))
+    old_bullet = next(line for line in text.splitlines() if line.startswith("- **주간 아파트 가격지수는 토지 지가변동률이 아니다.**"))
+    text = _once(text, old_bullet + "\n", MARKET_INDEX_BULLET + "\n")
+    text = _once(text, "## 실무에서 인용할 때\n", _fill(MARKET_DUCKDB, **values) + "## 실무에서 인용할 때\n")
+    text = _once(text, "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n",
+                 "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n" + _fill(MARKET_TIME_ADJUSTMENT, **values))
+    return text + _fill(MARKET_TAIL, **values)
 
 
 def readme_bytes(*args, **kwargs):
