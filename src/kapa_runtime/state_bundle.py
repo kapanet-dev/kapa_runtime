@@ -693,10 +693,50 @@ def _remote_blob_matches(writer, settings, head, name, expected, *, verified=Fal
     return True
 
 
+def _load_checkpoint(settings):
+    path = settings.data_root / CHECKPOINT
+    _safe_path(path)
+    if not path.exists():
+        return None
+    bound = json.loads(path.read_bytes())
+    if (not isinstance(bound, dict) or set(bound) not in ({'repo', 'head', 'mode'},
+                                                        {'repo', 'head', 'mode', 'base'})):
+        raise StateBundleError('state_parent_changed')
+    return bound
+
+
+def _receipt_binding(settings, writer):
+    """The exact local parent receipt when it is fully bound to this repo."""
+    path = settings.data_root / RECEIPT
+    _safe_path(path)
+    if not path.exists():
+        return None
+    bound = json.loads(path.read_bytes())
+    if (isinstance(bound, dict) and set(bound) == {'repo', 'head', 'index_digest'}
+            and bound['repo'] == writer.repo_id and isinstance(bound['head'], str)
+            and re.fullmatch('[0-9a-f]{40}', bound['head'])
+            and isinstance(bound['index_digest'], str)
+            and re.fullmatch('[0-9a-f]{64}', bound['index_digest'])):
+        return bound
+    return None
+
+
 def _checkpoint(settings, writer, head, mode):
     path = settings.data_root / CHECKPOINT
     _safe_path(path)
-    _atomic_write(path, encoded({'repo': writer.repo_id, 'head': head, 'mode': mode}))
+    value = {'repo': writer.repo_id, 'head': head, 'mode': mode}
+    # ``base`` is the parent receipt this transfer started from. The first
+    # checkpoint fixes it and every later one carries it unchanged until
+    # _finish_transfer, so a resume can bind trusted ranges to this transfer.
+    previous = _load_checkpoint(settings)
+    if previous is not None:
+        if 'base' in previous and previous['repo'] == writer.repo_id and previous['mode'] == mode:
+            value['base'] = previous['base']
+    else:
+        base = _receipt_binding(settings, writer)
+        if base is not None and base['head'] == head:
+            value['base'] = base
+    _atomic_write(path, encoded(value))
 
 
 def _write_head(settings, writer, mode, *, auth=None):
@@ -753,7 +793,9 @@ def _unrecorded_commit(settings, writer, parent, head, tree, mode):
     if not all(_managed_object(name) for name in added | removed):
         raise refused
     shapes = [bool(added), bool(removed), index_changed]
-    if shapes.count(True) != 1 or (mode == 'gc') != bool(removed):
+    # Push modes never delete and GC never adds. GC's index-only shape is its
+    # MAC-only re-sign; the caller binds that index byte-for-byte to its plan.
+    if shapes.count(True) != 1 or (removed and mode != 'gc') or (added and mode == 'gc'):
         raise refused
     return {'parent': parent, 'head': head, 'added': sorted(added), 'removed': sorted(removed),
             'index': index_changed}
@@ -771,16 +813,15 @@ def _adopt_unrecorded(settings, writer, pending, mode, *, planned_packs=(), inde
 
 
 def _start_transfer(settings, writer, head, tree, mode, *, legacy_repo=None):
-    receipt, checkpoint = (settings.data_root / name for name in (RECEIPT, CHECKPOINT))
+    receipt = settings.data_root / RECEIPT
     _safe_path(receipt)
-    _safe_path(checkpoint)
-    if checkpoint.exists():
-        bound = json.loads(checkpoint.read_bytes())
-        if bound == {'repo': writer.repo_id, 'head': head, 'mode': mode}:
+    bound = _load_checkpoint(settings)
+    if bound is not None:
+        if bound['repo'] != writer.repo_id or bound['mode'] != mode:
+            raise StateBundleError('state_parent_changed')
+        if bound['head'] == head:
             return None
-        if (isinstance(bound, dict) and set(bound) == {'repo', 'head', 'mode'}
-                and bound['repo'] == writer.repo_id and bound['mode'] == mode
-                and isinstance(bound['head'], str) and re.fullmatch('[0-9a-f]{40}', bound['head'])):
+        if isinstance(bound['head'], str) and re.fullmatch('[0-9a-f]{40}', bound['head']):
             return _unrecorded_commit(settings, writer, bound['head'], head, tree, mode)
         raise StateBundleError('state_parent_changed')
     if mode == 'initial':
@@ -915,12 +956,51 @@ def _trusted_ranges(settings, writer, head, previous):
         'repo': writer.repo_id, 'head': head, 'index_digest': previous['digest']}
 
 
+def _carried_ranges(settings, writer, head, previous, auth):
+    """Range refs proven by the receipt this interrupted transfer started from.
+
+    The checkpoint's ``base`` must equal the unchanged local receipt, which a
+    pull, push or GC writes only after verifying every range of that exact
+    index against packs of the indexed SHA-256. A resumed head reached by this
+    transfer's own (recorded or adopted) commits keeps those ranges valid for
+    any pack whose content SHA-256 is proven again at the current head. When
+    the index itself has moved, the base index is re-read at the base head and
+    must pass the HMAC check and equal the receipt digest. Any doubt returns
+    no trust, which only selects the slower full range comparison.
+    """
+    checkpoint = _load_checkpoint(settings)
+    base = checkpoint.get('base') if checkpoint is not None else None
+    if (previous is None or previous['format'] != 'kapa-state/2' or base is None
+            or checkpoint['repo'] != writer.repo_id or base != _receipt_binding(settings, writer)
+            or base['head'] == head):
+        return {}
+    if base['index_digest'] == previous['digest']:
+        old = previous
+    else:
+        try:
+            body, _ = state_auth.verify_migrating(_read(writer, settings, base['head'], INDEX),
+                                                  auth, writer.repo_id, StateBundleError)
+            old = validate_index(body)
+        except StateBundleError:
+            return {}
+        if old['format'] != 'kapa-state/2' or old['digest'] != base['index_digest']:
+            return {}
+    return {sha: (ref, old['packs'][ref['pack']]) for sha, ref in old['blobs'].items()}
+
+
 def _warnings(index):
     return ['state_index_near_limit'] if len(encode_index(index)) * 5 >= MAX_INDEX * 4 else []
 
 
-def _verify_reused_ranges(writer, settings, head, index, sources, uploads, *, trusted=False):
-    """Bind an old range map to local bytes, not merely to a remote pack hash."""
+def _verify_reused_ranges(writer, settings, head, index, sources, uploads, *, trusted=False,
+                          carried=None):
+    """Bind an old range map to local bytes, not merely to a remote pack hash.
+
+    ``carried`` maps blob SHA-256 to its (ref, pack entry) from a base receipt
+    of this resumed transfer; the caller has proven the pack's content SHA-256
+    at ``head`` (pinned LFS or a full download, never the blob-id shortcut).
+    """
+    carried = carried or {}
     members = {}
     for sha, ref in index['blobs'].items():
         if ref['pack'] not in uploads:
@@ -943,6 +1023,10 @@ def _verify_reused_ranges(writer, settings, head, index, sources, uploads, *, tr
             # The exact receipt-bound index was verified on pull/prior push;
             # local payload hashes were freshly scanned above. Remote pack
             # metadata was checked against pinned LFS or exact-head receipt proof.
+            continue
+        if all(carried.get(sha) == (index['blobs'][sha], entry) for _, sha in ranges):
+            # Same ranges of a pack with the same SHA-256 that the base receipt
+            # verified; local payload hashes were freshly scanned above.
             continue
         # Sparse live packs contain discarded ranges absent from local state.
         # Hash the complete pinned object, then compare each reused live range.
@@ -1039,6 +1123,7 @@ def push(settings, *, initial=False, repack=False, api=None):
             operations = []
             trusted = _trusted_ranges(settings, writer, head, previous)
             verified_packs = _referenced(previous) if trusted else set()
+            carried = {} if trusted else _carried_ranges(settings, writer, head, previous, auth)
             for name, entry in sorted(index['packs'].items()):
                 if name in tree:
                     _remote_blob_matches(writer, settings, head, name, entry, verified=name in verified_packs)
@@ -1046,7 +1131,8 @@ def push(settings, *, initial=False, repack=False, api=None):
                     operations.append(name)
                 else:
                     raise StateBundleError('state_pack_missing')
-            _verify_reused_ranges(writer, settings, head, index, sources, uploads, trusted=trusted)
+            _verify_reused_ranges(writer, settings, head, index, sources, uploads, trusted=trusted,
+                                  carried=carried)
             # Frozen inputs are no longer needed; packs live through the commit calls.
             for source in sources.values():
                 source.unlink()
@@ -1088,6 +1174,25 @@ def _managed_object(name):
     return bool(match and name == pack_path(match[3]))
 
 
+def _gc_resign_landed(settings, writer, pending, auth):
+    """Whether the unrecorded index commit is exactly this GC's planned re-sign.
+
+    GC re-signs only an index still authenticated for the historical repo ID,
+    preserving its authenticated body. The adopted head must therefore hold
+    byte-for-byte ``sign(parent_body, key, repo)`` for the checkpointed parent.
+    """
+    if pending is None or not pending['index'] or auth is None:
+        return False
+    try:
+        parent = _read(writer, settings, pending['parent'], INDEX)
+        body, resign = state_auth.verify_migrating(parent, auth, writer.repo_id, StateBundleError)
+        validate_index(body)
+        landed = _read(writer, settings, pending['head'], INDEX)
+    except StateBundleError:
+        return False
+    return resign and landed == state_auth.sign(body, auth, writer.repo_id)
+
+
 def gc(settings, *, api=None):
     """Explicit current-tree GC only; never delete an index-referenced object."""
     with exclusive(settings):
@@ -1099,7 +1204,8 @@ def gc(settings, *, api=None):
         body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
                                                    auth, writer.repo_id, StateBundleError)
         index = validate_index(body)
-        _adopt_unrecorded(settings, writer, pending, 'gc', referenced=_referenced(index))
+        _adopt_unrecorded(settings, writer, pending, 'gc', referenced=_referenced(index),
+                          index_settled=_gc_resign_landed(settings, writer, pending, auth))
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.

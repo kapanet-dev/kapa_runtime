@@ -74,6 +74,29 @@ exact `(repo, commit, path)` cannot change.
    index equals the resumed plan's index, and GC deletions are unreferenced by the
    current index. Added packs are then content-verified as reused packs.
    Every other divergence still refuses with `state_parent_changed`.
+6. **GC adopts its own unrecorded re-sign.** *(Amendment 2026-12-13.)* GC
+   re-signs an index still authenticated for the historical repository ID by
+   replacing only its MAC. If that index commit landed but its checkpoint did
+   not, the GC resume adopts it only when, in addition to item 5's parent,
+   title and single-commit checks, the change is the index alone, the parent
+   index authenticates only under the historical ID, and the landed index is
+   byte-for-byte `sign(parent_body, key, repo)`. Push modes never adopt a
+   deletion, GC never adopts added packs, and any other index (different bytes,
+   still legacy-signed, mixed with packs, or resumed as push) refuses with
+   `state_parent_changed`.
+7. **Resumed push reuses its base receipt's ranges.** *(Amendment 2026-12-13.)*
+   The first transfer checkpoint records `base`, the exact parent receipt
+   `{repo, head, index_digest}` the transfer started from, and every later
+   checkpoint carries it unchanged until finalization. On resume (recorded or
+   adopted head), if `base` equals the unchanged local receipt, the reused
+   ranges of that verified index are trusted for each pack whose (pack, offset,
+   length, SHA-256) ref and pack entry are identical. The pack's content
+   SHA-256 is still proven at the current head by pinned LFS metadata or one
+   download — never the exact-head blob-id shortcut. If the index moved (the
+   index commit landed), the base index is re-read at the base head and must
+   pass the HMAC check and equal the receipt digest. Any doubt (no `base`,
+   changed receipt, invalid base index or MAC) takes the unchanged full range
+   comparison. GC still streams every referenced range before deleting.
 
 ## What did not change
 
@@ -106,6 +129,12 @@ pruning, closed ledger), `tests/test_layout_s_resume.py` (kill before/after
 each commit and after each receipt; same final trees and ledger, no duplicate
 commit, no re-download of receipted commits, moved head still stops, changed
 remote content takes the full comparison), and the state-transfer adoption
-tests in `tests/test_state_sharding.py`/`tests/test_state_resume.py`.
+tests in `tests/test_state_sharding.py`/`tests/test_state_resume.py`,
+`tests/test_state_gc_resume.py` (kill after the re-sign and after a following
+delete; foreign/legacy/mixed/non-migration index commits and a push-mode resume
+still refuse) and `tests/test_state_resume_ranges.py` (kill after the pack and
+after the index commit, with and without HMAC and LFS metadata; no range
+re-stream, pack hash still proven, changed receipt/bad base MAC/missing `base`
+fall back).
 The T4 golden was regenerated because Hub/SQLite traces changed (see
 [T4 baseline](../T4-APARTMENT-BASELINE.md)).

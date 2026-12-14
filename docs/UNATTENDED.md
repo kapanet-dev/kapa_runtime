@@ -289,6 +289,11 @@ the checkpointed head, it carries the transfer commit title, its change is exact
 one of the writer's own shapes (planned content-addressed packs, the index equal to
 the resumed plan, or unreferenced packs removed by GC) and the mode is unchanged;
 adopted packs are then content-verified like reused packs ([ADR-0014](adr/0014-resumable-publication-receipts.md)).
+An interrupted GC re-sign of a historical-ID index is adopted the same way, only
+when the landed index is byte-for-byte the parent body re-signed for this repo.
+The checkpoint also records the parent receipt the transfer started from; while
+that receipt is unchanged, the resume reuses its verified ranges instead of
+re-streaming sparse reused packs (pack SHA-256 is still proven at the new head).
 Any other movement — a foreign title or path, two commits, an unplanned pack, a
 changed local plan, or another mode — still fails closed with `state_parent_changed`.
 Disable scheduling, preserve the original root, investigate, and pull into a
@@ -328,7 +333,8 @@ uv run --locked kapa-runtime state gc --config recovery.json
 and its referenced bytes before deleting anything. It deletes only recognized
 unreferenced flat blobs and canonical sharded packs in parent-bound batches of
 at most 90 operations. Live packs (including dead ranges within them), unknown
-paths and STOP are never deleted. GC can resume from acknowledged checkpoints;
+paths and STOP are never deleted. GC can resume from acknowledged checkpoints
+(and from its own landed re-sign or delete commit, as above);
 no automatic deletion runs on push, pull or daily-run. GC removes files from the
 current tree, not HF historical commits or LFS storage. Historical retention,
 rollover and archival require a separately reviewed operator policy.
