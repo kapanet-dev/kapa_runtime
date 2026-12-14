@@ -159,16 +159,19 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     rendered = s.card(m, selection.__getitem__).decode('utf-8')
     card = DatasetCard(rendered)
     assert card.data.license == 'agpl-3.0'
-    assert set(card.data.to_dict()) == {'license', 'language', 'configs'}
+    assert set(card.data.to_dict()) == {'license', 'language', 'pretty_name', 'tags', 'size_categories', 'configs'}
+    assert card.data.pretty_name == '서울 아파트 매매·전월세 실거래 관측'
+    assert card.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
+    assert card.data.size_categories == ['n<1K']
     if github_org == GITHUB_ORG:
-        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'a7c672f37a3205501fa9c8902c915e1f09be7fc0960de0161540283789e34fd0'
+        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == '868171e148ef70b87204df13480bc96a04e435348bd58490162f068e3a51ebde'
         # Only the license-scope organization name changed from the KAPA wording.
         from unittest.mock import patch
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
         assert LICENSE_SCOPE in rendered and LICENSE_SCOPE_KAPA not in rendered
         with patch.object(s, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA):
             previous = s.card(m, selection.__getitem__)
-        assert hashlib.sha256(previous).hexdigest() == 'ab70332d9cc7c43dc2a0ce10bbc5eb97d7c9a51e7f00463468aba280ff5a376e'
+        assert previous.decode('utf-8') == rendered.replace(LICENSE_SCOPE, LICENSE_SCOPE_KAPA)
     assert card.data.language == ['ko']
     assert card.data.to_dict()['configs'] == [{'config_name': 'default', 'data_files': [
         {'split': 'train', 'path': [ref['path'] for ref in m['current_files']]},
@@ -190,8 +193,19 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
                   'manifests/release.json.quality', '`quality/summary.json`은 레이아웃 S에서 퇴역',
                   '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
                   'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
-                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK'):
+                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
+                  '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
+                  '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
+                  '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                  '("files", "current_files", "selection_files", "release_packs")', '## 인용',
+                  f"릴리스 `{m['release_id']}`", '## 관련 데이터셋',
+                  'https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',
+                  'https://huggingface.co/datasets/kapanet-dev/rone-stats)',
+                  '(https://github.com/kapanet-dev/kapa_runtime/issues)'):
         assert token in card.text
+    public = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data').decode('utf-8')
+    assert 'load_dataset("kapanet-dev/kapa-market-data", split="train", revision="HF_COMMIT_SHA")' in public
+    assert 'OWNER/DATASET' not in public
     for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
         assert token not in rendered
     with pytest.raises(ValueError, match='Selection bytes mismatch'):

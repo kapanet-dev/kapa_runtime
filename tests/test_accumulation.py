@@ -139,16 +139,19 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     card = a._dataset_card(manifest, shards.__getitem__)
     parsed = DatasetCard(card)
     assert parsed.data.license == 'agpl-3.0'
-    assert set(parsed.data.to_dict()) == {'license', 'language', 'configs'}
+    assert set(parsed.data.to_dict()) == {'license', 'language', 'pretty_name', 'tags', 'size_categories', 'configs'}
+    assert parsed.data.pretty_name == '서울 아파트 매매·전월세 실거래 관측'
+    assert parsed.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
+    assert parsed.data.size_categories == ['n<1K']
     if not sharded and github_org == GITHUB_ORG:
-        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == 'ce1c27d386a56c52e6ebfc95ee2fc9ff35a3bd08f8dcf094e335b5ef46f74646'
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '29aade882f7f1aecc2da49300e3244cbc526b2c644ba5fca839292402e247cf6'
         # Only the license-scope organization name changed from the KAPA wording.
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
         assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
         with monkeypatch.context() as old_wording:
             old_wording.setattr(a, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA)
             previous = a._dataset_card(manifest, shards.__getitem__)
-        assert hashlib.sha256(previous.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
+        assert previous == card.replace(LICENSE_SCOPE, LICENSE_SCOPE_KAPA)
     assert parsed.data.language == ['ko']
     assert parsed.data.to_dict()['configs'] == [
         {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
@@ -164,7 +167,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
                  'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
-                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
+                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n`main`은',
                  'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
                  'selected_partitions[].files[].path', 'coverage_shards',
                  '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
@@ -172,11 +175,34 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
                  '이어받은 파티션의 이전 릴리스 파일은 포함됩니다',
                  '익명성을 보장하는 자료가 아니며', '일괄 중복 제거하지 마세요', 'manifests/release.json.quality',
-                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40):
+                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40,
+                 '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
+                 '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
+                 '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                 'coverage_shards', '## 인용', '> KAPANET-DEV. *서울 아파트 매매·전월세 실거래 관측*(`OWNER/DATASET`',
+                 '릴리스 `synthetic-card`', '## 관련 데이터셋',
+                 '[kapanet-dev/kapa-market-stats](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',
+                 '[kapanet-dev/rone-stats](https://huggingface.co/datasets/kapanet-dev/rone-stats)',
+                 '## 문의·오류 신고', '(https://github.com/kapanet-dev/kapa_runtime/issues)'):
         assert text in body
+    # Peer datasets are linked by identifier only; no revision of another repository is pinned.
+    assert 'kapa-market-stats/tree/' not in body and 'rone-stats/tree/' not in body
+    assert 'kapa-exam' not in body
     for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
                       'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
         assert forbidden not in card
+
+
+@pytest.mark.parametrize('repo_id, expected', [('kapanet-dev/kapa-market-data', 'kapanet-dev/kapa-market-data'),
+                                               (None, 'OWNER/DATASET'), ('bad repo/x"y', 'OWNER/DATASET')])
+def test_dataset_card_uses_public_repo_id_for_load_integrity_and_citation(repo_id, expected):
+    card = a._dataset_card(synthetic_card_manifest(), None, market_repo_id=repo_id)
+    for text in (f'load_dataset("{expected}", split="train", revision="HF_COMMIT_SHA")',
+                 f'HfApi().dataset_info("{expected}").sha', f'api, repo, rev = HfApi(), "{expected}", "HF_COMMIT_SHA"',
+                 f'(`{expected}`, 비공식)', f'https://huggingface.co/datasets/{expected}/tree/HF_COMMIT_SHA'):
+        assert text in card
+    assert ('예시의 `OWNER/DATASET`을' in card) == (expected == 'OWNER/DATASET')
+    assert 'bad repo' not in card
 
 
 @pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
@@ -273,7 +299,8 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     card = replayed['README.md'].decode('utf-8')
     assert email not in card
     assert '[demo-owner/demo-market](https://huggingface.co/datasets/demo-owner/demo-market)' in card
-    assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
+    assert 'load_dataset("demo-owner/demo-market", split="train", revision="HF_COMMIT_SHA")' in card
+    assert 'OWNER/DATASET' not in card
     assert card.count('검토일 미기록') == 2
 
 

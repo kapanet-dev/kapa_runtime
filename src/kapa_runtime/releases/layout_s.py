@@ -22,8 +22,10 @@ import pyarrow.parquet as pq
 
 from .manifest import _json, _pairs, _constant, relative_path
 from .manifest_v2 import KEY, SERVICES, key, pair, require, identifier, digest, complete_pairs, ordered
-from ..dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
-                            market_card_link)
+from ..dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CONTACT, MARKET_USE_LIMITS,
+                            MOLIT_TERMS, S_HASH_FIELDS, S_WANT, UNOFFICIAL_EN, UNOFFICIAL_KO, market_cadence_lines,
+                            market_card_link, market_citation_lines, market_front_matter, market_integrity_lines,
+                            market_load_lines, market_related_lines)
 from ..storage.parquet import schema_for, decode_record
 
 RELEASE = 'kapa-runtime-release/3'
@@ -858,12 +860,14 @@ def card(m, loader, *, market_repo_id=None):
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
     lines = ['---', LICENSE_METADATA,
-             'language: [ko]', 'configs:', '- config_name: default', *files, '---',
+             'language: [ko]', *market_front_matter(title, rows.total()),
+             'configs:', '- config_name: default', *files, '---',
              f'# {title}', '', UNOFFICIAL_KO, '', UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
-             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
-             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
-             '', '## 출처와 이용조건', '',
+             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.', '',
+             *MARKET_USE_LIMITS,
+             '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
+             '', '## 출처와 이용조건', '', MARKET_ATTRIBUTION, '',
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
@@ -882,12 +886,7 @@ def card(m, loader, *, market_repo_id=None):
     revision = _pinned_revision(snapshot['github_revisions'], 'kapa_runtime') or '미기록'
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
-              '', '## 시작하기', '',
-              '`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
-              '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
-              '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '',
-              '```python', 'from datasets import load_dataset', '',
-              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              '', '## 시작하기', '', *market_load_lines(market_repo_id),
               '선택된 관측이 모두 0건이면 거래 파일이 없으므로 아래 선택 인덱스에서 범위를 확인하세요.', '',
               'Parquet을 직접 읽을 때는 같은 HF 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`current_files[].path`에 명시된 파일만 읽으세요. 기본 `data_files`도 같은 현재 파일 목록을 씁니다. '
@@ -917,6 +916,7 @@ def card(m, loader, *, market_repo_id=None):
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
               '`data/current/`는 이 선택으로 다시 구성합니다. `data/releases/YYYY/<release_id>.parquet`는 '
               '원본 생산 릴리스별 관측을 보존하는 불변 이력이며 현재 집계에 추가할 행이 아닙니다.', '',
+              *market_cadence_lines(),
               '공개 출처 정보에는 원래 관측 ID, 생산 릴리스 ID, 요청월(`deal_ymd`), 수집시각(`fetched_at`)과 '
               '근거의 다이제스트(`evidence_digest`)가 남습니다. `fetched_at`은 지역·서비스별로 다를 수 있으며 '
               '계약일이나 제공기관의 공표시각이 아닙니다. 최신성을 보장하지 않으며, 최근 계약월은 '
@@ -949,5 +949,8 @@ def card(m, loader, *, market_repo_id=None):
               f'- 런타임 코드 Git SHA: `{revision}` (HF 커밋 SHA와 별개)',
               '- 현행 검증 근거는 `manifests/release.json.quality`(릴리스 매니페스트의 `quality` 필드)입니다. '
               '매니페스트에는 선택 파일의 해시와 행 수도 기록합니다.',
-              '- 이전 단건 게시의 `quality/summary.json`은 레이아웃 S에서 퇴역했습니다.', '']
+              '- 이전 단건 게시의 `quality/summary.json`은 레이아웃 S에서 퇴역했습니다.', '',
+              *market_integrity_lines(market_repo_id, S_HASH_FIELDS, S_WANT),
+              *market_citation_lines(market_repo_id, title, snapshot['release_id']),
+              *market_related_lines(), *MARKET_CONTACT]
     return '\n'.join(lines).encode('utf-8')
