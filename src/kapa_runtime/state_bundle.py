@@ -753,7 +753,9 @@ def _unrecorded_commit(settings, writer, parent, head, tree, mode):
     if not all(_managed_object(name) for name in added | removed):
         raise refused
     shapes = [bool(added), bool(removed), index_changed]
-    if shapes.count(True) != 1 or (mode == 'gc') != bool(removed):
+    # Push modes never delete and GC never adds. GC's index-only shape is its
+    # MAC-only re-sign; the caller binds that index byte-for-byte to its plan.
+    if shapes.count(True) != 1 or (removed and mode != 'gc') or (added and mode == 'gc'):
         raise refused
     return {'parent': parent, 'head': head, 'added': sorted(added), 'removed': sorted(removed),
             'index': index_changed}
@@ -1088,6 +1090,25 @@ def _managed_object(name):
     return bool(match and name == pack_path(match[3]))
 
 
+def _gc_resign_landed(settings, writer, pending, auth):
+    """Whether the unrecorded index commit is exactly this GC's planned re-sign.
+
+    GC re-signs only an index still authenticated for the historical repo ID,
+    preserving its authenticated body. The adopted head must therefore hold
+    byte-for-byte ``sign(parent_body, key, repo)`` for the checkpointed parent.
+    """
+    if pending is None or not pending['index'] or auth is None:
+        return False
+    try:
+        parent = _read(writer, settings, pending['parent'], INDEX)
+        body, resign = state_auth.verify_migrating(parent, auth, writer.repo_id, StateBundleError)
+        validate_index(body)
+        landed = _read(writer, settings, pending['head'], INDEX)
+    except StateBundleError:
+        return False
+    return resign and landed == state_auth.sign(body, auth, writer.repo_id)
+
+
 def gc(settings, *, api=None):
     """Explicit current-tree GC only; never delete an index-referenced object."""
     with exclusive(settings):
@@ -1099,7 +1120,8 @@ def gc(settings, *, api=None):
         body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
                                                    auth, writer.repo_id, StateBundleError)
         index = validate_index(body)
-        _adopt_unrecorded(settings, writer, pending, 'gc', referenced=_referenced(index))
+        _adopt_unrecorded(settings, writer, pending, 'gc', referenced=_referenced(index),
+                          index_settled=_gc_resign_landed(settings, writer, pending, auth))
         if not _referenced(index) <= set(tree):
             raise StateBundleError('state_pack_missing')
         # A broken current bundle must not authorize destruction of recovery bytes.
