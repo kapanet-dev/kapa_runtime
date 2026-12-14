@@ -1,0 +1,6304 @@
+{
+  "schema": "rone-table-specs/1",
+  "tables": {
+    "A_2024_00016": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 매매가격지수_주택종합",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15069835/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00016.do"
+    },
+    "A_2024_00019": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 전세가격지수_주택종합",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044020/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00019.do"
+    },
+    "A_2024_00022": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "201506",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 월세가격지수_주택종합",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044030/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00022.do"
+    },
+    "A_2024_00045": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 매매가격지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15069821/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00045.do"
+    },
+    "A_2024_00050": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 전세가격지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044018/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00050.do"
+    },
+    "A_2024_00055": {
+      "category": "B",
+      "cls_count": 236,
+      "cycles": {
+        "MM": [
+          "201506",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 월세가격지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044034/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00055.do"
+    },
+    "A_2024_00080": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 매매가격지수_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15069831/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00080.do"
+    },
+    "A_2024_00085": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 전세가격지수_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044022/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00085.do"
+    },
+    "A_2024_00090": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "201506",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 월세가격지수_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044031/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00090.do"
+    },
+    "A_2024_00114": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 매매가격지수_단독주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15069820/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00114.do"
+    },
+    "A_2024_00119": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "200311",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 전세가격지수_단독주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044023/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00119.do"
+    },
+    "A_2024_00124": {
+      "category": "B",
+      "cls_count": 42,
+      "cycles": {
+        "MM": [
+          "201506",
+          "202610"
+        ]
+      },
+      "family": "housing_monthly",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 월세가격지수_단독주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044032/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00124.do"
+    },
+    "A_2024_00155": {
+      "category": "D",
+      "cls_count": 30,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "지역별 전월세 전환율_종합주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00155.do"
+    },
+    "A_2024_00156": {
+      "category": "D",
+      "cls_count": 181,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "지역별 전월세 전환율_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00156.do"
+    },
+    "A_2024_00157": {
+      "category": "D",
+      "cls_count": 30,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "지역별 전월세 전환율_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00157.do"
+    },
+    "A_2024_00158": {
+      "category": "D",
+      "cls_count": 30,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "지역별 전월세 전환율_단독주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00158.do"
+    },
+    "A_2024_00159": {
+      "category": "D",
+      "cls_count": 3,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 30,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "규모별 전월세 전환율_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00159.do"
+    },
+    "A_2024_00160": {
+      "category": "D",
+      "cls_count": 3,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 30,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "규모별 전월세 전환율_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00160.do"
+    },
+    "A_2024_00161": {
+      "category": "D",
+      "cls_count": 3,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202609"
+        ]
+      },
+      "family": "housing_conversion",
+      "grp_count": 30,
+      "hold": false,
+      "items": [
+        [
+          "전월세 전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "규모별 전월세 전환율_단독주택",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00161.do"
+    },
+    "A_2024_00176": {
+      "category": "B",
+      "cls_count": 9,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 지역별 매매지수_공동주택통합",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00176.do"
+    },
+    "A_2024_00178": {
+      "category": "B",
+      "cls_count": 29,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 지역별 매매지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": "https://www.data.go.kr/data/15044283/fileData.do",
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00178.do"
+    },
+    "A_2024_00180": {
+      "category": "B",
+      "cls_count": 126,
+      "cycles": {
+        "QY": [
+          "200601",
+          "202603"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(분기) 시군구별 매매지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00180.do"
+    },
+    "A_2024_00182": {
+      "category": "B",
+      "cls_count": 29,
+      "cycles": {
+        "MM": [
+          "201401",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 지역별 전세지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00182.do"
+    },
+    "A_2024_00185": {
+      "category": "B",
+      "cls_count": 9,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 지역별 매매지수_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00185.do"
+    },
+    "A_2024_00186": {
+      "category": "B",
+      "cls_count": 2,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 1,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 규모별 매매지수_연립/다세대",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00186.do"
+    },
+    "A_2024_00188": {
+      "category": "B",
+      "cls_count": 26,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "가격",
+          "만원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 지역별 매매 평균가격_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00188.do"
+    },
+    "A_2024_00189": {
+      "category": "B",
+      "cls_count": 26,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "가격",
+          "만원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 지역별 매매 중위가격_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00189.do"
+    },
+    "A_2024_00214": {
+      "category": "B",
+      "cls_count": 65,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2013년~2016년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00214.do"
+    },
+    "A_2024_00215": {
+      "category": "B",
+      "cls_count": 127,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2013년~2016년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00215.do"
+    },
+    "A_2024_00216": {
+      "category": "B",
+      "cls_count": 114,
+      "cycles": {
+        "QY": [
+          "201501",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2013년~2016년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00216.do"
+    },
+    "A_2024_00217": {
+      "category": "B",
+      "cls_count": 191,
+      "cycles": {
+        "QY": [
+          "201401",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2013년~2016년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00217.do"
+    },
+    "A_2024_00218": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2017년~2018년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00218.do"
+    },
+    "A_2024_00219": {
+      "category": "B",
+      "cls_count": 196,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2017년~2018년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00219.do"
+    },
+    "A_2024_00220": {
+      "category": "B",
+      "cls_count": 192,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2017년~2018년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00220.do"
+    },
+    "A_2024_00221": {
+      "category": "B",
+      "cls_count": 199,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2017년~2018년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00221.do"
+    },
+    "A_2024_00222": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201804",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2019년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00222.do"
+    },
+    "A_2024_00223": {
+      "category": "B",
+      "cls_count": 210,
+      "cycles": {
+        "QY": [
+          "201804",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2019년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00223.do"
+    },
+    "A_2024_00224": {
+      "category": "B",
+      "cls_count": 206,
+      "cycles": {
+        "QY": [
+          "201804",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2019년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00224.do"
+    },
+    "A_2024_00225": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "201804",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2019년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00225.do"
+    },
+    "A_2024_00226": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201904",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2020년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00226.do"
+    },
+    "A_2024_00227": {
+      "category": "B",
+      "cls_count": 234,
+      "cycles": {
+        "QY": [
+          "201904",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2020년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00227.do"
+    },
+    "A_2024_00228": {
+      "category": "B",
+      "cls_count": 229,
+      "cycles": {
+        "QY": [
+          "201904",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2020년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00228.do"
+    },
+    "A_2024_00229": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "201904",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2020년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00229.do"
+    },
+    "A_2024_00230": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202004",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2021년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00230.do"
+    },
+    "A_2024_00231": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202004",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2021년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00231.do"
+    },
+    "A_2024_00232": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202004",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2021년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00232.do"
+    },
+    "A_2024_00233": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202004",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2021년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00233.do"
+    },
+    "A_2024_00234": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202104",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2022년~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00234.do"
+    },
+    "A_2024_00235": {
+      "category": "B",
+      "cls_count": 270,
+      "cycles": {
+        "QY": [
+          "202104",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2022년~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00235.do"
+    },
+    "A_2024_00236": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202104",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2022년~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00236.do"
+    },
+    "A_2024_00237": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202104",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2022년~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00237.do"
+    },
+    "A_2024_00238": {
+      "category": "B",
+      "cls_count": 65,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2013년~2016년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00238.do"
+    },
+    "A_2024_00239": {
+      "category": "B",
+      "cls_count": 127,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2013년~2016년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00239.do"
+    },
+    "A_2024_00240": {
+      "category": "B",
+      "cls_count": 114,
+      "cycles": {
+        "QY": [
+          "201501",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2013년~2016년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00240.do"
+    },
+    "A_2024_00241": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2017년~2018년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00241.do"
+    },
+    "A_2024_00242": {
+      "category": "B",
+      "cls_count": 196,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2017년~2018년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00242.do"
+    },
+    "A_2024_00243": {
+      "category": "B",
+      "cls_count": 192,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2017년~2018년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00243.do"
+    },
+    "A_2024_00244": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2019년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00244.do"
+    },
+    "A_2024_00245": {
+      "category": "B",
+      "cls_count": 210,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2019년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00245.do"
+    },
+    "A_2024_00246": {
+      "category": "B",
+      "cls_count": 206,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2019년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00246.do"
+    },
+    "A_2024_00247": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2020년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00247.do"
+    },
+    "A_2024_00248": {
+      "category": "B",
+      "cls_count": 234,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2020년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00248.do"
+    },
+    "A_2024_00249": {
+      "category": "B",
+      "cls_count": 229,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2020년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00249.do"
+    },
+    "A_2024_00250": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2021년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00250.do"
+    },
+    "A_2024_00251": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2021년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00251.do"
+    },
+    "A_2024_00252": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2021년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00252.do"
+    },
+    "A_2024_00253": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2022년~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00253.do"
+    },
+    "A_2024_00254": {
+      "category": "B",
+      "cls_count": 270,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2022년~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00254.do"
+    },
+    "A_2024_00255": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2022년~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00255.do"
+    },
+    "A_2024_00256": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202204",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2022년~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00256.do"
+    },
+    "A_2024_00257": {
+      "category": "B",
+      "cls_count": 65,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2013년~2016년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00257.do"
+    },
+    "A_2024_00258": {
+      "category": "B",
+      "cls_count": 127,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2013년~2016년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00258.do"
+    },
+    "A_2024_00259": {
+      "category": "B",
+      "cls_count": 114,
+      "cycles": {
+        "QY": [
+          "201501",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2013년~2016년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00259.do"
+    },
+    "A_2024_00260": {
+      "category": "B",
+      "cls_count": 191,
+      "cycles": {
+        "QY": [
+          "201401",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2013년~2016년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00260.do"
+    },
+    "A_2024_00261": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2017년~2018년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00261.do"
+    },
+    "A_2024_00262": {
+      "category": "B",
+      "cls_count": 196,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2017년~2018년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00262.do"
+    },
+    "A_2024_00263": {
+      "category": "B",
+      "cls_count": 192,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2017년~2018년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00263.do"
+    },
+    "A_2024_00264": {
+      "category": "B",
+      "cls_count": 199,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2017년~2018년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00264.do"
+    },
+    "A_2024_00265": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2019년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00265.do"
+    },
+    "A_2024_00266": {
+      "category": "B",
+      "cls_count": 210,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2019년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00266.do"
+    },
+    "A_2024_00267": {
+      "category": "B",
+      "cls_count": 206,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2019년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00267.do"
+    },
+    "A_2024_00268": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2019년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00268.do"
+    },
+    "A_2024_00269": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2020년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00269.do"
+    },
+    "A_2024_00270": {
+      "category": "B",
+      "cls_count": 234,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2020년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00270.do"
+    },
+    "A_2024_00271": {
+      "category": "B",
+      "cls_count": 229,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2020년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00271.do"
+    },
+    "A_2024_00272": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2020년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00272.do"
+    },
+    "A_2024_00273": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2021년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00273.do"
+    },
+    "A_2024_00274": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2021년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00274.do"
+    },
+    "A_2024_00275": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2021년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00275.do"
+    },
+    "A_2024_00276": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2021년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00276.do"
+    },
+    "A_2024_00277": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2022년~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00277.do"
+    },
+    "A_2024_00278": {
+      "category": "B",
+      "cls_count": 270,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2022년~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00278.do"
+    },
+    "A_2024_00279": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2022년~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00279.do"
+    },
+    "A_2024_00280": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2022년~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00280.do"
+    },
+    "A_2024_00320": {
+      "category": "B",
+      "cls_count": 75,
+      "cycles": {
+        "QY": [
+          "201201",
+          "201204"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2002년~2012년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00320.do"
+    },
+    "A_2024_00321": {
+      "category": "B",
+      "cls_count": 104,
+      "cycles": {
+        "QY": [
+          "201201",
+          "201204"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2002년~2012년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00321.do"
+    },
+    "A_2024_00322": {
+      "category": "B",
+      "cls_count": 65,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2013년~2016년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00322.do"
+    },
+    "A_2024_00323": {
+      "category": "B",
+      "cls_count": 127,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2013년~2016년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00323.do"
+    },
+    "A_2024_00324": {
+      "category": "B",
+      "cls_count": 114,
+      "cycles": {
+        "QY": [
+          "201501",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2013년~2016년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00324.do"
+    },
+    "A_2024_00325": {
+      "category": "B",
+      "cls_count": 191,
+      "cycles": {
+        "QY": [
+          "201401",
+          "201604"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2013년~2016년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00325.do"
+    },
+    "A_2024_00326": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2017년~2018년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00326.do"
+    },
+    "A_2024_00327": {
+      "category": "B",
+      "cls_count": 196,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2017년~2018년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00327.do"
+    },
+    "A_2024_00328": {
+      "category": "B",
+      "cls_count": 192,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2017년~2018년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00328.do"
+    },
+    "A_2024_00329": {
+      "category": "B",
+      "cls_count": 199,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2017년~2018년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00329.do"
+    },
+    "A_2024_00330": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2019년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00330.do"
+    },
+    "A_2024_00331": {
+      "category": "B",
+      "cls_count": 210,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2019년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00331.do"
+    },
+    "A_2024_00332": {
+      "category": "B",
+      "cls_count": 206,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2019년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00332.do"
+    },
+    "A_2024_00333": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2019년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00333.do"
+    },
+    "A_2024_00334": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2020년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00334.do"
+    },
+    "A_2024_00335": {
+      "category": "B",
+      "cls_count": 234,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2020년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00335.do"
+    },
+    "A_2024_00336": {
+      "category": "B",
+      "cls_count": 229,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2020년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00336.do"
+    },
+    "A_2024_00337": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2020년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00337.do"
+    },
+    "A_2024_00338": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2021년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00338.do"
+    },
+    "A_2024_00339": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2021년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00339.do"
+    },
+    "A_2024_00340": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2021년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00340.do"
+    },
+    "A_2024_00341": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2021년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00341.do"
+    },
+    "A_2024_00342": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2022년~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00342.do"
+    },
+    "A_2024_00343": {
+      "category": "B",
+      "cls_count": 270,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2022년~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00343.do"
+    },
+    "A_2024_00344": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2022년~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00344.do"
+    },
+    "A_2024_00345": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2022년~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00345.do"
+    },
+    "A_2024_00346": {
+      "category": "B",
+      "cls_count": 65,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ],
+        "YY": [
+          "201300",
+          "201600"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2013년~2016년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00346.do"
+    },
+    "A_2024_00347": {
+      "category": "B",
+      "cls_count": 127,
+      "cycles": {
+        "QY": [
+          "201301",
+          "201604"
+        ],
+        "YY": [
+          "201300",
+          "201600"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2013년~2016년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00347.do"
+    },
+    "A_2024_00348": {
+      "category": "B",
+      "cls_count": 114,
+      "cycles": {
+        "QY": [
+          "201501",
+          "201604"
+        ],
+        "YY": [
+          "201500",
+          "201600"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2013년~2016년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00348.do"
+    },
+    "A_2024_00349": {
+      "category": "B",
+      "cls_count": 191,
+      "cycles": {
+        "QY": [
+          "201401",
+          "201604"
+        ],
+        "YY": [
+          "201400",
+          "201600"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2013년~2016년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00349.do"
+    },
+    "A_2024_00350": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ],
+        "YY": [
+          "201700",
+          "201800"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2017년~2018년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00350.do"
+    },
+    "A_2024_00351": {
+      "category": "B",
+      "cls_count": 196,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ],
+        "YY": [
+          "201700",
+          "201800"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2017년~2018년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00351.do"
+    },
+    "A_2024_00352": {
+      "category": "B",
+      "cls_count": 192,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ],
+        "YY": [
+          "201700",
+          "201800"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2017년~2018년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00352.do"
+    },
+    "A_2024_00353": {
+      "category": "B",
+      "cls_count": 199,
+      "cycles": {
+        "QY": [
+          "201701",
+          "201804"
+        ],
+        "YY": [
+          "201700",
+          "201800"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2017년~2018년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00353.do"
+    },
+    "A_2024_00354": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ],
+        "YY": [
+          "201900",
+          "201900"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2019년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00354.do"
+    },
+    "A_2024_00355": {
+      "category": "B",
+      "cls_count": 210,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ],
+        "YY": [
+          "201900",
+          "201900"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2019년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00355.do"
+    },
+    "A_2024_00356": {
+      "category": "B",
+      "cls_count": 206,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ],
+        "YY": [
+          "201900",
+          "201900"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2019년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00356.do"
+    },
+    "A_2024_00357": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "201901",
+          "201904"
+        ],
+        "YY": [
+          "201900",
+          "201900"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2019년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00357.do"
+    },
+    "A_2024_00358": {
+      "category": "B",
+      "cls_count": 68,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ],
+        "YY": [
+          "202000",
+          "202000"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2020년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00358.do"
+    },
+    "A_2024_00359": {
+      "category": "B",
+      "cls_count": 234,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ],
+        "YY": [
+          "202000",
+          "202000"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2020년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00359.do"
+    },
+    "A_2024_00360": {
+      "category": "B",
+      "cls_count": 229,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ],
+        "YY": [
+          "202000",
+          "202000"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2020년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00360.do"
+    },
+    "A_2024_00361": {
+      "category": "B",
+      "cls_count": 200,
+      "cycles": {
+        "QY": [
+          "202001",
+          "202004"
+        ],
+        "YY": [
+          "202000",
+          "202000"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2020년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00361.do"
+    },
+    "A_2024_00362": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ],
+        "YY": [
+          "202100",
+          "202100"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2021년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00362.do"
+    },
+    "A_2024_00363": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ],
+        "YY": [
+          "202100",
+          "202100"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2021년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00363.do"
+    },
+    "A_2024_00364": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ],
+        "YY": [
+          "202100",
+          "202100"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2021년)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00364.do"
+    },
+    "A_2024_00365": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202101",
+          "202104"
+        ],
+        "YY": [
+          "202100",
+          "202100"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2021년)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00365.do"
+    },
+    "A_2024_00366": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ],
+        "YY": [
+          "202200",
+          "202300"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2022년~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00366.do"
+    },
+    "A_2024_00367": {
+      "category": "B",
+      "cls_count": 270,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ],
+        "YY": [
+          "202200",
+          "202300"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2022년~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00367.do"
+    },
+    "A_2024_00368": {
+      "category": "B",
+      "cls_count": 254,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ],
+        "YY": [
+          "202200",
+          "202300"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2022년~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00368.do"
+    },
+    "A_2024_00369": {
+      "category": "B",
+      "cls_count": 244,
+      "cycles": {
+        "QY": [
+          "202201",
+          "202402"
+        ],
+        "YY": [
+          "202200",
+          "202300"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2022년~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00369.do"
+    },
+    "A_2024_00542": {
+      "category": "D",
+      "cls_count": 310,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "동(호)수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 행정구역별 건축물거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00542.do"
+    },
+    "A_2024_00546": {
+      "category": "D",
+      "cls_count": 310,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "동(호)수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 행정구역별 주택거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00546.do"
+    },
+    "A_2024_00552": {
+      "category": "D",
+      "cls_count": 310,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "동(호)수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 행정구역별 주택매매거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00552.do"
+    },
+    "A_2024_00554": {
+      "category": "D",
+      "cls_count": 310,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "호수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 행정구역별 아파트매매거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00554.do"
+    },
+    "A_2024_00576": {
+      "category": "D",
+      "cls_count": 12,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 310,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "동(호)수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 건물용도별 건축물거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00576.do"
+    },
+    "A_2024_00605": {
+      "category": "D",
+      "cls_count": 6,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202610"
+        ]
+      },
+      "family": "transactions",
+      "grp_count": 311,
+      "hold": false,
+      "items": [
+        [
+          "동(호)수",
+          "동(호)수"
+        ],
+        [
+          "면적",
+          "천㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "(월) 주택유형별 주택매매거래현황",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00605.do"
+    },
+    "A_2024_00615": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "201801",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 매매가격지수(시계열)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00615.do"
+    },
+    "A_2024_00616": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202006",
+          "202312"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 매매가격지수(2020년7월~2023년12월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00616.do"
+    },
+    "A_2024_00617": {
+      "category": "B",
+      "cls_count": 2,
+      "cycles": {
+        "MM": [
+          "201712",
+          "202006"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 매매가격지수(2018년~2020년6월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00617.do"
+    },
+    "A_2024_00618": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "201801",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 전세가격지수(시계열)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00618.do"
+    },
+    "A_2024_00619": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202006",
+          "202312"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 전세가격지수(2020년7월~2023년12월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00619.do"
+    },
+    "A_2024_00620": {
+      "category": "B",
+      "cls_count": 2,
+      "cycles": {
+        "MM": [
+          "201712",
+          "202006"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 전세가격지수(2018년~2020년6월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00620.do"
+    },
+    "A_2024_00621": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "201801",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 월세가격지수(시계열)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00621.do"
+    },
+    "A_2024_00622": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202006",
+          "202312"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 월세가격지수(2020년7월~2023년12월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00622.do"
+    },
+    "A_2024_00623": {
+      "category": "B",
+      "cls_count": 2,
+      "cycles": {
+        "MM": [
+          "201712",
+          "202006"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 월세가격지수(2018년~2020년6월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00623.do"
+    },
+    "A_2024_00634": {
+      "category": "D",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "202007",
+          "202312"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "전월세전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 전월세전환율(2020년7월~2023년12월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00634.do"
+    },
+    "A_2024_00635": {
+      "category": "D",
+      "cls_count": 3,
+      "cycles": {
+        "MM": [
+          "201801",
+          "202006"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "전월세전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 전월세전환율(2018년~2020년6월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00635.do"
+    },
+    "A_2024_00636": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "202007",
+          "202312"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 수익률(2020년7월~2023년12월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00636.do"
+    },
+    "A_2024_00637": {
+      "category": "B",
+      "cls_count": 3,
+      "cycles": {
+        "MM": [
+          "201801",
+          "202006"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 수익률(2018년~2020년6월)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00637.do"
+    },
+    "A_2024_00678": {
+      "category": "B",
+      "cls_count": 75,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200200",
+          "200500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2002년~2012년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00678.do"
+    },
+    "A_2024_00679": {
+      "category": "B",
+      "cls_count": 104,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200200",
+          "200500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2002년~2012년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00679.do"
+    },
+    "A_2024_00680": {
+      "category": "B",
+      "cls_count": 75,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200500",
+          "200500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2002년~2012년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00680.do"
+    },
+    "A_2024_00681": {
+      "category": "B",
+      "cls_count": 104,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200500",
+          "200500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2002년~2012년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00681.do"
+    },
+    "A_2024_00682": {
+      "category": "B",
+      "cls_count": 75,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200200",
+          "201200"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 투자수익률(분기/연간)(2002년~2012년)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00682.do"
+    },
+    "A_2024_00683": {
+      "category": "B",
+      "cls_count": 104,
+      "cycles": {
+        "HY": [
+          "200601",
+          "200802"
+        ],
+        "QY": [
+          "200901",
+          "201204"
+        ],
+        "YY": [
+          "200200",
+          "201200"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 투자수익률(분기/연간)(2002년~2012년)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00683.do"
+    },
+    "T233033129823134": {
+      "category": "D",
+      "cls_count": 504,
+      "cycles": {
+        "MM": [
+          "201101",
+          "202610"
+        ]
+      },
+      "family": "housing_supply",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "착공실적",
+          "호"
+        ]
+      ],
+      "kind": "level",
+      "name": "주택착공실적",
+      "provider": "국토교통부 (R-ONE 전재)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T233033129823134.do"
+    },
+    "T235263129553687": {
+      "category": "D",
+      "cls_count": 242,
+      "cycles": {
+        "MM": [
+          "200701",
+          "202610"
+        ]
+      },
+      "family": "housing_supply",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "인허가실적",
+          "호"
+        ]
+      ],
+      "kind": "level",
+      "name": "주택건설인허가실적",
+      "provider": "국토교통부 (R-ONE 전재)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T235263129553687.do"
+    },
+    "T237273130004614": {
+      "category": "D",
+      "cls_count": 504,
+      "cycles": {
+        "MM": [
+          "201007",
+          "202610"
+        ]
+      },
+      "family": "housing_supply",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "사용검사실적",
+          "호"
+        ]
+      ],
+      "kind": "level",
+      "name": "주택준공실적",
+      "provider": "국토교통부 (R-ONE 전재)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T237273130004614.do"
+    },
+    "T237973129847263": {
+      "category": "D",
+      "cls_count": 276,
+      "cycles": {
+        "MM": [
+          "200012",
+          "202610"
+        ]
+      },
+      "family": "housing_supply",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "미분양현황",
+          "호"
+        ]
+      ],
+      "kind": "level",
+      "name": "미분양주택현황",
+      "provider": "국토교통부 (R-ONE 전재)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T237973129847263.do"
+    },
+    "T241163133546529": {
+      "category": "D",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "202401",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "전월세전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 전월세전환율(2024년1월~)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T241163133546529.do"
+    },
+    "T241273134677393": {
+      "category": "B",
+      "cls_count": 276,
+      "cycles": {
+        "QY": [
+          "202402",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2024년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T241273134677393.do"
+    },
+    "T241833134686576": {
+      "category": "B",
+      "cls_count": 276,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T241833134686576.do"
+    },
+    "T241883134877452": {
+      "category": "B",
+      "cls_count": 305,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2024년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T241883134877452.do"
+    },
+    "T242083134887473": {
+      "category": "B",
+      "cls_count": 305,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ],
+        "YY": [
+          "202400",
+          "202500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2024년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T242083134887473.do"
+    },
+    "T242403133236554": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202312",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 전세가격지수(2024년1월~)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T242403133236554.do"
+    },
+    "T242433134965708": {
+      "category": "B",
+      "cls_count": 251,
+      "cycles": {
+        "QY": [
+          "202402",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2024년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T242433134965708.do"
+    },
+    "T242963134993964": {
+      "category": "B",
+      "cls_count": 390,
+      "cycles": {
+        "QY": [
+          "202402",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2024년3분기~)_통합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T242963134993964.do"
+    },
+    "T243133134985812": {
+      "category": "B",
+      "cls_count": 251,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2024년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T243133134985812.do"
+    },
+    "T243283134931290": {
+      "category": "B",
+      "cls_count": 251,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T243283134931290.do"
+    },
+    "T244363134858603": {
+      "category": "B",
+      "cls_count": 305,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2024년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244363134858603.do"
+    },
+    "T244523133223976": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202312",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 매매가격지수(2024년1월~)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244523133223976.do"
+    },
+    "T244913134948657": {
+      "category": "B",
+      "cls_count": 251,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2024년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244913134948657.do"
+    },
+    "T244933133627387": {
+      "category": "B",
+      "cls_count": 350,
+      "cycles": {
+        "QY": [
+          "202401",
+          "202402"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2022년~)_통합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244933133627387.do"
+    },
+    "T245503133561624": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "202401",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "(월) 오피스텔 수익률(2024년1월~)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T245503133561624.do"
+    },
+    "T245883135037859": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ],
+        "YY": [
+          "202400",
+          "202500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2024년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T245883135037859.do"
+    },
+    "T246253134905233": {
+      "category": "B",
+      "cls_count": 276,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2024년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T246253134905233.do"
+    },
+    "T246253134913401": {
+      "category": "B",
+      "cls_count": 276,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ],
+        "YY": [
+          "202400",
+          "202500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2024년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T246253134913401.do"
+    },
+    "T246393134978815": {
+      "category": "B",
+      "cls_count": 251,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ],
+        "YY": [
+          "202400",
+          "202500"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2024년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T246393134978815.do"
+    },
+    "T247493131863202": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "200601",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 4,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 규모별 매매지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247493131863202.do"
+    },
+    "T247783131877418": {
+      "category": "B",
+      "cls_count": 5,
+      "cycles": {
+        "MM": [
+          "201401",
+          "202609"
+        ]
+      },
+      "family": "housing_transaction",
+      "grp_count": 4,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 규모별 전세지수_아파트",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247783131877418.do"
+    },
+    "T247863134443498": {
+      "category": "B",
+      "cls_count": 126,
+      "cycles": {
+        "MM": [
+          "201510",
+          "202510"
+        ]
+      },
+      "family": "presale",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "분양가격지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "지역별 규모별 ㎡당 분양가격지수",
+      "provider": "주택도시보증공사 (R-ONE 전재; 원출처 조건 별도 확인)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247863134443498.do"
+    },
+    "T248223134698125": {
+      "category": "B",
+      "cls_count": 276,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2024년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T248223134698125.do"
+    },
+    "T248783133246653": {
+      "category": "B",
+      "cls_count": 4,
+      "cycles": {
+        "MM": [
+          "202312",
+          "202610"
+        ]
+      },
+      "family": "officetel",
+      "grp_count": 17,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "(월) 오피스텔 규모별 월세가격지수(2024년1월~)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T248783133246653.do"
+    },
+    "T249233134451237": {
+      "category": "B",
+      "cls_count": 126,
+      "cycles": {
+        "MM": [
+          "201510",
+          "202610"
+        ]
+      },
+      "family": "presale",
+      "grp_count": 0,
+      "hold": true,
+      "items": [
+        [
+          "평균 분양가격",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "지역별 규모별 ㎡당 평균 분양가격",
+      "provider": "주택도시보증공사 (R-ONE 전재; 원출처 조건 별도 확인)",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T249233134451237.do"
+    },
+    "T249633134845544": {
+      "category": "B",
+      "cls_count": 305,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T249633134845544.do"
+    },
+    "T249863134832916": {
+      "category": "B",
+      "cls_count": 305,
+      "cycles": {
+        "QY": [
+          "202402",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2024년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T249863134832916.do"
+    },
+    "T261343143863762": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "202602",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2026년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T261343143863762.do"
+    },
+    "T261533143711078": {
+      "category": "B",
+      "cls_count": 307,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_일반 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T261533143711078.do"
+    },
+    "T261873143732011": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202602",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2026년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T261873143732011.do"
+    },
+    "T262053143683833": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T262053143683833.do"
+    },
+    "T262303140824764": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_일반 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T262303140824764.do"
+    },
+    "T263223143803944": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "202602",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2026년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T263223143803944.do"
+    },
+    "T263283143729355": {
+      "category": "B",
+      "cls_count": 307,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률(1층)",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_일반 상가(1층)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T263283143729355.do"
+    },
+    "T263423143761263": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2026년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [
+        "YY"
+      ],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T263423143761263.do"
+    },
+    "T263433143798468": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2026년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [
+        "YY"
+      ],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T263433143798468.do"
+    },
+    "T264053143882231": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2026년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T264053143882231.do"
+    },
+    "T265023143785924": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2026년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T265023143785924.do"
+    },
+    "T265403143656863": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2026년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T265403143656863.do"
+    },
+    "T265693143819594": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2026년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [
+        "YY"
+      ],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T265693143819594.do"
+    },
+    "T266013143663322": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "소득수익률",
+          "%"
+        ],
+        [
+          "자본수익률",
+          "%"
+        ],
+        [
+          "투자수익률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 수익률(분기)(2026년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [
+        "YY"
+      ],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T266013143663322.do"
+    },
+    "T266043143871521": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T266043143871521.do"
+    },
+    "T266483143672471": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "202602",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2026년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T266483143672471.do"
+    },
+    "T267403143836164": {
+      "category": "B",
+      "cls_count": 408,
+      "cycles": {
+        "QY": [
+          "202602",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2026년3분기~)_통합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T267403143836164.do"
+    },
+    "T267693143622612": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T267693143622612.do"
+    },
+    "T267763143643502": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2026년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T267763143643502.do"
+    },
+    "T268603140832693": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률(1층)",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_일반 상가(1층)",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T268603140832693.do"
+    },
+    "T269083143829036": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2026년3분기~)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T269083143829036.do"
+    },
+    "T269273143698159": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2026년3분기~)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T269273143698159.do"
+    },
+    "T269343143745470": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2026년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T269343143745470.do"
+    },
+    "T269683143851903": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2026년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T269683143851903.do"
+    },
+    "T269993143631935": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "202603",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2026년3분기~)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T269993143631935.do"
+    },
+    "TT243613134435838": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "전환율",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 전환율(2024년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT243613134435838.do"
+    },
+    "TT244233134228593": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202402",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(2024년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT244233134228593.do"
+    },
+    "TT244763134428698": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "공실률",
+          "%"
+        ]
+      ],
+      "kind": "rate",
+      "name": "임대동향 지역별 공실률(2024년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT244763134428698.do"
+    },
+    "TT244963134453269": {
+      "category": "B",
+      "cls_count": 66,
+      "cycles": {
+        "QY": [
+          "201301",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(시계열)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT244963134453269.do"
+    },
+    "TT246323134644307": {
+      "category": "B",
+      "cls_count": 277,
+      "cycles": {
+        "QY": [
+          "201501",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(시계열)_소규모 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT246323134644307.do"
+    },
+    "TT247193134654396": {
+      "category": "B",
+      "cls_count": 269,
+      "cycles": {
+        "QY": [
+          "201401",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(시계열)_집합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT247193134654396.do"
+    },
+    "TT248473134635539": {
+      "category": "B",
+      "cls_count": 306,
+      "cycles": {
+        "QY": [
+          "201301",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(시계열)_중대형 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT248473134635539.do"
+    },
+    "TT249683134828248": {
+      "category": "B",
+      "cls_count": 408,
+      "cycles": {
+        "QY": [
+          "202401",
+          "202603"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "지수",
+          "지수"
+        ]
+      ],
+      "kind": "index",
+      "name": "임대동향 지역별 임대가격지수(시계열)_통합 상가",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT249683134828248.do"
+    },
+    "TT249843134237374": {
+      "category": "B",
+      "cls_count": 73,
+      "cycles": {
+        "QY": [
+          "202403",
+          "202602"
+        ]
+      },
+      "family": "commercial",
+      "grp_count": 0,
+      "hold": false,
+      "items": [
+        [
+          "임대료",
+          "천원/㎡"
+        ]
+      ],
+      "kind": "level",
+      "name": "임대동향 지역별 임대료(2024년3분기~)_오피스",
+      "provider": "한국부동산원",
+      "skipped_cycles": [],
+      "source_catalog_url": null,
+      "source_table_url": "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/TT249843134237374.do"
+    }
+  },
+  "targets_version": "0.1.0"
+}

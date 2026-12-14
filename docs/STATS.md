@@ -72,6 +72,27 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$priva
 - **비교:** 이전 지가변동률 스냅샷이 있으면 `rone-verify`에 `--previous-land-raw-dir <이전 스냅샷>`을 추가한다. 결과 `land_changes`의 `entered_rows`·`expired_rows`는 새·사라진 키, `revised_count`·`revised_keys`(최대 100개)는 겹치는 달의 값·결측 차이다. 차이를 공식 정정으로 단정하지 말고 게시를 보류해 원표와 대조한다. 표 정의가 바뀌면 오류다.
 - 두 커밋 계약(아래)은 같다. 둘째 커밋 복구(`finish_card_commit`)도 `rone-stats/2` 릴리스를 읽는다.
 
+## R-ONE 가격지수·동향·거래량 표 (동결 목록 B/D)
+
+동결 목록 v0.1.0의 범주 B(가격지수·동향)와 D(거래량·시장) 중 R-ONE 통계표 ID와 카탈로그 주기·축이 있는 행을 표마다 수집한다. 주간 두 표(`T244183132827305`, `T247713133046872`)는 위 주간 수집기가 맡는다. 표 명세 `src/kapa_runtime/stats/rone_tables.json`은 `rone_tables.derive_specs`가 `docs/data-targets/targets-0.1.0.json`에서 기계적으로 만든다. 표 ID·이름·주기별 시작·끝 시점·항목(이름·단위)·축 개수는 목록 그대로이고 시험이 바이트 단위로 대조한다. 목록에 시점이 비어 있는 주기(예: 2026년3분기~ 수익률 표의 `YY`)는 수집하지 않고 `skipped_cycles`에 남긴다.
+
+- **범위:** 234표 중 228표. 목록에서 「공개 보류」로 표시된 다른 기관 전재표 6개(주택도시보증공사 분양가격 `T247863134443498`·`T249233134451237`, 국토교통부 미분양·인허가·준공·착공 `T237973129847263`·`T235263129553687`·`T237273130004614`·`T233033129823134`)는 명세에 `hold`로 남지만 수집·게시하지 않는다. 계열별: 상업용부동산 임대동향 175, 오피스텔 18, 주택가격동향(월간) 12, 공동주택 지역별·규모별 지수·가격 10, 주택 전월세 전환율 7, 거래현황 6.
+- **값의 종류:** 항목 단위로 정한다. `지수` → `index`(지수 72표), `%` → `rate`(비율 114표), 그 밖(호, 동(호)수, 천㎡, 만원/㎡, 천원/㎡) → `level`(42표). 한 표의 항목은 모두 같은 종류여야 한다. 지수 표는 메타데이터 헤더(`RPSTUI_NM`)가 `기준시점 : <시점> = <양수>`여야 하며 `basis_raw`·`base_period_raw`·`base_value`를 남긴다(기준 시점은 원 표기 그대로, 날짜로 바꾸지 않음). 비율·수준 표는 헤더에 `=`나 `기준`이 있으면 지수로 보고 중단하고 기준 열은 비운다.
+- **요청 단위:** 표 × 주기 × 연속 기간 묶음. 묶음 크기는 목록의 축 곱(항목 × 분류 × 그룹 수)으로 정한 최대 `--unit-rows`(기본 5,000)행이며 한 기간을 나누지 않는다. `START_WRTTIME`·`END_WRTTIME`에 묶음의 첫·끝 시점, `pSize` 1,000. 항목 필터(`ITM_ID`)는 쓰지 않고 응답 항목이 목록의 항목·단위와 정확히 같은지 검사한다. 시점 코드는 월 `YYYYMM`, 분기 `YYYYQQ`(01~04), 반기 `YYYYHH`(01·02), 연 `YYYY00`이다.
+- **호출 계획:** `--dry-run`이 키 없이 표별 요청 모양과 추정 호출 수를 출력한다. 기본 묶음에서 1,005단위, 목록 축의 조밀한 곱 기준 상한 **약 4,951회**(표 메타데이터 228회 포함; 실제 행이 적으면 더 적다). 기간 범위 조회가 기대와 다르게 동작하면 `--unit-rows 1`(기간 하나씩, 상한 약 12,796회)로 새 디렉터리에서 다시 수집한다.
+
+```powershell
+kapa-runtime stats rone-tables-collect --dry-run
+kapa-runtime stats rone-tables-collect --max-calls 5000 --raw-dir "$private/tables-v0.1.0"
+kapa-runtime stats rone-build --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --tables-raw-dir "$private/tables-v0.1.0" --output-dir "$out/rone-data"
+kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$private/land-$month" --tables-raw-dir "$private/tables-v0.1.0" --output-dir "$out/rone-data"
+```
+
+- **검증·저널:** 지가변동률 수집과 같은 저널(`.<raw-dir 이름>.partial/journal.json`), 같은 규칙이다. 단위는 페이지를 원자적으로 쓰고 **내용 검증**(표·주기·기간 범위, 목록 항목·단위, 항목 ID와 이름의 일대일 대응, 시점 표기, 요청한 모든 기간의 존재, 표·주기의 마지막 기간에 공표값 존재, 페이지 간 중복 없는 키, `list_total_count`)을 통과한 뒤에만 기록한다. 메타데이터는 표의 주기마다 그 주기를 나열한 행이 정확히 하나여야 한다. `--max-calls`(1~10,000, 기본 1,000)는 이번 실행의 상한이고 부족하면 `{"complete": false}`로 멈춘다. 같은 명령으로 이어서 수집한다. 재개 시 남은 단위가 있는 표는 메타데이터를 다시 읽고 표 정의나 **기준시점 헤더가 바뀌었으면 그 표의 단위를 모두 버리고 새 기준으로 다시** 받는다(옛 기준과 새 기준을 섞지 않음). 표 목록·항목·묶음 크기·페이지 크기가 다른 `.partial`은 호출 없이 거부한다. 페이지 불안정 재수집(최대 3회, 5초 대기), 1초 간격, 리디렉션/재시도 없음, 이름이 빈 분류의 분류 목록 채움(그룹이 있는 표는 `G`·`C`)도 지가변동률과 같다.
+- **빌드:** `--tables-raw-dir`를 주면 스키마 `rone-stats/3` 릴리스가 된다. 주간(과 `--land-raw-dir`가 있으면 지가변동률) Parquet 바이트는 그대로다. 표마다 `data/<표 ID>/current.parquet`(config 이름 = 표 ID 소문자, zstd), 열은 `statbl_id, statbl_nm, dtacycle_cd, itm_id, itm_nm, itm_fullnm, grp_id, grp_nm, grp_fullnm, cls_id, cls_nm, cls_fullnm, grp_label_source, cls_label_source, period_raw, period_start, period_desc_raw, value_raw, value, unit_raw, value_kind, basis_raw, base_period_raw, base_value, missing_reason, source_published_at, observed_at, release_id`다. `metadata/tables.json`에 표별 주기·기간·항목 ID·종류·기준 헤더·행/결측/이름 채움 건수·목록에 있으나 관측되지 않은 항목이 남는다. 릴리스 ID는 `<주간>[+<지가변동률>]+tables-<스냅샷 해시>`다. 카드는 **판 3**(`TABLES_CARD_EDITIONS`)으로 표 목록과 해석 주의(지수 ≠ 비율, 같은 표·같은 기준판 안에서만 지수 비율로 변동률 계산, 나뉜 임대동향·오피스텔 표를 잇지 않음, 이 표들과 주간 아파트 지수를 지가변동률 대신 시점수정에 쓰지 않음, 거래현황은 신고 건수)를 싣고, 표마다 출처·조회일을 표시한다. `--tables-raw-dir` 없이 빌드하면 기존 릴리스·카드와 바이트가 같다.
+- **비교:** `rone-verify --previous-tables-raw-dir <이전 스냅샷>`은 `tables_changes`(`entered_rows`·`expired_rows`·`revised_count`·`revised_keys` 최대 100개)를 낸다. 표 정의·기준 헤더가 바뀌었으면 오류다.
+- 두 커밋 계약과 둘째 커밋 복구(`finish_card_commit`)는 `rone-stats/3`도 읽는다. 지가변동률 포함·미포함 모두 판 3 카드를 메타데이터에서 다시 만든다.
+
 ## 데이터 → 카드: 두 커밋 계약
 
 1. `--card-data-revision` 없이 빌드·검증한다. 운영자가 대상·가시성·트리를 확인하고 예상 부모 SHA를 `parent_commit`으로 지정해 데이터와 미고정 카드를 함께 게시한다. 반환받은 **데이터 커밋의 전체 SHA**를 `$dataSha`로 보관하고 그 SHA의 파일을 익명 검증한다.
@@ -81,4 +102,4 @@ kapa-runtime stats rone-verify --raw-dir "$private/$week" --land-raw-dir "$priva
 ## 출처와 해석
 
 - `kapanet-dev/kapa-market-stats`: 국토교통부 [실거래가 공개시스템](https://rt.molit.go.kr/), 공공데이터포털 [아파트 매매](https://www.data.go.kr/data/15126469/openapi.do)·[아파트 전월세](https://www.data.go.kr/data/15126474/openapi.do). 파생 통계를 인용할 때 원본 및 통계 데이터 커밋, 계약월, 단위와 관측 범위를 함께 기록한다.
-- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다. 월간 지가변동률은 같은 데이터셋의 별도 config로, 한국부동산원 R-ONE 전국지가변동률조사 [(월) 지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00903.do)·[(월) 용도지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00007.do)·[(월) 이용상황별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00008.do) 지가변동률(%)을 형식만 변환한 비공식 배포본이다.
+- `kapanet-dev/rone-stats`: 한국부동산원 R-ONE 전국주택가격동향조사 [주간 매매가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T244183132827305.do)·[주간 전세가격지수](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/T247713133046872.do). 지수·단위는 그대로 두고 형식만 변환한 비공식 배포본이다. 조사기준일·공표일·수집일을 구분한다. 이 지수는 토지 지가변동률이 아니며 토지 시점수정에 대체하지 않는다. 월간 지가변동률은 같은 데이터셋의 별도 config로, 한국부동산원 R-ONE 전국지가변동률조사 [(월) 지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00903.do)·[(월) 용도지역별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00007.do)·[(월) 이용상황별](https://www.reb.or.kr/r-one/portal/stat/easyStatPage/A_2024_00008.do) 지가변동률(%)을 형식만 변환한 비공식 배포본이다. 가격지수·동향·거래량 표는 표마다 한국부동산원 R-ONE 원표(`https://www.reb.or.kr/r-one/portal/stat/easyStatPage/<표 ID>.do`)를 출처로 카드에 표시한다. 다른 기관 전재표는 원출처 조건 확인 전까지 게시하지 않는다.

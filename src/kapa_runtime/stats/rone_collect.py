@@ -294,8 +294,11 @@ def redact(text, key):
 def private_payload(service, count, rows, table):
     """Store the response's validated data fields only; no arbitrary echo fields."""
     if table not in TABLES:
-        from .rone_land import land_payload  # Monthly tables validate their own shapes.
-        return land_payload(service, count, rows, table)
+        from .rone_land import LAND_TABLES, land_payload  # Monthly tables validate their own shapes.
+        if table in LAND_TABLES:
+            return land_payload(service, count, rows, table)
+        from .rone_tables import table_payload  # Spec-driven price/volume tables (frozen targets B/D).
+        return table_payload(service, count, rows, table)
     if service == META:
         fields = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
         for row in rows:
