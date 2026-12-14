@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`0961ce7388aaf43af4255cae4acdd7eab0476885` (local tag `t4-baseline/0961ce7`) with uv 0.11.14, managed CPython
+`b7ed2eede060e5bb01d0844ccae75e282bd0fa1b` (local tag `t4-baseline/b7ed2ee`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -176,3 +176,17 @@ to update it.
   (checkpoint and spool documents only). Hub commits, operations, tags, pins,
   trees and provider calls are unchanged. The tag is local only (not pushed);
   the orchestrator decides whether to publish it with the merge.
+- 2026-12-14, baseline `0961ce7` → `b7ed2ee`: rebase of the ADR-0017 branch
+  onto `2adafbe` (`0961ce7` became `f3d83eb`) plus the Codex P2 fixes `cc69d4c`
+  and `b7ed2ee`. `b7ed2ee` keeps per-path fallback metadata per pinned commit
+  (`_HubWriter._metadata`), so a path whose metadata was already read is not
+  re-read.
+  Old package SHA-256 `67f58e4af0019580331b6bda7974e44dbe798d23c8318186ad9f30f8b3127642`, new `70ab5884e01b5965b801111b4da9ca6a0b367957a874d2d6bf8948650d035e27`.
+  Control: the same harness run on `f3d83eb` (rebased `0961ce7`, including the
+  `main` changes up to `2adafbe`) and on `cc69d4c` each reproduced the old
+  package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed: only the `hub_trace` of
+  `s-interrupted` (`get_paths_info` 51 → 47). Every other snapshot, output
+  file, SQLite trace, ledger state, Hub commit, operation, pin, tree, tag and
+  provider call is unchanged. The tag `t4-baseline/b7ed2ee` is local only (not
+  pushed), like `t4-baseline/0961ce7`, whose commit is no longer on the branch.
