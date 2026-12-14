@@ -615,3 +615,86 @@ def test_cli_collect_build_verify_offline(tmp_path, monkeypatch):
                          "--previous-tables-raw-dir", str(tmp_path / "tables")]) == 1
     sha = sha256((tmp_path / "out/README.md").read_bytes()).hexdigest()
     assert sha in (tmp_path / "out/manifests/release.json").read_text(encoding="utf-8")
+
+
+# --- reviewed header exceptions (real RPSTUI_NM survey of 2026-12-14) ----------------------------
+
+RATE_BASIS_HEADER = "기준월 : 2012.06.=100"  # 지역별/규모별 전월세 전환율 (unit %)
+OFFICETEL_INDEX_HEADER = "기준월 : 2023.12.=100"  # 오피스텔 지수 tables
+
+
+def test_reviewed_allowlists_match_the_survey_and_the_frozen_kinds(monkeypatch):
+    monkeypatch.undo()
+    specs = rt.all_specs()
+    assert len(rt.RATE_WITH_BASIS_HEADER) == 11 and len(rt.INDEX_WITHOUT_HEADER) == 3
+    assert all(specs[t]["kind"] == "rate" and not specs[t]["hold"] for t in rt.RATE_WITH_BASIS_HEADER)
+    assert all(specs[t]["kind"] == "index" and not specs[t]["hold"] for t in rt.INDEX_WITHOUT_HEADER)
+    assert rt.basis(OFFICETEL_INDEX_HEADER) == ("2023.12.", "100")
+    assert rt.basis("기준시점 : 2026.06.=100.0") == ("2026.06.", "100.0")
+    for table in rt.RATE_WITH_BASIS_HEADER:
+        rt.check_header(RATE_BASIS_HEADER, "rate", table)
+    for table in rt.INDEX_WITHOUT_HEADER:
+        rt.check_header(None, "index", table)
+    # Not allowlisted: still stop.
+    with pytest.raises(c.Invalid, match="index basis header"):
+        rt.check_header(RATE_BASIS_HEADER, "rate", "A_2024_00346")
+    with pytest.raises(c.Invalid, match="basis"):
+        rt.check_header(None, "index", "A_2024_00045")
+    # An allowlisted rate table still needs a parseable basis-like header, not arbitrary text with "=".
+    with pytest.raises(c.Invalid, match="basis"):
+        rt.check_header("a=b", "rate", "A_2024_00155")
+
+
+def test_rate_table_with_reviewed_basis_header_stays_a_rate(tmp_path, monkeypatch):
+    fake = FakeRone()
+    fake.header[RATE] = RATE_BASIS_HEADER
+    with pytest.raises(c.Invalid, match="index basis header"):
+        collect(tmp_path, fake, name="stop")
+    assert not [q for s, q in fake.calls if s == c.DATA and q["STATBL_ID"] == RATE]
+    monkeypatch.setattr(rt, "RATE_WITH_BASIS_HEADER", frozenset({RATE}))
+    weekly_raw = weekly(tmp_path)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"]
+    b.build(weekly_raw, tmp_path / "out", tables_raw=tmp_path / "tables")
+    b.build(weekly_raw, tmp_path / "out", verify=True, tables_raw=tmp_path / "tables")
+    rate = pq.read_table(tmp_path / f"out/data/{RATE}/current.parquet").to_pylist()
+    assert all(r["value_kind"] == "rate" and r["basis_raw"] is None and r["base_period_raw"] is None
+               and r["base_value"] is None for r in rate)
+    tables = json.loads((tmp_path / "out/metadata/tables.json").read_text(encoding="utf-8"))["tables"]
+    assert tables[RATE]["header_conflict"] is True and tables[RATE]["basis_raw"] is None
+    assert tables[RATE]["source_header_raw"] == {"QY": RATE_BASIS_HEADER, "YY": RATE_BASIS_HEADER}
+    assert "header_conflict" not in tables[IDX] and "basis_missing" not in tables[IDX]
+    readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
+    assert (f"`{RATE.lower()}`: 원표 머리말에 지수 기준이 표기되어 있으나(`{RATE_BASIS_HEADER}`) "
+            "항목 단위가 %여서 비율로 취급한다.") in readme
+
+
+def test_index_table_without_header_only_when_reviewed(tmp_path, monkeypatch):
+    fake = FakeRone()
+    fake.header[IDX] = None
+    with pytest.raises(c.Invalid, match="basis"):
+        collect(tmp_path, fake, name="stop")
+    monkeypatch.setattr(rt, "INDEX_WITHOUT_HEADER", frozenset({IDX}))
+    weekly_raw = weekly(tmp_path)
+    _, result = collect(tmp_path, fake)
+    assert result["complete"]
+    b.build(weekly_raw, tmp_path / "out", tables_raw=tmp_path / "tables")
+    index = pq.read_table(tmp_path / f"out/data/{IDX}/current.parquet").to_pylist()
+    assert all(r["value_kind"] == "index" and r["basis_raw"] is None and r["base_value"] is None for r in index)
+    meta = json.loads((tmp_path / "out/metadata/tables.json").read_text(encoding="utf-8"))["tables"][IDX]
+    assert meta["basis_missing"] is True and meta["basis_raw"] == {"MM": None}
+    readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
+    assert "원표 머리말 없음(기준 미표기)" in readme and "같은 표·같은 계열 안에서 지수의 비율로만 비교" in readme
+
+
+def test_officetel_style_index_header_fills_the_basis(tmp_path):
+    weekly_raw = weekly(tmp_path)
+    fake = FakeRone()
+    fake.header[IDX] = OFFICETEL_INDEX_HEADER
+    collect(tmp_path, fake)
+    b.build(weekly_raw, tmp_path / "out", tables_raw=tmp_path / "tables")
+    first = pq.read_table(tmp_path / f"out/data/{IDX}/current.parquet").to_pylist()[0]
+    assert (first["basis_raw"], first["base_period_raw"], first["base_value"]) == (
+        OFFICETEL_INDEX_HEADER, "2023.12.", Decimal("100"))
+    readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
+    assert "원표 머리말과 항목 단위가 맞지 않는 표" not in readme

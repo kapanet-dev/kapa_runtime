@@ -61,7 +61,24 @@ COLUMNS = ("statbl_id", "statbl_nm", "dtacycle_cd", "itm_id", "itm_nm", "itm_ful
            "base_value", "missing_reason", "source_published_at", "observed_at", "release_id")
 # The land label alphabet plus ㎡ (천원/㎡, 만원/㎡, 천㎡ units) and a few brackets seen in names.
 LABEL = re.compile(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-㎡&\[\]]{1,100}")
-BASIS = re.compile(r" *기준시점 *: *(.{1,40}?) *= *([0-9]{1,20}(?:\.[0-9]{1,20})?) *")
+# Index basis headers as published: "기준시점 : 2026.06.=100.0" or (오피스텔) "기준월 : 2023.12.=100".
+BASIS = re.compile(r" *기준(?:시점|월) *: *(.{1,40}?) *= *([0-9]{1,20}(?:\.[0-9]{1,20})?) *")
+# Reviewed exceptions from the real metadata survey of all 228 tables (2026-12-14, RPSTUI_NM per table).
+# The frozen item units decide the value kind; only these tables may disagree with their header, so
+# any new disagreement elsewhere still stops collection and is reviewed.
+# Rate tables (items in %) whose header carries an index basis ("기준월 : 2012.06.=100" etc.):
+RATE_WITH_BASIS_HEADER = frozenset({
+    "A_2024_00155", "A_2024_00156", "A_2024_00157", "A_2024_00158",  # 지역별 전월세 전환율
+    "A_2024_00159", "A_2024_00160", "A_2024_00161",  # 규모별 전월세 전환율
+    "A_2024_00634", "A_2024_00635",  # 오피스텔 전월세전환율 (2020년7월~2023년12월, 2018년~2020년6월)
+    "A_2024_00636", "A_2024_00637",  # 오피스텔 수익률 (2020년7월~2023년12월, 2018년~2020년6월)
+})
+# Index tables (items in 지수) published without any header (no stated basis):
+INDEX_WITHOUT_HEADER = frozenset({
+    "A_2024_00186",  # (월) 규모별 매매지수_연립/다세대
+    "T247493131863202",  # (월) 규모별 매매지수_아파트
+    "T247783131877418",  # (월) 규모별 전세지수_아파트
+})
 # A rate/level table's free-text header (e.g. "단위 : 호"): the label alphabet plus ':'.
 HEADER = re.compile(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-㎡&\[\]:]{1,60}")
 LABEL_SOURCE, LABEL_FILLED, LABEL_UNRESOLVED = "source", "classification_list", "unresolved"
@@ -271,13 +288,27 @@ def basis(header):
     return match[1], match[2]
 
 
-def check_header(header, kind):
+def basis_like(header):
+    return type(header) is str and ("=" in header or "기준" in header)
+
+
+def no_header(header):
+    return header is None or header == ""
+
+
+def check_header(header, kind, table=None):
     if kind == "index":
+        if table in INDEX_WITHOUT_HEADER and no_header(header):
+            return  # Reviewed: published without a basis; base columns stay empty (basis_missing).
+        basis(header)
+    elif basis_like(header):
+        # The frozen units say rate/level; a basis header is accepted only for reviewed tables and
+        # never fills base columns. Anywhere else it means the table is not what was frozen.
+        require(table in RATE_WITH_BASIS_HEADER,
+                "Rate/level table carries an index basis header; refusing to treat an index as a rate or level")
         basis(header)
     else:
-        # A rate or level table has no basis; a basis-like header means the table is not what was frozen.
-        require(header is None or (type(header) is str and "=" not in header and "기준" not in header
-                                   and (header == "" or HEADER.fullmatch(header))),
+        require(no_header(header) or (type(header) is str and HEADER.fullmatch(header)),
                 "Rate/level table carries an index basis header; refusing to treat an index as a rate or level")
 
 
@@ -290,7 +321,7 @@ def validate_meta(meta, table):
     cycles_of(meta)
     require(type(meta.get("STAT_ID")) is str and re.fullmatch(r"[A-Za-z0-9_]{1,40}", meta["STAT_ID"]) is not None,
             "Invalid source STAT_ID")
-    check_header(meta.get("RPSTUI_NM"), spec["kind"])
+    check_header(meta.get("RPSTUI_NM"), spec["kind"], table)
 
 
 def meta_rows(rows, table):
@@ -539,7 +570,8 @@ def iter_units(snapshot, table):
         require(entry["classes"] is not None or not null_labels(rows, spec),
                 "Null classification label without a recorded classification list")
         header = entry["meta"][cycle].get("RPSTUI_NM")
-        base_period, base_value = basis(header) if spec["kind"] == "index" else (None, None)
+        indexed = spec["kind"] == "index" and not no_header(header)
+        base_period, base_value = basis(header) if indexed else (None, None)
         out = []
         for row in rows:
             item, group, cls, period = identity(row, table, cycle, periods)
@@ -562,7 +594,7 @@ def iter_units(snapshot, table):
                 table, entry["meta"][cycle]["STATBL_NM"], cycle, item, row["ITM_NM"], row["ITM_FULLNM"],
                 group or None, grp_nm, grp_full, cls, cls_nm, cls_full, grp_source, cls_source, period,
                 period_start(cycle, period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"], spec["kind"],
-                header if spec["kind"] == "index" else None, base_period,
+                header if indexed else None, base_period,
                 Decimal(base_value) if base_value is not None else None, missing, None, snapshot["observed_at"],
                 snapshot["release_id"],
             ), strict=True)))
@@ -608,6 +640,7 @@ def summarize(snapshot):
                                                   for i, (n, u) in sorted(items.items(), key=lambda x: (len(x[0]), x[0]))],
             "items_not_observed": [name for name, _ in spec["items"] if name not in seen],
             "basis_raw": {c: meta[c].get("RPSTUI_NM") for c in cycles} if spec["kind"] == "index" else None,
+            **header_notes(spec, {c: meta[c].get("RPSTUI_NM") for c in cycles}),
             "rows": rows, "missing_rows": missing, "labels_from_classification_list": filled,
             "labels_unresolved": unresolved, "grp_count": len(groups - {None}) if spec["grp_count"] else None,
             "cls_count": len(classes), "source_table_url": spec["source_table_url"],
@@ -616,6 +649,15 @@ def summarize(snapshot):
             "release_id": snapshot["release_id"], "observed_at": snapshot["observed_at"],
         }
     return summary, shapes
+
+
+def header_notes(spec, headers):
+    """Metadata keys present only for reviewed header exceptions (other tables' metadata is unchanged)."""
+    if spec["kind"] != "index" and any(basis_like(h) for h in headers.values()):
+        return {"header_conflict": True, "source_header_raw": headers}
+    if spec["kind"] == "index" and any(no_header(h) for h in headers.values()):
+        return {"basis_missing": True}
+    return {}
 
 
 def write_parquet(path, snapshot, table, shape, *, batch_rows=65536):
