@@ -1259,23 +1259,24 @@ class _HubWriter:
             # Read-only hypothetical second boundary. The actual commit path never
             # supplies this argument and always enumerates its real pinned tree.
             remote = sorted(preview_tree)
-        removed = set(remote) - set(payloads)
+        remote_set = set(remote)
+        removed = remote_set - set(payloads)
         if not removed <= set(tombstones):
             raise PublishError("Unowned remote path; explicit tombstone required", reason="layout_s_unowned_path")
         if set(tombstones) & set(payloads):
             raise PublishError("Tombstone resurrection refused")
         if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
-                not set(_withdrawal.changes) <= set(remote) & payloads.keys()):
+                not set(_withdrawal.changes) <= remote_set & payloads.keys()):
             raise PublishError('Withdrawal baseline lacks an authorized pack')
         changed = []
         changed_bytes = 0
         if preview_tree is None:
-            self._prefetch_metadata(parent, set(payloads).intersection(remote))
+            self._prefetch_metadata(parent, set(payloads).intersection(remote_set))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
             body = fp.read(payload)
             self._inspect(body, name, schema_version=self._journal_schema(body, name))
-            if name in remote:
+            if name in remote_set:
                 size, digest = fp.identity(payload)
                 authorized = _withdrawal is not None and name in _withdrawal.changes
                 decided = (None if preview_tree is not None or authorized else
@@ -1609,13 +1610,14 @@ class _HubWriter:
         except Exception:
             errors.append("remote_tree_verification_failed")
             remote = []
+        remote_set = set(remote)
         # Bind both presence and bytes: disappearance after an initial baseline
         # is also a change. Never accept attributes without durable repo evidence.
         try:
             if not tree_enumerated:
                 raise PublishError("Tree enumeration required before attribute binding")
             digest = None
-            if ".gitattributes" in remote:
+            if ".gitattributes" in remote_set:
                 payload = self._attributes(commit_sha, cache_dir, evidence_store)
                 scan_secret_payload(payload, ".gitattributes", self.secret_values())
                 digest = hashlib.sha256(payload).hexdigest()
@@ -1634,16 +1636,16 @@ class _HubWriter:
         self._prefetch_metadata(commit_sha, [entry['path'] for entry in selected] + list(retained))
         # Paths the batch left out still use a fallback LFS proof when read, so
         # they must stay eligible for the forced samples (ADR-0017).
-        self._ensure_metadata(commit_sha, sample_candidates.intersection(remote))
-        sampled = self._unchanged_sample(commit_sha, {n for n in sample_candidates.intersection(remote)
+        self._ensure_metadata(commit_sha, sample_candidates.intersection(remote_set))
+        sampled = self._unchanged_sample(commit_sha, {n for n in sample_candidates.intersection(remote_set)
                                                       if self._lfs_proven(commit_sha, n)}, sample_purpose)
         # Required owner paths must be present, not merely verified if listed.
-        present = [name for name in sorted(retained) if name in remote]
+        present = [name for name in sorted(retained) if name in remote_set]
         with self._downloads([(name, commit_sha, retained[name][0]['sha256'], True, name in sampled)
                               for name in present], cache_dir) as fetched:
             fetched = iter(fetched)
             for name in sorted(retained):
-                if name not in remote:
+                if name not in remote_set:
                     errors.append('retained_file_missing')
                     continue
                 try:
@@ -1699,7 +1701,7 @@ class _HubWriter:
                     verify(m, sources.__getitem__, archive=True)
                 except Exception:
                     errors.append('layout_s_logical_verification_failed')
-        if not errors and set(inventory) != set(remote):
+        if not errors and set(inventory) != remote_set:
             errors.append("incomplete_verified_inventory")
         return VerificationReport(manifest_digest(m), (bound_ref,),
                                   tuple(checked), tuple(errors),
