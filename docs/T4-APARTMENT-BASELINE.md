@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`d499bdc8584e4b0fdaab6b3df83b1bf6387ab121` (tag `t4-baseline/d499bdc`) with uv 0.11.14, managed CPython
+`509303ec7dd3511468d57edf47bd43ec9a50d50f` (local tag `t4-baseline/509303e`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -156,3 +156,80 @@ to update it.
   `s-migrated` 103/31/47/98 → 99/14/14/86, `s-interrupted` 49/58/21/38 →
   43/51/3/30, `s-active` 22/8/8/15 → 22/6/4/15. The base commit is kept
   reachable by the local tag `t4-baseline/d499bdc`.
+- 2026-12-13, baseline `d499bdc` → `0961ce7`: integrity review of `f426f2f`
+  ([ADR-0017](adr/0017-integrity-review-repair-evidence.md)). Forced samples are
+  drawn only from paths with valid pinned LFS metadata and ranked per purpose
+  (`adopt`/`verify`/`baseline`); S delta commits journal the paths they upload
+  (`uploads`); repair/undo commits never use parent evidence; same-blob pooled
+  transfers are serialized and 429 retries bounded at two (the harness pins one
+  worker, so these two do not change the trace).
+  Old package SHA-256 `d59ab35cc9cb7ffc133dbbbae007b03e495a8ce4ba199d56b718dd19a869dfe3`, new `67f58e4af0019580331b6bda7974e44dbe798d23c8318186ad9f30f8b3127642`.
+  Control: the same harness run on `f426f2f` (the review candidate, parent of
+  the change) reproduced the old package exactly, apart from
+  `provenance.baseline_sha`, `provenance.harness_sha256` and the seal. Changed:
+  `hub_trace` of `v2-active` and `v2-batch-active` (`hf_hub_download` 21/45 →
+  17/43: the fixture's v2 files carry no LFS metadata, so they no longer take
+  sample slots), and the S snapshots: `s-migrated`, `s-interrupted`, `s-active`
+  (Hub and SQLite traces, checkpoint, `cache/layout-s-baseline` sample files and
+  content-addressed journal spool documents, which now carry `uploads`;
+  `hf_hub_download` 99/43/22 → 95/27/18) and `s-collection-interrupted`
+  (checkpoint and spool documents only). Hub commits, operations, tags, pins,
+  trees and provider calls are unchanged. The tag is local only (not pushed);
+  the orchestrator decides whether to publish it with the merge.
+- 2026-12-14, baseline `0961ce7` → `b7ed2ee`: rebase of the ADR-0017 branch
+  onto `2adafbe` (`0961ce7` became `f3d83eb`) plus the Codex P2 fixes `cc69d4c`
+  and `b7ed2ee`. `b7ed2ee` keeps per-path fallback metadata per pinned commit
+  (`_HubWriter._metadata`), so a path whose metadata was already read is not
+  re-read.
+  Old package SHA-256 `67f58e4af0019580331b6bda7974e44dbe798d23c8318186ad9f30f8b3127642`, new `70ab5884e01b5965b801111b4da9ca6a0b367957a874d2d6bf8948650d035e27`.
+  Control: the same harness run on `f3d83eb` (rebased `0961ce7`, including the
+  `main` changes up to `2adafbe`) and on `cc69d4c` each reproduced the old
+  package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed: only the `hub_trace` of
+  `s-interrupted` (`get_paths_info` 51 → 47). Every other snapshot, output
+  file, SQLite trace, ledger state, Hub commit, operation, pin, tree, tag and
+  provider call is unchanged. The tag `t4-baseline/b7ed2ee` is local only (not
+  pushed), like `t4-baseline/0961ce7`, whose commit is no longer on the branch.
+- 2026-12-14, baseline `b7ed2ee` → `e0dd2dd`: `collect-batch` resume reuses an
+  interrupted pair's same-day quota reservation instead of reserving again
+  (rebased onto `21c6517`; supersedes the unmerged branch baseline `4972ea6`).
+  Reservation rows carry `consumed_requests`, updated before every provider
+  request; a completed service reserves nothing on resume and an interrupted
+  one tops up only what a full attempt lacks.
+  Old package SHA-256 `70ab5884e01b5965b801111b4da9ca6a0b367957a874d2d6bf8948650d035e27`, new `65b0261fefd14ee3b69118f3aa5379be06920a95b77c7a698a1195661d22af04`.
+  Control: the same harness run on `21c6517` (main, the parent of `e0dd2dd`)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed (441 other values): the
+  SQLite traces of `v2-batch-active` and `s-collection-interrupted` (reservation
+  rows gain `consumed_requests`, one `UPDATE runs` per request, one reservation
+  scan per pair; 327 → 330 and 93 → 96 statements). In `s-interrupted` the
+  resumed pair inserts one rent top-up of 1 (the interrupted rent attempt had
+  sent 1 of 3 requests) instead of re-reserving both services (3 + 3); the sale
+  service is not reserved again. Because one fewer UUID is drawn, the resumed
+  rent run and observation IDs shift by one, which changes the S release
+  Parquet, selection, manifest, content-addressed spool/cache files, the Hub
+  commit messages and operation digests of `s-interrupted` and `s-active`.
+  Hub call counts and trace lengths, commit count, provider calls and P0/v2
+  outputs are unchanged; `s-migrated` changes only its ledger state and
+  checkpoint digests. The change set matches, key category for key category,
+  the pre-rebase regeneration `d499bdc` → `4972ea6` (dropped in the rebase).
+  The tag `t4-baseline/e0dd2dd` is local only (not pushed); the stale
+  `t4-baseline/4972ea6` was deleted with its commit.
+- 2026-12-14, baseline `e0dd2dd` (main `c7b9edb`) → `509303e`: the
+  `kapa-market-data` cards (v2 `accumulation._dataset_card` and Layout S
+  `layout_s.card`) gain YAML `pretty_name`/`tags`/`size_categories` and the
+  use-limits, attribution, cadence, integrity, citation, related-datasets and
+  contact sections. The single-release P0 card is unchanged.
+  Old package SHA-256 `65b0261fefd14ee3b69118f3aa5379be06920a95b77c7a698a1195661d22af04`, new `b1e2697a68dc5cc24eb7e7efc68779b4642c5a7dbf158231a7a7bda125fa3564`.
+  Control: the same harness run on `c7b9edb` (main, the parent of `509303e`)
+  reproduced the old package exactly, apart from `provenance.baseline_sha`,
+  `provenance.harness_sha256` and the seal. Changed (673 other values): only
+  `v2-batch-active` and the four S snapshots. Their README bytes (snapshot,
+  frozen and cache copies) and what binds them change: release and pointer
+  manifests (`README.md` hash in `files[]`, manifest digests), S selection
+  Parquet (parent digests), content-addressed spool/cache paths (same file
+  counts, renamed), Hub commit SHAs, digest arguments in the Hub trace, SQLite
+  statement values, and checkpoint/ledger state digests. P0 and v2-active /
+  v2-interrupted snapshots are unchanged; every snapshot keeps its Hub call
+  sequence and count, Hub operations, tags, SQLite statement count and provider
+  calls. The tag `t4-baseline/509303e` is local only (not pushed).

@@ -15,7 +15,7 @@ from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
 from kapa_runtime.releases.manifest import GITHUB_ORG, LEGACY_GITHUB_ORGS, dump_manifest, manifest_digest
-from kapa_runtime.releases.manifest_v2 import coverage_for_partitions
+from kapa_runtime.releases.manifest_v2 import coverage_for_partitions, resolve_snapshot
 from kapa_runtime.storage.parquet import write_partition
 from kapa_runtime.storage.state import StateStore
 from test_manifest_v2 import root, partitions
@@ -139,16 +139,19 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     card = a._dataset_card(manifest, shards.__getitem__)
     parsed = DatasetCard(card)
     assert parsed.data.license == 'agpl-3.0'
-    assert set(parsed.data.to_dict()) == {'license', 'language', 'configs'}
+    assert set(parsed.data.to_dict()) == {'license', 'language', 'pretty_name', 'tags', 'size_categories', 'configs'}
+    assert parsed.data.pretty_name == '서울 아파트 매매·전월세 실거래 관측'
+    assert parsed.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
+    assert parsed.data.size_categories == ['n<1K']
     if not sharded and github_org == GITHUB_ORG:
-        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == 'ce1c27d386a56c52e6ebfc95ee2fc9ff35a3bd08f8dcf094e335b5ef46f74646'
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '29aade882f7f1aecc2da49300e3244cbc526b2c644ba5fca839292402e247cf6'
         # Only the license-scope organization name changed from the KAPA wording.
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
         assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
         with monkeypatch.context() as old_wording:
             old_wording.setattr(a, 'LICENSE_SCOPE', LICENSE_SCOPE_KAPA)
             previous = a._dataset_card(manifest, shards.__getitem__)
-        assert hashlib.sha256(previous.encode('utf-8')).hexdigest() == '118e30bf97fdfbdc93cab563771443516d9284e3ffbfd73cad523430430c74c8'
+        assert previous == card.replace(LICENSE_SCOPE, LICENSE_SCOPE_KAPA)
     assert parsed.data.language == ['ko']
     assert parsed.data.to_dict()['configs'] == [
         {'config_name': 'default', 'data_files': [{'split': 'train', 'path': paths}]}]
@@ -164,7 +167,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '## 라이선스', 'AGPL-3.0-only', '공공데이터포털 이용허락범위 / 출처 표시',
                  'https://www.data.go.kr/ugs/selectPortalPolicyView.do',
                  '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
-                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n```python',
+                 '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.\n\n`main`은',
                  'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")',
                  'selected_partitions[].files[].path', 'coverage_shards',
                  '빠진 구·월은 0건이 아닙니다', 'fetched_at', 'aptDong', 'roadnmbonbun', 'roadnmbubun',
@@ -172,11 +175,34 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
                  '이어받은 파티션의 이전 릴리스 파일은 포함됩니다',
                  '익명성을 보장하는 자료가 아니며', '일괄 중복 제거하지 마세요', 'manifests/release.json.quality',
-                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40):
+                 '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40,
+                 '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
+                 '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
+                 '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                 'coverage_shards', '## 인용', '> KAPANET-DEV. *서울 아파트 매매·전월세 실거래 관측*(`OWNER/DATASET`',
+                 '릴리스 `synthetic-card`', '## 관련 데이터셋',
+                 '[kapanet-dev/kapa-market-stats](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',
+                 '[kapanet-dev/rone-stats](https://huggingface.co/datasets/kapanet-dev/rone-stats)',
+                 '## 문의·오류 신고', '(https://github.com/kapanet-dev/kapa_runtime/issues)'):
         assert text in body
+    # Peer datasets are linked by identifier only; no revision of another repository is pinned.
+    assert 'kapa-market-stats/tree/' not in body and 'rone-stats/tree/' not in body
+    assert 'kapa-exam' not in body
     for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
                       'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
         assert forbidden not in card
+
+
+@pytest.mark.parametrize('repo_id, expected', [('kapanet-dev/kapa-market-data', 'kapanet-dev/kapa-market-data'),
+                                               (None, 'OWNER/DATASET'), ('bad repo/x"y', 'OWNER/DATASET')])
+def test_dataset_card_uses_public_repo_id_for_load_integrity_and_citation(repo_id, expected):
+    card = a._dataset_card(synthetic_card_manifest(), None, market_repo_id=repo_id)
+    for text in (f'load_dataset("{expected}", split="train", revision="HF_COMMIT_SHA")',
+                 f'HfApi().dataset_info("{expected}").sha', f'api, repo, rev = HfApi(), "{expected}", "HF_COMMIT_SHA"',
+                 f'(`{expected}`, 비공식)', f'https://huggingface.co/datasets/{expected}/tree/HF_COMMIT_SHA'):
+        assert text in card
+    assert ('예시의 `OWNER/DATASET`을' in card) == (expected == 'OWNER/DATASET')
+    assert 'bad repo' not in card
 
 
 @pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
@@ -273,7 +299,8 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     card = replayed['README.md'].decode('utf-8')
     assert email not in card
     assert '[demo-owner/demo-market](https://huggingface.co/datasets/demo-owner/demo-market)' in card
-    assert 'load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")' in card
+    assert 'load_dataset("demo-owner/demo-market", split="train", revision="HF_COMMIT_SHA")' in card
+    assert 'OWNER/DATASET' not in card
     assert card.count('검토일 미기록') == 2
 
 
@@ -331,7 +358,7 @@ def test_quota_mid_job(setup):
         assert all(store.reserved_requests(s, '2026-11-12') == 9000 for s in a.SERVICES)
 
 
-def test_midnight_reserves_both_services(setup):
+def test_midnight_reserves_remaining_services(setup):
     current = [NOW]
     def respond(request):
         current[0] = datetime.fromisoformat('2026-11-13T00:00:01+09:00')
@@ -341,7 +368,132 @@ def test_midnight_reserves_both_services(setup):
     with StateStore(setup.state_db) as store:
         for service in a.SERVICES:
             assert store.reserved_requests(service, '2026-11-12') == 3
-            assert store.reserved_requests(service, '2026-11-13') == 6
+        # The first pair's sale finished on 11-12, so the rollover reserves
+        # only its rent again; the second pair reserves both on 11-13.
+        assert store.reserved_requests(a.SERVICES[0], '2026-11-13') == 3
+        assert store.reserved_requests(a.SERVICES[1], '2026-11-13') == 6
+
+
+def _two_page_rent(setup):
+    path = setup.data_root / 'operator-policy.json'
+    policy = json.loads(path.read_text(encoding='utf-8'))
+    policy['services']['molit-apartment-rent']['max_requests'] = 6
+    path.write_text(json.dumps(policy))
+    item = b'<item><dealYear>2026</dealYear><dealMonth>11</dealMonth><dealDay>1</dealDay></item>'
+    def respond(request):
+        if 'Rent' not in request.url.path:
+            return httpx.Response(200, content=ZERO)
+        page = int(request.url.params['pageNo'])
+        payload = ZERO.replace(b'<items/>', b'<items>' + item * (1000 if page == 1 else 1) + b'</items>')
+        payload = payload.replace(b'<totalCount>0</totalCount>', b'<totalCount>1001</totalCount>')
+        payload = payload.replace(b'<pageNo>1</pageNo>', f'<pageNo>{page}</pageNo>'.encode())
+        return httpx.Response(200, content=payload)
+    return respond
+
+
+def _pair_ledger(store, code='11110'):
+    rows = [json.loads(v[0]) for v in store._connection.execute('SELECT data FROM runs ORDER BY rowid')]
+    return [(r['service_id'], r['quota_day'], r['reserved_requests'], r.get('consumed_requests'))
+            for r in rows if 'reserved_requests' in r and r.get('lawd_code') == code]
+
+
+def _final_rows(setup, job):
+    manifest = a.p._read_manifest(setup.manifests_dir / (job + '.json'))
+    parts = resolve_snapshot(manifest, lambda name: (setup.snapshots_dir / job / name).read_bytes())['selected_partitions']
+    # The cumulative snapshot also selects the parent's 202510 partitions.
+    return sorted((v['lawd_code'], v['deal_ymd'], v['service_id'], v['rows']) for v in parts
+                  if v['deal_ymd'] == '202611')
+
+
+def test_kill_mid_service_resume_reuses_reservation(setup):
+    respond = _two_page_rent(setup)
+    calls = []
+    def crash(request):
+        calls.append(request)
+        if 'Rent' in request.url.path and request.url.params['pageNo'] == '2':
+            raise KeyboardInterrupt()  # Hard kill after page 1 of the rent attempt.
+        return respond(request)
+    with client(crash) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='kill', client=http, clock=lambda: NOW)
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        # Counted before each request, including the one the kill interrupted.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2)]
+    resumed = []
+    with client(lambda request: (resumed.append(request), respond(request))[1]) as http:
+        result = a.collect_batch(setup, job_id='kill', client=http, clock=lambda: NOW)
+    assert result['state'] == 'validated', result
+    # No sale re-fetch; rent restarts at page 1 (no cross-process page checkpoint).
+    assert [(('Rent' in r.url.path), r.url.params['pageNo'], r.url.params['LAWD_CD']) for r in resumed] == [
+        (True, '1', '11110'), (True, '2', '11110'),
+        (False, '1', '11140'), (True, '1', '11140'), (True, '2', '11140')]
+    with StateStore(setup.state_db) as store:
+        # Only the 2 requests the interrupted attempt used are topped up (new
+        # counts go to the newest row; only the sums matter); the completed
+        # sale service is not reserved again.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2),
+                                       (rent, '2026-11-12', 2, 2)]
+        assert _pair_ledger(store, '11140') == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 2)]
+        assert store.reserved_requests(sale, '2026-11-12') == 6
+        assert store.reserved_requests(rent, '2026-11-12') == 14
+        sent = calls + resumed
+        for service, word in ((sale, 'Trade'), (rent, 'Rent')):
+            consumed = sum(v[3] for code in ('11110', '11140') for v in _pair_ledger(store, code) if v[0] == service)
+            assert consumed == sum(word in r.url.path for r in sent)
+        assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='interrupted'").fetchone()[0] == 1
+    assert _final_rows(setup, 'kill') == [('11110', '202611', rent, 1001), ('11110', '202611', sale, 0),
+                                          ('11140', '202611', rent, 1001), ('11140', '202611', sale, 0)]
+
+
+def test_uninterrupted_two_page_rent_rows_match(setup):
+    with client(_two_page_rent(setup)) as http:
+        assert a.collect_batch(setup, job_id='whole', client=http, clock=lambda: NOW)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    assert _final_rows(setup, 'whole') == [('11110', '202611', rent, 1001), ('11110', '202611', sale, 0),
+                                           ('11140', '202611', rent, 1001), ('11140', '202611', sale, 0)]
+
+
+def test_kill_between_services_resume_reserves_nothing(setup, monkeypatch):
+    loads = []
+    def load_secret(*args):
+        loads.append(1)
+        if len(loads) == 2:
+            raise KeyboardInterrupt()  # After sale completed, before any rent request.
+        return Secret('test-only-secret')
+    monkeypatch.setattr(a.p, 'load_secret', load_secret)
+    with client() as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='between', client=http, clock=lambda: NOW)
+    with client() as http:
+        assert a.collect_batch(setup, job_id='between', client=http, clock=lambda: NOW)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 3, 1)]
+        assert all(store.reserved_requests(s, '2026-11-12') == 6 for s in a.SERVICES)
+
+
+def test_resume_next_day_reserves_only_remaining_service(setup):
+    respond = _two_page_rent(setup)
+    def crash(request):
+        if 'Rent' in request.url.path:
+            raise KeyboardInterrupt()
+        return respond(request)
+    with client(crash) as http, pytest.raises(KeyboardInterrupt):
+        a.collect_batch(setup, job_id='nextday', client=http, clock=lambda: NOW)
+    tomorrow = datetime.fromisoformat('2026-11-13T09:00:00+09:00')
+    with client(respond) as http:
+        assert a.collect_batch(setup, job_id='nextday', client=http, clock=lambda: tomorrow)['state'] == 'validated'
+    sale, rent = a.SERVICES
+    with StateStore(setup.state_db) as store:
+        # Yesterday's headroom is not today's quota: a full rent attempt is
+        # reserved on 11-13, and the completed sale is not.
+        assert _pair_ledger(store) == [(sale, '2026-11-12', 3, 1), (rent, '2026-11-12', 6, 1),
+                                       (rent, '2026-11-13', 6, 2)]
+
+
+def test_headroom_treats_uncounted_rows_as_spent():
+    assert a._headroom([('a', {'reserved_requests': 150})]) == 0
+    assert a._headroom([('a', {'reserved_requests': 150}),
+                        ('b', {'reserved_requests': 6, 'consumed_requests': 2})]) == 4
 
 
 def test_batch_byte_cap(setup, monkeypatch):

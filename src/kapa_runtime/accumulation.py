@@ -17,8 +17,10 @@ import httpx
 
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
-from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO,
-                           market_card_link, public_market_repo_id)
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CONTACT, MARKET_USE_LIMITS,
+                           MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO, V2_HASH_FIELDS, V2_WANT, market_cadence_lines,
+                           market_card_link, market_citation_lines, market_front_matter, market_integrity_lines,
+                           market_load_lines, market_related_lines, public_market_repo_id)
 from .normalization.rtms import normalize
 from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
@@ -207,21 +209,53 @@ def _completed(store, job, code, month):
 
 
 def _reserve(store, job, code, month, amount, day, limits=None):
-    """Both services or neither, using the existing runs daily reservation ledger."""
+    """Both services or neither, using the existing runs daily reservation ledger.
+
+    A zero amount records nothing for that service (a completed service or one
+    whose same-day headroom already covers a full attempt). Returns the created
+    rows as ``{service: (run_id, data)}``. Each row carries a durable
+    ``consumed_requests`` counter, incremented before every provider request.
+    """
     limits = limits or {s: 9000 for s in SERVICES}
     amounts = amount if isinstance(amount, dict) else {s: amount for s in SERVICES}
-    p._require(all(store.reserved_requests(s, day) + amounts[s] <= limits[s] for s in SERVICES), "quota_pause")
+    wanted = [s for s in SERVICES if amounts[s] > 0]
+    p._require(all(store.reserved_requests(s, day) + amounts[s] <= limits[s] for s in wanted), "quota_pause")
+    if not wanted:
+        return {}
     con = store._connection
+    created = {}
     con.execute("BEGIN IMMEDIATE")
     try:
-        for service in SERVICES:
-            store.record_run(uuid4().hex, service_id=service, quota_day=day,
-                             reserved_requests=amounts[service], daily_limit=limits[service],
-                             job_id=job, lawd_code=code, deal_ymd=month)
+        for service in wanted:
+            run_id = uuid4().hex
+            data = dict(service_id=service, quota_day=day, reserved_requests=amounts[service],
+                        consumed_requests=0, daily_limit=limits[service],
+                        job_id=job, lawd_code=code, deal_ymd=month)
+            store.record_run(run_id, data)
+            created[service] = (run_id, {**data, "run_id": run_id})
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")
         raise
+    return created
+
+
+def _pair_reservations(store, job, code, month, day):
+    """One pair's reservation rows on one quota day, per service, oldest first."""
+    rows = {s: [] for s in SERVICES}
+    for run_id, raw in store._connection.execute("SELECT run_id,data FROM runs ORDER BY rowid"):
+        data = json.loads(raw)
+        if (data.get("job_id") == job and data.get("lawd_code") == code and data.get("deal_ymd") == month
+                and data.get("quota_day") == day and data.get("service_id") in rows
+                and "reserved_requests" in data):
+            rows[data["service_id"]].append((run_id, data))
+    return rows
+
+
+def _headroom(rows):
+    """Unused same-day reservation; a row without a durable count is spent."""
+    return sum(data["reserved_requests"] - data["consumed_requests"]
+               for _, data in rows if "consumed_requests" in data)
 
 
 def _verify_result(settings, evidence, code, month, secrets):
@@ -541,13 +575,30 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                     con.execute("UPDATE work_items SET state='complete' WHERE job_id=? AND lawd_code=? AND deal_ymd=?",
                                 (job, code, month))
                     continue
-                days = set()
+                days = {}
                 def reserve():
+                    # Both remaining services before either request, also on
+                    # rollover. Same-day headroom left by an interrupted attempt
+                    # of this pair is reused instead of reserved again.
                     day = _day(clock)
                     if day not in days:
-                        _reserve(store, job, code, month, amount, day, limits)
-                        days.add(day)
-                reserve()  # Both services before either request, also on rollover.
+                        rows = _pair_reservations(store, job, code, month, day)
+                        need = {s: 0 if s in completed else max(0, amount[s] - _headroom(rows[s]))
+                                for s in SERVICES}
+                        for service, row in _reserve(store, job, code, month, need, day, limits).items():
+                            rows[service].append(row)
+                        days[day] = rows
+                    return day
+                def consume(service):
+                    def before_request():
+                        # Durable before the request leaves, so a hard kill never
+                        # under-counts what the provider may have received.
+                        run_id, row = next(r for r in reversed(days[reserve()][service])
+                                           if "consumed_requests" in r[1])
+                        row["consumed_requests"] += 1
+                        con.execute("UPDATE runs SET data=? WHERE run_id=?", (_dump(row), run_id))
+                    return before_request
+                reserve()
                 for service in SERVICES:
                     if service in completed:
                         continue
@@ -562,7 +613,8 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                                 (attempt, job, code, month, service, run))
                     def perform(http):
                         return adapter.collect(spec, secret, lawd_code=code, deal_ymd=month,
-                            client=http, run_id=run, max_pages=amount[service] // 3, before_request=reserve, stop_on_quota=True)
+                            client=http, run_id=run, max_pages=amount[service] // 3, before_request=consume(service),
+                            stop_on_quota=True)
                     if client is None:
                         with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as http:
                             result = perform(http)
@@ -621,16 +673,18 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     region_label = '구' if seoul_only else '지역'
     quality = snapshot['quality']
     lines = ['---', LICENSE_METADATA,
-             'language: [ko]', 'configs:', '- config_name: default', '  data_files:',
+             'language: [ko]', *market_front_matter(title, rows.total()),
+             'configs:', '- config_name: default', '  data_files:',
              '  - split: train', '    path:',
              *('    - ' + json.dumps(path) for path in paths), '---',
              f'# {title}', '',
              UNOFFICIAL_KO, '',
              UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
-             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.',
-             '', '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
-             '', '## 출처와 이용조건', '',
+             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.', '',
+             *MARKET_USE_LIMITS,
+             '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
+             '', '## 출처와 이용조건', '', MARKET_ATTRIBUTION, '',
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     lines.extend(market_card_link(market_repo_id))
     registry = ServiceRegistry.load()
@@ -644,12 +698,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
         lines.append(f'- {source} — {reviewed}')
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
-              '', '## 시작하기', '',
-              '`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
-              '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '',
-              '예시의 `OWNER/DATASET`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '',
-              '```python', 'from datasets import load_dataset', '',
-              'data = load_dataset("OWNER/DATASET", split="train", revision="HF_COMMIT_SHA")', '```', '',
+              '', '## 시작하기', '', *market_load_lines(market_repo_id),
               'Parquet을 직접 읽을 때는 같은 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`selected_partitions[].files[].path`에 나열된 파일만 읽으세요. '
               '`coverage_shards`가 있으면 매니페스트에 명시된 샤드의 선택 목록도 포함하세요. '
@@ -669,7 +718,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               '지역·계약월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
               '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
-              '이어받은 파티션의 이전 릴리스 파일은 포함됩니다.', '',
+              '이어받은 파티션의 이전 릴리스 파일은 포함됩니다.', '', *market_cadence_lines(),
               '`fetched_at`은 파티션별 수집시각입니다. 같은 계약월 안에서도 지역·서비스별로 다를 수 있으며, '
               '계약일이나 제공기관의 공표시각이 아닙니다. 최근 계약월은 신고·정정·취소가 뒤늦게 반영될 수 있는 잠정치입니다.',
               '', '## 주요 열·단위·결측 규칙', '',
@@ -699,7 +748,10 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               f'- 런타임 코드 Git SHA: `{revision}` (HF 커밋 SHA와 별개)',
               '- 현행 검증 근거는 `manifests/release.json.quality`(릴리스 매니페스트의 `quality` 필드)입니다. '
               '매니페스트에는 선택 파일의 해시와 행 수도 기록합니다.',
-              '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '']
+              '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '',
+              *market_integrity_lines(market_repo_id, V2_HASH_FIELDS, V2_WANT),
+              *market_citation_lines(market_repo_id, title, snapshot['release_id']),
+              *market_related_lines(), *MARKET_CONTACT]
     return '\n'.join(lines)
 
 

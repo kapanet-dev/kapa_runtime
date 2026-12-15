@@ -588,6 +588,15 @@ job-id는 ledger 기록·경로 사용 전에 설정된 모든 secret으로 검�
 재개는 반드시 같은 job-id를 사용한다. page 중단은 새 attempt/run/observation으로 page 1부터
 시작하며 성공한 sibling은 page hash·schema·행수·정규화 replay·secret scan 후 재사용한다.
 partial을 합치지 않는다. `paused`는 quota/provider 중단이며 다음 날 같은 job을 재개한다.
+중단된 pair의 quota는 다시 예약하지 않고 이어 쓴다. 예약 행(`runs`)은 pair·서비스·Asia/Seoul
+날짜마다 `reserved_requests`와 `consumed_requests`를 가지며, 후자는 각 페이지·재시도 요청을
+보내기 **직전에** SQLite에 커밋된다(강제 종료에도 과소 집계 없음). 재개 시 완료된 서비스는 새로
+예약하지 않고, 미완료 서비스는 같은 날짜의 미사용분(`reserved − consumed`)을 쓰고 한 attempt 상한
+(`max_requests`)에 모자라는 만큼만 추가 예약한다. 다른 날짜에 재개하면 그날 미완료 서비스만 전체
+예약한다(자정 전환도 동일). `consumed_requests`가 없는 이전 버전 예약 행은 모두 소비된 것으로
+본다. 미사용분은 환급하지 않는다. 페이지 단위 재개는 하지 않는다: data.go.kr RTMS는 호출 사이의
+정렬·스냅숏을 보장하지 않아 `totalCount` 일치 검사가 한 attempt 안에서만 유효하므로, 중단된
+서비스는 page 1부터 새 attempt로 받는다.
 `blocked`는 auth/schema/security/verification 또는 partition/batch cap 중단이다. 다른 job-id나
 날짜로 우회할 수 없으며 **운영자 조사 전 DB state를 수정하지 않는다**. 자동 unblock CLI는 없다.
 프로세스 강제 종료로 남은 `.lock`은 자동 탈취하지 않는다. 운영자는 해당 writer가 종료했음을
@@ -690,11 +699,16 @@ Dry-run은 수집/commit/ACTIVE 변경 없이 기존 HF 대상의 전체 invento
 SHA-256·현재 secret/schema/rows 검증을 유지한다. [ADR-0011](adr/0011-pinned-verification-cache.md)의
 동일 pinned commit receipt 또는 ledger-bound unchanged LFS SHA-256 proof와 매번 재해시한
 `cache/verified-content` bytes가 있을 때만 중복 download를 생략한다. 새/변경 content는 staging과
-public 각 commit에서 반드시 다운로드한다. 누락/불일치 metadata와 cache 손상은 기존 full download로
+public 각 commit에서 반드시 다운로드한다. 단, 중단 후 재개할 때는 같은 commit에서 이미 내려받아
+해시를 확인한 파일의 영속 download receipt(ADR-0014 `verified_downloads`)가 그 다운로드를 대신하며
+bytes는 로컬에서 다시 해시한다. 손상이 확인된 commit의 receipt는 수리 전에 폐기한다(ADR-0017). 누락/불일치 metadata와 cache 손상은 기존 full download로
 fallback하며 실패하면 거부한다. cache에는 scan/row receipt나 secret을 저장하지 않는다. 같은 호출의
 동일 hash/schema/secret 집합만 decoded scan을 재사용한다. activate는 새 session으로 다시 검사한다.
 이 cache는 writer를 중지한 뒤 비워도 되며 durable publication-spool/journal과 혼동하지 않는다.
 각 verify는 기본 최대 K=2개의 unchanged 파일도 고정 SHA에서 실제 다운로드해 expected hash와 비교한다.
+표본은 LFS/Xet 메타데이터로 증명되는 경로에서만 고르며(비LFS 파일은 어차피 bytes로 읽는다), 순위는
+저장소·commit·용도(채택 `adopt`, 검증 `verify`, 다음 게시의 부모 baseline `baseline`)로 정해져 같은
+commit에서도 용도마다 다른 파일을 읽는다(ADR-0017). 주기적 전체 bytes 감사는 아래 `audit-remote`를 쓴다.
 trusted Python writer의 `unchanged_sample_size`로 0..32 범위에서 설정하며 0은 표본 검사를 끈다.
 이 deterministic 표본은 HF의 pinned lfs.sha256 신뢰를 대체하지 않는다. Xet-backed 업로드의
 client-asserted SHA-256 검증 여부는 미확인이며 write token 탈취/악성 remote writer는 이 shortcut의
@@ -704,7 +718,8 @@ query/MCP의 full-current-inventory pre/post 검증은 변경하지 않는다. R
 
 종료 코드는 0=게시 성공/정상 dry-run, 1=검증·보안·복구·게시 실패,
 2=설정/CLI 입력 오류다. `collect-batch`의 quota pause 코드 3과 달리 게시 rate limit은
-1로 중지하며 `reason=hub_rate_limited`를 보고한다. commit 429는 최대 3회 시도,
+1로 중지하며 `reason=hub_rate_limited`를 보고한다. commit 429는 최대 3회 시도(재시도 2회),
+병렬 다운로드의 파일별 429도 최대 2회 재시도(ADR-0016 9항),
 Retry-After 최대 60초를 그대로 기다린다. 더 긴 지시는 일찍 재시도하지 않고 중지한다.
 
 중단 시 같은 `--job-id`로 재실행한다. 원격 head가 journal의 전체 frozen inventory와
@@ -834,6 +849,10 @@ and activation remain supervised. Never put credentials in arguments/task XML/lo
 
 Exit 0: inspect JSON (validated, empty, or dry-run planned). Exit 3: quota pause,
 resume same ID next Seoul day. Exit 1: failure, stop for inspection, not retry loop.
+A resumed pair does not reserve its quota twice: completed services reserve
+nothing, and an interrupted service tops up only what its same-day reservation
+(`reserved_requests - consumed_requests`, counted durably before each request)
+lacks for one full attempt.
 Exit 2: configuration/CLI error. Publish rate limiting returns 1, not 3. Log
 value-free JSON plus exit codes. Stop on parent/head/digest/visibility changes,
 blocked jobs, auth/schema errors, missing origin/raw bytes, unreconciled journals,
@@ -1084,6 +1103,10 @@ remote state file by file:
   journal verified at the parent are proven by pinned LFS/Xet SHA-256 and size;
   changed paths, paths without LFS metadata and K=2 forced samples are read as
   bytes once. Any disagreement takes the full byte comparison and its repair.
+  A path the commit's own delta plan uploaded is always read as bytes, and a
+  forward-repair or undo commit is always adopted by a full byte comparison:
+  the damaged commit's receipts are revoked first and it is never parent
+  evidence ([ADR-0017](adr/0017-integrity-review-repair-evidence.md)).
 - A non-migration publication verifies each destination commit once (staging with
   its selected envelope, public with its final envelope); `verify` receives the
   ledger owner evidence of the commit's current paths only.
@@ -1104,6 +1127,54 @@ previous behaviour: `destination_head_changed`/operator review, or full adoption
 Clearing `cache/verified-content` is safe; the next run just downloads again. Do not
 edit `verified_downloads` or `verified_receipts` by hand. Existing state databases
 need no migration: the table is created on first use and older runtimes ignore it.
+
+### Periodic full remote byte audit (ADR-0017)
+
+Publication proves unchanged LFS/Xet files by the Hub's pinned `lfs.sha256` plus
+K forced samples; it does not re-download every unchanged byte. Run a full,
+read-only byte audit of the live pins on a schedule: **weekly** for the public
+`market` repo and staging head, and **monthly** (or after any Hub incident,
+operator review or forward repair) for older pinned revisions you still serve.
+
+```sh
+# The pins of the ACTIVE release (or any published release)
+uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-dev/kapa-market-data --revision <public commit sha>
+uv run --locked kapa-runtime audit-remote --config runtime.json --repo kapanet-dev/kapa-market-data-staging --revision <staging commit sha>
+```
+
+- The revision must be pinned by a trusted published release in the ledger
+  (`hugging_face_revisions` or `staging_revision`); `--release-id` selects one
+  explicitly. Only the configured market and staging repos are accepted.
+- Every file of that exact commit is downloaded (no receipts or cached blobs are
+  reused), hashed, and compared with the trusted manifest inventory and with the
+  file's pinned LFS/Xet SHA-256. For v1/v2 releases the inventory includes every
+  selected partition file, resolved from the manifest shards as publication did,
+  plus every historical file the publication retained from older releases
+  (trusted owners for the audited repository as of that publication; their
+  local snapshots must be present, else `audit_retained_unresolved`). The target
+  manifest stays authoritative for its own paths.
+  A hash difference is reported only after an independent re-download agrees.
+  When batched metadata fails, the per-path metadata used by the download is the
+  one compared; malformed LFS metadata is reported, never stored as "no LFS".
+  The ledger's `.gitattributes` evidence is read under the repository ID and its
+  pre-rename alias (`pacappkor/…` ↔ `kapanet-dev/…`) as one repository: a bound
+  digest makes the file required, a bound absence makes a present file
+  unlisted, conflicting or malformed evidence refuses
+  (`audit_attributes_evidence_conflict`/`_invalid`), and no evidence at all
+  fails the audit (`gitattributes: unbound`).
+- It never writes to the Hub or the state ledger. The ledger is opened only to
+  resolve the trusted manifest, so a long audit does not block the daily writer.
+- Interrupt-safe: progress is kept in `cache/remote-audit/<repo>@<sha>.sqlite`.
+  Rerunning after an interruption resumes that cycle (`resumed: true`) and reads
+  only files not yet hashed; once a cycle completes, the next run starts a new
+  cycle (new `run_id`) and transfers every file again. `--restart` discards an
+  interrupted cycle. Downloaded files are removed as soon as they are hashed.
+- Result `state`: `passed` (exit 0); `failed` (exit 1: `mismatches`,
+  `lfs_metadata_mismatches`, `missing_paths` or `unlisted_paths`); `partial`
+  (exit 1: `unreadable_paths`/`inconsistent_reads`, rerun later). A `failed`
+  audit is an integrity incident: stop the daily publication (`clear-stop` only
+  after review), keep the audit database as evidence and restore the affected
+  release through the documented recovery path; never edit the remote by hand.
 
 ### Ambiguous legacy batch restoration receipt
 

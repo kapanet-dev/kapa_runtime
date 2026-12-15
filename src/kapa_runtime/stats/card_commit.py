@@ -10,7 +10,7 @@ from hashlib import sha256
 import io
 
 from ..releases.manifest import same_historical_hf_repo_id
-from . import market, rone
+from . import market, rone, rone_tables
 from .common import CARD_EDITIONS, full_sha
 from .rone_collect import TABLES, Invalid, json_bytes, json_doc, window
 from .rone_land import LAND_TABLES
@@ -22,32 +22,42 @@ RONE = 'kapanet-dev/rone-stats'
 
 def _rone_cards(read, sha):
     manifest = json_doc(read('manifests/release.json').decode('utf-8'))
-    with_land = manifest['schema_version'] == rone.SCHEMA_LAND
+    schema = manifest['schema_version']
+    with_tables = schema == rone.SCHEMA_TABLES
+    with_land = schema == rone.SCHEMA_LAND or (with_tables and 'land' in manifest.get('snapshots', {}))
     if (not same_historical_hf_repo_id(manifest['dataset'], RONE)
-            or manifest['schema_version'] not in (rone.SCHEMA, rone.SCHEMA_LAND) or manifest['format'] != 'parquet'):
+            or schema not in (rone.SCHEMA, rone.SCHEMA_LAND, rone.SCHEMA_TABLES) or manifest['format'] != 'parquet'):
         raise ValueError('unexpected_rone_release')
     entries = {entry['path']: entry for entry in manifest['files']}
     land_ids = list(LAND_TABLES) if with_land else []
-    expected = {'metadata/tables.json', 'README.md', *(f'data/{t}/current.parquet' for t in (*TABLES, *land_ids))}
-    if set(entries) != expected or len(entries) != len(manifest['files']):
-        raise ValueError('unexpected_rone_inventory')
     metadata = read('metadata/tables.json')
-    if entries['metadata/tables.json']['sha256'] != sha256(metadata).hexdigest():
+    if 'metadata/tables.json' not in entries or entries['metadata/tables.json']['sha256'] != sha256(metadata).hexdigest():
         raise ValueError('metadata_digest_mismatch')
     tables = json_doc(metadata.decode('utf-8'))['tables']
-    if set(tables) != {*TABLES, *land_ids}:
+    more_ids = [t for t in tables if t not in TABLES and t not in land_ids] if with_tables else []
+    if with_tables and (not more_ids or not set(more_ids) <= set(rone_tables.TABLE_SPECS)):
+        raise ValueError('unexpected_rone_inventory')
+    expected = {'metadata/tables.json', 'README.md',
+                *(f'data/{t}/current.parquet' for t in (*TABLES, *land_ids, *more_ids))}
+    if set(entries) != expected or len(entries) != len(manifest['files']):
+        raise ValueError('unexpected_rone_inventory')
+    if set(tables) != {*TABLES, *land_ids, *more_ids}:
         raise ValueError('unexpected_rone_inventory')
     land = {t: tables.pop(t) for t in land_ids} or None
+    more = {t: tables.pop(t) for t in more_ids} or None
     weeks = window(entries['README.md']['period_end'])
     if weeks[0] != entries['README.md']['period_start']:
         raise ValueError('invalid_window')
     args = tables, manifest['release_id'], weeks, manifest['format']
     extra = {'land': land} if with_land else {}
+    if with_tables:
+        extra = {**({'land': land, 'land_card': 2} if with_land else {}), 'tables_more': more}
     # Select only a known template with the original namespace and manifest digest.
     # The caller also checks the complete card bytes at the pinned first commit.
     original_namespace = manifest['dataset'].split('/')[0]
     entry = entries['README.md']
-    for edition in rone.LAND_CARD_EDITIONS if with_land else CARD_EDITIONS:
+    editions = rone.TABLES_CARD_EDITIONS if with_tables else rone.LAND_CARD_EDITIONS if with_land else CARD_EDITIONS
+    for edition in editions:
         if edition['namespace'] != original_namespace:
             continue
         try:

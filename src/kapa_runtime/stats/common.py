@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from kapa_runtime.dataset_card import LICENSE_SCOPE_KAPA
+from kapa_runtime.dataset_card import CARD_TAGS, ISSUES_URL, LICENSE_SCOPE_KAPA, size_category  # noqa: F401 (re-exported)
 from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
 
@@ -15,11 +15,20 @@ from kapa_runtime.storage.parquet import _safe_path
 # cards; the rest reproduce already-published cards byte-exactly for recovery and
 # verification. No other template is eligible for recovery.
 CARD_EDITIONS = (
+    # Enriched card: YAML pretty_name/tags/size_categories, audience, integrity, citation,
+    # related datasets and issue links; peer facts come only from build inputs.
+    {"namespace": "kapanet-dev", "enriched": True},
     {"namespace": "kapanet-dev"},  # organization named KAPANET-DEV in the license scope
     {"namespace": "kapanet-dev", "license_scope": LICENSE_SCOPE_KAPA},  # published before the KAPANET-DEV wording
     {"namespace": "kapanet-dev", "legacy_license": True},
     {"namespace": "pacappkor", "legacy_license": True},
 )
+
+
+def card_front_matter(pretty_name: str, rows: int) -> str:
+    """YAML lines shared by the enriched stats cards (inserted before ``configs:``)."""
+    tags = "".join(f"- {tag}\n" for tag in CARD_TAGS)
+    return f'pretty_name: "{pretty_name}"\ntags:\n{tags}size_categories:\n- {size_category(rows)}\n'
 
 
 def read_existing_card(root: Path) -> bytes | None:
