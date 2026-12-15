@@ -203,6 +203,13 @@ def test_dataset_card_uses_public_repo_id_for_load_integrity_and_citation(repo_i
         assert text in card
     assert ('예시의 `OWNER/DATASET`을' in card) == (expected == 'OWNER/DATASET')
     assert 'bad repo' not in card
+    assert ('부산 해운대구' in card) == (expected == 'kapanet-dev/kapa-market-data')
+
+
+def test_national_guidance_is_specific_to_the_market_publisher():
+    for owner in ('pacappkor', 'kapanet-dev', 'other'):
+        card = a._dataset_card(synthetic_card_manifest(), None, market_repo_id=f'{owner}/kapa-market-data')
+        assert ('전국의 아파트 거래' in card) == (owner != 'other')
 
 
 @pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',

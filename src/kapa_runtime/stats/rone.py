@@ -22,7 +22,7 @@ from .rone_collect import (
 SCHEMA = "rone-weekly-stats/1"
 # A release that also carries the monthly land price change rates (지가변동률).
 SCHEMA_LAND = "rone-stats/2"
-# Card editions for releases with the land tables, newest first (CARD_EDITIONS covers weekly-only ones).
+# Card editions, newest first. CARD_EDITIONS contains the historical standalone templates.
 # Edition 2 adds label provenance (filled/unresolved region names); edition 1 is the #61 card,
 # kept byte-exact so data commits made before label provenance can still be recovered.
 # The enriched edition (audience, column types, integrity, citation, cadence, unresolved-label guidance) follows.
@@ -30,6 +30,7 @@ SCHEMA_LAND = "rone-stats/2"
 # the named version, provenance `curated_inference`) and its card explains them with the evidence table. Older
 # editions build without curated names, so their published data, metadata and cards still verify byte-for-byte.
 CURATED_VERSION = "2026-12-15"
+WEEKLY_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
 LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True, "curated_labels": CURATED_VERSION},
                       {"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
                       {"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
@@ -39,6 +40,8 @@ SCHEMA_TABLES = "rone-stats/3"
 TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3, "enriched": True, "curated_labels": CURATED_VERSION},
                         {"namespace": "kapanet-dev", "tables_card": 3, "enriched": True},
                         {"namespace": "kapanet-dev", "tables_card": 3})
+LAND_CARD_EDITIONS = ({**LAND_CARD_EDITIONS[0], "regional_scope": True}, *LAND_CARD_EDITIONS)
+TABLES_CARD_EDITIONS = ({**TABLES_CARD_EDITIONS[0], "regional_scope": True}, *TABLES_CARD_EDITIONS)
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
 CATALOG = "https://www.data.go.kr/data/15134761/openapi.do"
 SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
@@ -178,7 +181,7 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
          legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None, tables_more=None,
-         tables_card=None, enriched=False, curated_labels=None):
+         tables_card=None, enriched=False, curated_labels=None, regional_scope=False):
     require((land is None) == (land_card is None) and land_card in (None, 1, 2), "Land tables need a land card edition")
     require(curated_labels is None or enriched, "Curated labels need the enriched card")
     if land is not None and curated_labels is not None:
@@ -305,7 +308,7 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
     if enriched:
         require(not legacy_license and ext == "parquet" and land_card in (None, 2), "Enriched card needs current inputs")
         text = enrich_card(text, tables, release_id, weeks, revision, card_data_revision is not None, namespace,
-                           land, tables_more, curated)
+                           land, tables_more, curated, regional_scope=regional_scope)
     return text
 
 
@@ -713,7 +716,48 @@ def _months_back(period, count):
     return f"{index // 12:04d}{index % 12 + 1:02d}"
 
 
-def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, land, more, curated=None):
+def regional_card_sections(text, weeks, revision, namespace, land, more):
+    land_note = ("이 판에는 월간 지가변동률 3종이 수록되어 있다." if land
+                 else "월간 지가변동률 3종은 해당 config가 있는 별도 판에서 조회한다.")
+    scope = f"""- **전국 수집 목표**는 지역별로 공표되는 모든 대상 데이터셋에서 각 시점의 원천이 공표하는 전국 전 지역과 세부 분류다. 전국 집계, 17개 시도, 원천에 있는 시군구·하위 지역을 포함한다. 첫 수집 지역은 서울이었다.
+- **이 판의 주간 매매·전세**(`sale`·`jeonse`)에는 {weeks[0]}~{weeks[-1]} {len(weeks)}주 동안 전국 집계와 서울 값만 있다. 부산 등 다른 지역의 주간 값은 이 판에서 조회할 수 없다.
+- **2026년 10월 원자료에서 확인한 범위**는 월간 아파트 매매·월세 가격지수 2종과 월간 지가변동률 3종의 17개 시도다. 다른 시점과 하위 지역의 완결성은 표·시점별로 확인해야 한다. {land_note} 월간 아파트 가격지수의 수록 여부는 조회할 판의 config와 `metadata/tables.json`에서 확인한다.
+"""
+    text = _splice(text, "## 범위와 해석의 한계\n\n", "## 범위와 해석의 한계\n\n" + scope)
+    text = _splice(text, "서울의 마지막 주 매매지수를", "전국 집계와 서울의 마지막 주 매매지수를")
+    text = _splice(text, '(sale.cls_nm == "서울")', 'sale.cls_nm.isin(["전국", "서울"])')
+    text = _splice(text, '["period_date", "cls_nm", "value_raw", "unit_raw"]',
+                   '["period_date", "cls_id", "cls_fullnm", "value_raw", "unit_raw"]')
+    if land:
+        text = _splice(text, "`grp_fullnm`·`cls_fullnm`·`period_raw`·`value_raw`(%)를 읽는다.",
+                       "`land_region`은 지역 `cls_fullnm`을, `land_zoning`·`land_use`는 지역 `grp_fullnm`과 "
+                       "분류 `cls_fullnm`을 본다. 시점은 `period_raw`, 값은 `value_raw`(%)다.")
+        text = _splice(text, "표별 전체 지역·분류", "표별 수록 지역·분류")
+
+    monthly_apartment = ("A_2024_00045", "A_2024_00055")
+    available = [table for table in monthly_apartment if table in (more or {})]
+    if available:
+        example = f'''**월간 아파트 매매·월세 가격지수** — 이 판에 있는 표에서 2026년 10월 전국 집계와 부산을 찾는다. 지역은 `cls_*`에 있다. `cls_fullnm`으로 분류 계층을 확인한 뒤 같은 표에서 `cls_id`로 계열을 선택한다.
+
+```python
+import pandas as pd
+
+rev = "{revision}"
+base = f"https://huggingface.co/datasets/{namespace}/rone-stats/resolve/{{rev}}/"
+for table in {available!r}:
+    data = pd.read_parquet(base + f"data/{{table}}/current.parquet", engine="pyarrow")
+    rows = data.loc[(data.dtacycle_cd == "MM") & (data.period_raw == "202610")
+                    & data.cls_nm.isin(["전국", "부산"])]
+    print(table, rows[["cls_id", "cls_fullnm", "itm_id", "value_raw", "unit_raw", "missing_reason"]])
+```
+
+'''
+        text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
+    return text
+
+
+def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, land, more, curated=None, *,
+                regional_scope=False):
     """Add the enriched sections; every number comes from this release's own metadata."""
     from .rone_collect import week_code
 
@@ -735,6 +779,8 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
     audience = _fill(RONE_AUDIENCE, GOOD=", ".join(good) + ".", NOT_INDEX="나 다른 가격지수" if more else "")
     heading = next(line for line in text.splitlines() if re.fullmatch(r"## (세|네|다섯) 데이터 비교", line))
     text = _splice(text, heading + "\n", audience + heading + "\n")
+    if regional_scope:
+        text = regional_card_sections(text, weeks, revision, namespace, land, more)
 
     from .rone_land import LAND_TABLES
 
@@ -743,7 +789,11 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
         end = next(iter(land.values()))["period_end"]
         start = max(next(iter(land.values()))["period_start"], _months_back(end, 2))
         months = [_months_back(end, n) for n in range(2, -1, -1) if _months_back(end, n) >= start]
-        example = _fill(RONE_LAND_EXAMPLE, P1=start, P2=end, MONTHS=", ".join(f'"{m}"' for m in months),
+        template = RONE_LAND_EXAMPLE
+        if regional_scope:
+            template = _splice(template, 'zoning.grp_fullnm.str.contains("서울", na=False)',
+                               'zoning.grp_nm.isin(["전국", "부산"])')
+        example = _fill(template, P1=start, P2=end, MONTHS=", ".join(f'"{m}"' for m in months),
                         REVISION=revision, NS=namespace, ZONING=zoning_id)
         text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
 
@@ -927,16 +977,10 @@ def render(raw, stage, card_data_revision=None, *, original_card=None, land_raw=
     (stage / "metadata").mkdir()
     (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA, "tables": tables}))
     record("metadata/tables.json", len(tables))
-    namespace = CARD_EDITIONS[0]["namespace"]
     args = tables, release_id, weeks, ext, card_data_revision
-    card_bytes = card(*args, **CARD_EDITIONS[0]).encode("utf-8")
-    if original_card is not None and card_bytes != original_card:
-        for edition in CARD_EDITIONS[1:]:
-            candidate = card(*args, **edition).encode("utf-8")
-            if candidate == original_card:
-                namespace = edition["namespace"]
-                card_bytes = candidate
-                break
+    edition, card_bytes = choose_edition(WEEKLY_CARD_EDITIONS,
+                                         lambda e: card(*args, **e).encode("utf-8"), original_card)
+    namespace = edition["namespace"]
     (stage / "README.md").write_bytes(card_bytes)
     record("README.md")
     (stage / "manifests").mkdir()

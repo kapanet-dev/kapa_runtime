@@ -33,7 +33,15 @@ def public_market_repo_id(settings):
 
 def market_card_link(repo_id):
     if isinstance(repo_id, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', repo_id):
-        return [f'공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})', '']
+        lines = [f'공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})', '']
+        # Only describe our collection policy on our public dataset, including
+        # its original namespace. Other operators set their own coverage.
+        if repo_id in ('kapanet-dev/kapa-market-data', 'pacappkor/kapa-market-data'):
+            lines.extend([
+                '전국의 아파트 거래를 대상으로 서울부터 수집했습니다. 이 판의 지역과 계약월을 먼저 확인하세요. '
+                '예를 들어 부산 해운대구의 거래를 찾을 때는 해당 지역 코드와 계약월이 수록되어 있는지 확인합니다. '
+                '수집 범위 밖이라면 조회 결과가 비어 있어도 거래가 없었다고 판단할 수 없습니다.', ''])
+        return lines
     return []
 
 

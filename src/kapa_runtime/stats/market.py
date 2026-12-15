@@ -29,6 +29,8 @@ from .common import (
     verify_tree,
 )
 
+MARKET_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
+
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
     "11110 11140 11170 11200 11215 11230 11260 11290 11305 11320 11350 11380 11410 11440 11470 11500 11530 11545 11560 11590 11620 11650 11680 11710 11740".split(),
@@ -363,11 +365,11 @@ def write_csv(path, header, rows):
     return count
 
 
-def build(sha, output, workers, card_data_revision=None, cache=None):
-    return _build(sha, output, workers, card_data_revision, cache=cache)
+def build(sha, output, workers, card_data_revision=None, cache=None, *, regional_scope=True):
+    return _build(sha, output, workers, card_data_revision, cache=cache, regional_scope=regional_scope)
 
 
-def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None):
+def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
@@ -408,10 +410,10 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
         }
         last = max(m for m, d, k in cov["declared"])
         args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
-        # New cards use the newest edition; verify may match any published edition byte-exactly.
-        card = readme_bytes(*args, card_data_revision, **CARD_EDITIONS[0])
+        editions = MARKET_CARD_EDITIONS if regional_scope else CARD_EDITIONS
+        card = readme_bytes(*args, card_data_revision, **editions[0])
         if original_card is not None and card != original_card:
-            for edition in CARD_EDITIONS[1:]:
+            for edition in editions[1:]:
                 candidate = readme_bytes(*args, card_data_revision, **edition)
                 if candidate == original_card:
                     card = candidate
@@ -501,7 +503,7 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE, enriched=False):
+           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -607,6 +609,9 @@ language: [ko]
     if enriched:
         text = enrich_card(text, sha, release, selected, table_counts, coverage_end, revision, comparison,
                            card_data_revision is not None, namespace)
+    if regional_scope:
+        text = _once(text, "## 범위와 해석의 한계\n\n", "## 범위와 해석의 한계\n\n" + MARKET_REGIONAL_SCOPE)
+        text = text.replace("서울 아파트 매매·전월세 월별 실거래 요약", "아파트 매매·전월세 월별 실거래 요약")
     return text
 
 
@@ -653,6 +658,11 @@ MARKET_INDEX_BULLET = ("- **주간 아파트 가격지수는 토지 지가변동
                        "지수 수준이지, 가격(원)이나 주간 변동률(%)이 아니다. 토지의 시점수정에 이 지수나 이 요약의 중위가 변화를 "
                        "대신 쓰지 않는다. 거래 한 건, 구·월 중위가 또는 지역 지수를 개별 물건의 시가로 전용하지 않는다. "
                        "이 자료는 법적 정확성이나 가격 판단의 타당성을 보증하지 않는다.")
+
+MARKET_REGIONAL_SCOPE = """- **전국 수집 목표**는 지역별로 공표되는 모든 대상 데이터셋에서 각 시점의 원천이 공표하는 전국 전 지역과 세부 분류다. 전국 집계, 17개 시도, 원천에 있는 시군구·하위 지역을 포함한다. 첫 수집 지역은 서울이었다.
+- **이 판의 실거래 요약**은 서울 자치구만 수록한다. 전국 집계나 부산 등 다른 지역의 매매·전월세 요약은 이 판에서 조회할 수 없다. 자치구와 계약월별 관측 여부는 `coverage.csv`에서 확인한다.
+
+"""
 
 MARKET_DUCKDB = """**DuckDB가 있는 경우** — 강남구(`11680`)의 관측 상태와 매매 요약을 함께 읽는다(https 읽기는 `httpfs` 확장을 쓴다).
 

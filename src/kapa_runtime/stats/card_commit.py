@@ -11,7 +11,7 @@ import io
 
 from ..releases.manifest import same_historical_hf_repo_id
 from . import market, rone, rone_tables
-from .common import CARD_EDITIONS, full_sha
+from .common import full_sha
 from .rone_collect import TABLES, Invalid, json_bytes, json_doc, window
 from .rone_land import LAND_TABLES
 
@@ -56,7 +56,8 @@ def _rone_cards(read, sha):
     # The caller also checks the complete card bytes at the pinned first commit.
     original_namespace = manifest['dataset'].split('/')[0]
     entry = entries['README.md']
-    editions = rone.TABLES_CARD_EDITIONS if with_tables else rone.LAND_CARD_EDITIONS if with_land else CARD_EDITIONS
+    editions = (rone.TABLES_CARD_EDITIONS if with_tables else
+                rone.LAND_CARD_EDITIONS if with_land else rone.WEEKLY_CARD_EDITIONS)
     for edition in editions:
         if edition['namespace'] != original_namespace:
             continue
@@ -86,7 +87,7 @@ def _market_cards(read, sha):
     original = read('README.md')
     # Market's provenance has no original target ID. Select a known template
     # only by matching the complete bytes of the card at the data commit.
-    for edition in CARD_EDITIONS:
+    for edition in market.MARKET_CARD_EDITIONS:
         if market.readme_bytes(*args, **edition) == original:
             return {'README.md': market.readme_bytes(*args, sha, **edition)}
     raise ValueError('not_the_expected_first_commit_card')
