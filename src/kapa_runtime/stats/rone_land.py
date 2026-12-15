@@ -60,6 +60,55 @@ LABEL = re.compile(r"[가-힣A-Za-z0-9 .>·,()%~/_+\-]{1,100}")
 CLASSIFICATION_LIST = "https://www.reb.or.kr/r-one/portal/stat/statEasyItmJson.do"
 # Label provenance per row and axis.
 LABEL_SOURCE, LABEL_FILLED, LABEL_UNRESOLVED = "source", "classification_list", "unresolved"
+# A reviewed, inferred name for an ID that neither the data rows nor the classification list ever named.
+LABEL_CURATED = "curated_inference"
+# Reviewed curated-name tables, by version, keyed by (table, axis, ID). A table version is immutable once a
+# card edition names it: builds and verification of that edition reproduce its labels exactly. A new or
+# corrected inference is a new version (and a new card edition). Each name applies only where the source
+# row's name is null and the classification list has no unique name; every other unnamed ID stays
+# `unresolved`. Evidence was checked against the 200501~202610 snapshot (observed 2026-12-13).
+_JN_SI = ("ID가 전남 첫 시(목포시 {first}) 바로 앞이고, 이름이 있는 다른 도의 시지역·군지역 쌍({pairs})처럼 "
+          "201210부터 나온다(전남 쌍만 원천 이름이 없다). 202606 뒤 끊긴 시점은 2026-07 전남광주 개편과 같다. ")
+CURATED_LABELS = {
+    "2026-12-15": {
+        ("A_2024_00903", "CLS", "510287"): {
+            "nm": "시지역", "fullnm": "전남광주>전남>시지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="510289", pairs="경기 510133·510134, 전북 510263·510264 등")
+            + "201210~202606 165개월 모두 전남 5개 시 값 범위 안이고 시 단순평균과의 RMS 0.015(군 평균과 0.051), "
+              "전남(500026) 값이 510287·510288 사이(163/165개월)이며 시지역 쪽 가중치가 0.53~0.54로 안정적이다."},
+        ("A_2024_00903", "CLS", "510288"): {
+            "nm": "군지역", "fullnm": "전남광주>전남>군지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="510289", pairs="경기 510133·510134, 전북 510263·510264 등")
+            + "201210~202606 165개월 모두 전남 17개 군 값 범위 안이고 군 단순평균과의 RMS 0.009(시 평균과 0.049)다."},
+        ("A_2024_00903", "CLS", "510131"): {
+            "nm": "세종", "fullnm": "세종>세종", "reviewed": "2026-12-15",
+            "evidence": "201412~202312 109개월 값이 시도 세종(500020)과 모두 같다(109/109). ID가 울산 시군구"
+                        "(510125~510129)와 경기(510133~) 사이, 곧 시도 순서상 세종 자리의 시군구 단위이고 세종 동 계열"
+                        "(531637~)과 같은 201412에 시작한다."},
+        ("A_2024_00903", "CLS", "510073"): {
+            "nm": "군위군(연결)", "fullnm": "대구>군위군(연결)", "reviewed": "2026-12-15",
+            "evidence": "202101~202306 30개월은 경북>(구)군위군(510332)과, 202307~202312 6개월은 대구>군위군(510072)과 "
+                        "값이 모두 같다(30/30, 6/6). 군위군은 2023-07-01 경북에서 대구로 편입되었고 ID가 대구>군위군 "
+                        "바로 다음이다. 편입 전후를 원천이 이어 붙인 계열로 본다."},
+        ("A_2024_00007", "GRP", "910285"): {
+            "nm": "시지역", "fullnm": "전남광주>전남>시지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="910287", pairs="경기 910131·910132, 전북 910261·910262 등")
+            + "용도지역별 1,515행에서 전남 시 평균과의 RMS 0.070(군 평균과 0.123)으로, 이름이 있는 도의 시지역 그룹과 "
+              "같은 양상이다."},
+        ("A_2024_00007", "GRP", "910286"): {
+            "nm": "군지역", "fullnm": "전남광주>전남>군지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="910287", pairs="경기 910131·910132, 전북 910261·910262 등")
+            + "용도지역별 1,515행에서 전남 군 평균과의 RMS 0.059(시 평균과 0.114)다."},
+        ("A_2024_00008", "GRP", "910285"): {
+            "nm": "시지역", "fullnm": "전남광주>전남>시지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="910287", pairs="경기 910131·910132, 전북 910261·910262 등")
+            + "이용상황별 1,147행에서 전남 시 평균과의 RMS 0.045(군 평균과 0.214)다."},
+        ("A_2024_00008", "GRP", "910286"): {
+            "nm": "군지역", "fullnm": "전남광주>전남>군지역", "reviewed": "2026-12-15",
+            "evidence": _JN_SI.format(first="910287", pairs="경기 910131·910132, 전북 910261·910262 등")
+            + "이용상황별 1,155행에서 전남 군 평균과의 RMS 0.110(시 평균과 0.227)이다."},
+    },
+}
 # A percentage table carries no index basis; these are the only header spellings accepted.
 RATE_HEADERS = (None, "", "%", "지수")
 
@@ -223,8 +272,9 @@ def parse_dictionary(payload, table, tag):
         require(isinstance(entry, list) and len(entry) == 3 and all(type(v) is str for v in entry),
                 "Invalid checkpointed classification list")
         names.setdefault(safe_id(entry[0]), set()).add((entry[1], entry[2]))
-    # Only an ID with exactly one name pair can fill a label.
-    return {code: pairs.pop() for code, pairs in names.items() if len(pairs) == 1}
+    # Only an ID with exactly one name pair can fill a label. An ambiguous ID stays listed (as None) so that
+    # a curated name never overrides names the source gave, even conflicting ones.
+    return {code: pairs.pop() if len(pairs) == 1 else None for code, pairs in names.items()}
 
 
 def dictionary_prefix(table):
@@ -473,10 +523,22 @@ def _order(row):
     return (len(row["grp_id"] or ""), row["grp_id"] or "", len(row["cls_id"]), row["cls_id"])
 
 
-def iter_months(snapshot, table):
-    """Yield (period, public rows) for one table, each month re-validated from hashed pages."""
+def curated_table(version):
+    """The reviewed curated-name table of a version (None: no curated names, as before that table)."""
+    if version is None:
+        return {}
+    require(version in CURATED_LABELS, "Unknown curated label table version")
+    return CURATED_LABELS[version]
+
+
+def iter_months(snapshot, table, curated=None):
+    """Yield (period, public rows) for one table, each month re-validated from hashed pages.
+
+    ``curated`` names a CURATED_LABELS version; its names fill only IDs that the source rows and the
+    classification list leave unnamed (provenance ``curated_inference``)."""
     from .rone import exact_value, read_pages
 
+    inferred = curated_table(curated)
     meta = snapshot["tables"][table]["meta"]
     end = snapshot["months"][-1]
     for period, refs in snapshot["tables"][table]["periods"].items():
@@ -497,7 +559,12 @@ def iter_months(snapshot, table):
                 source = LABEL_SOURCE
                 if None in pair:
                     known = classes[tag].get(code)
-                    if known is None:
+                    guess = None if code in classes[tag] else inferred.get((table, prefix, code))
+                    if guess is not None:
+                        pair = [given if given is not None else listed
+                                for given, listed in zip(pair, (guess["nm"], guess["fullnm"]))]
+                        source = LABEL_CURATED
+                    elif known is None:
                         source = LABEL_UNRESOLVED
                     else:
                         pair = [given if given is not None else listed for given, listed in zip(pair, known)]
@@ -513,20 +580,24 @@ def iter_months(snapshot, table):
         yield period, sorted(out, key=_order)
 
 
-def summarize(snapshot):
-    """One validation pass: per-table counts and the exact decimal shape shared by all three files."""
+def summarize(snapshot, curated=None):
+    """One validation pass: per-table counts and the exact decimal shape shared by all three files.
+
+    With a curated table version the summary also counts curated names and records the version;
+    without one it is byte-for-byte the summary of builds before curated names."""
     scale = places = 0
     summary = {}
     for table, spec in LAND_TABLES.items():
-        rows = missing = filled = unresolved = 0
+        rows = missing = filled = unresolved = inferred = 0
         groups, classes, nation_rows = set(), set(), 0
-        for _, batch in iter_months(snapshot, table):
+        for _, batch in iter_months(snapshot, table, curated):
             for row in batch:
                 rows += 1
                 missing += row["value"] is None
                 for axis in ("grp_label_source", "cls_label_source"):
                     filled += row[axis] == LABEL_FILLED
                     unresolved += row[axis] == LABEL_UNRESOLVED
+                    inferred += row[axis] == LABEL_CURATED
                 groups.add(row["grp_id"])
                 classes.add(row["cls_id"])
                 if row["value"] is not None:
@@ -548,12 +619,25 @@ def summarize(snapshot):
             "retrieved_on_kst": snapshot["retrieved_on_kst"], "release_id": snapshot["release_id"],
             "observed_at": snapshot["observed_at"],
         }
+        if curated is not None:
+            summary[table].update(labels_curated_inference=inferred, curated_labels_version=curated)
     precision = max(1, places + scale)
     require(precision <= 76, "Exact values exceed Parquet decimal capacity")
     return summary, (precision, scale)
 
 
-def write_parquet(path, snapshot, table, shape, *, batch_rows=65536):
+def without_curated(summary):
+    """The summary an uncurated build writes, from a curated one: curated names count as unresolved."""
+    out = {}
+    for table, entry in summary.items():
+        entry = dict(entry)
+        entry.pop("curated_labels_version")
+        entry["labels_unresolved"] += entry.pop("labels_curated_inference")
+        out[table] = entry
+    return out
+
+
+def write_parquet(path, snapshot, table, shape, *, batch_rows=65536, curated=None):
     """Stream one table to Parquet in month order; deterministic for a pinned PyArrow."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -565,7 +649,7 @@ def write_parquet(path, snapshot, table, shape, *, batch_rows=65536):
     observed = datetime.fromisoformat(snapshot["observed_at"])
     buffer = []
     with pq.ParquetWriter(path, schema, compression="zstd", use_dictionary=True) as writer:
-        for _, rows in iter_months(snapshot, table):
+        for _, rows in iter_months(snapshot, table, curated):
             buffer.extend({**row, "observed_at": observed} for row in rows)
             if len(buffer) >= batch_rows:
                 writer.write_table(pa.Table.from_pylist(buffer, schema=schema))

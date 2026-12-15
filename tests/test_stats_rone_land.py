@@ -425,7 +425,8 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
 
     assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (plain / p).read_bytes(),
                                           commit=commit) == "e" * 40
-    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2, "enriched": True}
+    assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2, "enriched": True,
+                                       "curated_labels": "2026-12-15"}
     with pytest.raises(c.Invalid):
         b.card({}, "x", c.window(END_WEEK), "parquet", land={})  # land data needs a land edition
 
@@ -534,23 +535,28 @@ def test_null_labels_are_filled_from_the_classification_list_or_marked(tmp_path)
     filled = new[(END, "510288")]
     assert (filled["cls_nm"], filled["cls_fullnm"], filled["cls_label_source"]) == (
         "신설동", "서울>종로구>신설동", "classification_list")
-    missing = new[(END, "510287")]
-    assert (missing["cls_nm"], missing["cls_fullnm"], missing["cls_label_source"]) == (None, None, "unresolved")
-    assert missing["value_raw"] == "0.3" and missing["value"] == Decimal("0.3")  # values kept as published
+    # 510287 is in neither the rows nor the list: the reviewed curated table names it, marked as an inference.
+    curated = new[(END, "510287")]
+    assert (curated["cls_nm"], curated["cls_fullnm"], curated["cls_label_source"]) == (
+        "시지역", "전남광주>전남>시지역", "curated_inference")
+    assert curated["value_raw"] == "0.3" and curated["value"] == Decimal("0.3")  # values kept as published
     assert all(r["cls_label_source"] == "source" and r["grp_label_source"] is None
                for r in region if not r["cls_id"].startswith("5102"))
 
     zoning = pq.read_table(tmp_path / f"out/data/{ZONING}/current.parquet").to_pylist()
     groups = {(r["grp_id"], r["grp_label_source"], r["grp_nm"]) for r in zoning if r["grp_label_source"] != "source"}
+    # 900100 is not in the curated table: it stays unresolved.
     assert groups == {("900099", "classification_list", "신설시"), ("900100", "unresolved", None)}
     assert {r["cls_label_source"] for r in zoning} == {"source"}
 
     tables = json.loads((tmp_path / "out/metadata/tables.json").read_text(encoding="utf-8"))["tables"]
-    assert (tables[REGION]["labels_from_classification_list"], tables[REGION]["labels_unresolved"]) == (2, 2)
-    assert (tables[ZONING]["labels_from_classification_list"], tables[ZONING]["labels_unresolved"]) == (2, 1)
-    assert tables[USE]["labels_unresolved"] == 0
+    counts = ("labels_from_classification_list", "labels_curated_inference", "labels_unresolved")
+    assert tuple(tables[REGION][k] for k in counts) == (2, 2, 0)
+    assert tuple(tables[ZONING][k] for k in counts) == (2, 0, 1)
+    assert tuple(tables[USE][k] for k in counts) == (0, 0, 0)
+    assert {tables[t]["curated_labels_version"] for t in land.LAND_TABLES} == {"2026-12-15"}
     readme = (tmp_path / "out/README.md").read_text(encoding="utf-8")
-    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 4건, 확인되지 않은 이름 3건" in readme
+    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 4건, 추정 이름 2건, 확인되지 않은 이름 1건" in readme
 
 
 @pytest.mark.parametrize("fault, message", [
@@ -598,7 +604,9 @@ def test_ambiguous_list_entry_never_fills(tmp_path):
     collect(tmp_path, fake)
     b.build(weekly_raw, tmp_path / "out", land_raw=tmp_path / "land")
     region = pq.read_table(tmp_path / f"out/data/{REGION}/current.parquet").to_pylist()
+    # A curated name never overrides the source's own (here conflicting) list entry.
     assert {r["cls_label_source"] for r in region if r["cls_id"] == "510288"} == {"unresolved"}
+    assert {r["cls_label_source"] for r in region if r["cls_id"] == "510287"} == {"curated_inference"}
 
 
 def test_journal_from_previous_collector_resumes_into_null_label_months(tmp_path):
@@ -681,7 +689,7 @@ def era61_commit(tmp_path):
     b.build(weekly_raw, out, land_raw=tmp_path / "land")
     doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))
     for table in land.LAND_TABLES:
-        for field in LABEL_FIELDS:
+        for field in (*LABEL_FIELDS, "labels_curated_inference", "curated_labels_version"):
             del doc["tables"][table][field]
     tables_bytes = c.json_bytes(doc)
     manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
@@ -703,7 +711,9 @@ def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_pat
     from hashlib import sha256
 
     _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
-    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
+    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True,
+                                     "curated_labels": "2026-12-15"},
+                                    {"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
                                     {"namespace": "kapanet-dev", "land_card": 2},
                                     {"namespace": "kapanet-dev", "land_card": 1})
     assert sha256((out / "README.md").read_bytes()).hexdigest() == CARD_61
@@ -733,11 +743,12 @@ def test_new_builds_use_edition_2_and_verify_accepts_both_editions(tmp_path):
     fresh = tmp_path / "fresh"
     b.build(weekly_raw, fresh, land_raw=tmp_path / "land")
     readme = (fresh / "README.md").read_text(encoding="utf-8")
-    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 0건, 확인되지 않은 이름 0건" in readme
+    assert "이름이 빈 분류" in readme and "목록으로 채운 이름 0건, 추정 이름 0건, 확인되지 않은 이름 0건" in readme
     b.build(weekly_raw, fresh, verify=True, land_raw=tmp_path / "land")
     # The same data with an edition-1 card (and current metadata) still verifies via the older edition.
     edition1 = tmp_path / "edition1"
     b.build(weekly_raw, edition1, land_raw=tmp_path / "land")
+    legacy_metadata(edition1)
     (edition1 / "README.md").write_bytes((out / "README.md").read_bytes())
     manifest = json.loads((edition1 / "manifests/release.json").read_text(encoding="utf-8"))
     from hashlib import sha256
@@ -846,7 +857,7 @@ def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(
 
     def edition2(tables, release_id, weeks, revision):
         return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
-                      land={t: tables[t] for t in land.LAND_TABLES}, **b.LAND_CARD_EDITIONS[1])
+                      land={t: tables[t] for t in land.LAND_TABLES}, **b.LAND_CARD_EDITIONS[2])
 
     pinned_card = swap_card(out, edition2)
     b.build(weekly_raw, out, verify=True, land_raw=tmp_path / "land")  # verify picks the matching older edition
@@ -862,10 +873,29 @@ def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(
     assert committed["README.md"] == pinned_card(sha)
 
 
-def swap_card(out, render):
-    """Replace a built card with ``render(tables, release_id, weeks, revision)`` and re-digest the manifest."""
+def legacy_metadata(out):
+    """Rewrite a curated build's land metadata as a build before curated labels wrote it (re-digested)."""
     from hashlib import sha256
 
+    doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))
+    present = {t: doc["tables"][t] for t in land.LAND_TABLES if t in doc["tables"]}
+    if not present or "curated_labels_version" not in next(iter(present.values())):
+        return
+    doc["tables"].update(land.without_curated(present))
+    (out / "metadata/tables.json").write_bytes(c.json_bytes(doc))
+    manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
+    for entry in manifest["files"]:
+        if entry["path"] == "metadata/tables.json":
+            entry["sha256"] = sha256((out / entry["path"]).read_bytes()).hexdigest()
+    (out / "manifests/release.json").write_bytes(c.json_bytes(manifest))
+
+
+def swap_card(out, render):
+    """Replace a built card with an older edition's ``render(tables, release_id, weeks, revision)`` and
+    re-digest the manifest. Older editions predate curated labels, so the land metadata is made legacy too."""
+    from hashlib import sha256
+
+    legacy_metadata(out)
     doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))["tables"]
     manifest = json.loads((out / "manifests/release.json").read_text(encoding="utf-8"))
     weeks = c.window(next(f for f in manifest["files"] if f["path"] == "README.md")["period_end"])
@@ -876,3 +906,106 @@ def swap_card(out, render):
             entry["sha256"] = sha256(old).hexdigest()
     (out / "manifests/release.json").write_bytes(c.json_bytes(manifest))
     return lambda revision: render(doc, manifest["release_id"], weeks, revision).encode("utf-8")
+
+
+# --- curated names: reviewed inferences for IDs the source never names ------------------------
+
+CURATED_NAMES = {
+    ("A_2024_00903", "CLS", "510287"): ("시지역", "전남광주>전남>시지역"),
+    ("A_2024_00903", "CLS", "510288"): ("군지역", "전남광주>전남>군지역"),
+    ("A_2024_00903", "CLS", "510131"): ("세종", "세종>세종"),
+    ("A_2024_00903", "CLS", "510073"): ("군위군(연결)", "대구>군위군(연결)"),
+    ("A_2024_00007", "GRP", "910285"): ("시지역", "전남광주>전남>시지역"),
+    ("A_2024_00007", "GRP", "910286"): ("군지역", "전남광주>전남>군지역"),
+    ("A_2024_00008", "GRP", "910285"): ("시지역", "전남광주>전남>시지역"),
+    ("A_2024_00008", "GRP", "910286"): ("군지역", "전남광주>전남>군지역"),
+}
+# Built by origin/main 3360199 (before curated names) from the labelled fixture: such builds must stay
+# byte-identical and verifiable.
+OLD_LAND_TREE = {
+    "README.md": "e0330bee0c62a3ca79370f59e072d13be19e5dd9c925855a6a45517f3df85e57",
+    "metadata/tables.json": "df3cc45069f8356b8aef4d53f8a96c02e87c6c21b0d65b733fa7967c58197c9b",
+    "manifests/release.json": "b47e2bd2a2ce3723b354a900c3757a4e5534d1f8d3fc94644826f7818384e4ab",
+    f"data/{REGION}/current.parquet": "dd8e2a03d58f60ed9403a44d8b328b33ad24c36a8841f4f4bb182f02b4f2e564",
+    f"data/{ZONING}/current.parquet": "ce1caae4e7d696a2e865c20e3c99cc79a77646c1c472a7675a79e7064db70002",
+}
+
+
+def test_curated_table_is_exactly_the_reviewed_set():
+    assert b.CURATED_VERSION == "2026-12-15" and set(land.CURATED_LABELS) == {b.CURATED_VERSION}
+    assert b.LAND_CARD_EDITIONS[0]["curated_labels"] == b.TABLES_CARD_EDITIONS[0]["curated_labels"] == b.CURATED_VERSION
+    assert all("curated_labels" not in e for e in (*b.LAND_CARD_EDITIONS[1:], *b.TABLES_CARD_EDITIONS[1:]))
+    entries = land.CURATED_LABELS[b.CURATED_VERSION]
+    assert {key: (e["nm"], e["fullnm"]) for key, e in entries.items()} == CURATED_NAMES
+    for (table, axis, code), e in entries.items():
+        assert land.LAND_TABLES[table]["axis"] == axis and land.safe_id(code) == code  # the region axis, as row IDs
+        assert all(land.LABEL.fullmatch(e[k]) for k in ("nm", "fullnm"))
+        assert e["reviewed"] == b.CURATED_VERSION and len(e["evidence"]) > 40
+        assert not {"|", "@", "\n"} & set(e["evidence"])  # safe inside the card's evidence table
+    assert land.curated_table(None) == {}
+    with pytest.raises(c.Invalid, match="Unknown curated"):
+        land.curated_table("2099-01-01")
+
+
+def test_builds_before_curated_names_stay_byte_identical_and_verify(tmp_path, monkeypatch):
+    from hashlib import sha256
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path, labelled_fake())
+    old, old_pinned, new = tmp_path / "old", tmp_path / "old-pinned", tmp_path / "new"
+    sha = "d" * 40
+    with monkeypatch.context() as patch:  # the editions as they were before curated names
+        patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[1:])
+        b.build(weekly_raw, old, land_raw=tmp_path / "land")
+        b.build(weekly_raw, old_pinned, card_data_revision=sha, land_raw=tmp_path / "land")
+    digests = {k: sha256(v).hexdigest() for k, v in tree(old).items()}
+    assert {k: digests[k] for k in OLD_LAND_TREE} == OLD_LAND_TREE
+    b.build(weekly_raw, old, verify=True, land_raw=tmp_path / "land")  # current code still verifies it
+    committed = {}
+
+    def commit(repo, files, *, parent_commit):
+        assert parent_commit == sha
+        committed.update(files)
+        return "e" * 40
+
+    card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (old / p).read_bytes(), commit=commit)
+    assert committed == {p: (old_pinned / p).read_bytes() for p in ("README.md", "manifests/release.json")}
+
+    b.build(weekly_raw, new, land_raw=tmp_path / "land")
+    b.build(weekly_raw, new, verify=True, land_raw=tmp_path / "land")
+    before, after = tree(old), tree(new)
+    assert {k for k in after if after[k] != before[k]} == {
+        "README.md", "manifests/release.json", "metadata/tables.json", f"data/{REGION}/current.parquet"}
+    label = ("cls_nm", "cls_fullnm", "cls_label_source")
+    old_rows = pq.read_table(old / f"data/{REGION}/current.parquet").to_pylist()
+    new_rows = pq.read_table(new / f"data/{REGION}/current.parquet").to_pylist()
+    assert len(old_rows) == len(new_rows)
+    changed = [(o, n) for o, n in zip(old_rows, new_rows) if o != n]
+    assert {(n["cls_id"], n["period_raw"]) for _, n in changed} == {("510287", m) for m in MONTHS[2:]}
+    for o, n in changed:  # only the names and their provenance; IDs, values and periods are untouched
+        assert tuple(o[k] for k in label) == (None, None, "unresolved")
+        assert tuple(n[k] for k in label) == ("시지역", "전남광주>전남>시지역", "curated_inference")
+        assert {k: v for k, v in o.items() if k not in label} == {k: v for k, v in n.items() if k not in label}
+
+    readme = after["README.md"].decode("utf-8")
+    for phrase in ("## 추정 이름(`curated_inference`)", "**원천(한국부동산원)이 제공한 이름이 아니다.**",
+                   "추정 이름은 행·축 기준 2건이다(`land_region` 2; `land_zoning` 0; `land_use` 0)",
+                   "추정 이름표 판 `2026-12-15`", "| `land_region` (A_2024_00903) | `cls_*` | `510287` | 시지역 / 전남광주>전남>시지역 |",
+                   "| `land_use` (A_2024_00008) | `grp_*` | `910286` | 군지역 / 전남광주>전남>군지역 |",
+                   "`curated_inference`(검토된 추정 이름, 원천 미제공)", "목록으로 채운 이름 4건, 추정 이름 2건, 확인되지 않은 이름 1건",
+                   "그 밖의 ID는 이름을 추측해 넣지 않았다."):
+        assert phrase in readme, phrase
+    assert "원출처가 이름을 준 적이 없으므로 이름을 추측해 넣지 않았다." not in readme
+    assert "추정 이름" not in before["README.md"].decode("utf-8")
+    meta = json.loads(after["metadata/tables.json"])["tables"]
+    # The schema id stays: the new provenance value is additive and old releases keep theirs.
+    assert json.loads(after["manifests/release.json"])["schema_version"] == b.SCHEMA_LAND == "rone-stats/2"
+    with pytest.raises(c.Invalid, match="predates curated"):  # recovery skips the curated edition for old metadata
+        b.card({t: meta[t] for t in c.TABLES}, "x", c.window(END_WEEK), "parquet",
+               land=land.without_curated({t: meta[t] for t in land.LAND_TABLES}), **b.LAND_CARD_EDITIONS[0])
+
+    new_pinned = tmp_path / "new-pinned"
+    b.build(weekly_raw, new_pinned, card_data_revision=sha, land_raw=tmp_path / "land")
+    committed.clear()
+    card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (new / p).read_bytes(), commit=commit)
+    assert committed == {p: (new_pinned / p).read_bytes() for p in ("README.md", "manifests/release.json")}
