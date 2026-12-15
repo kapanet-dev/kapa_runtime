@@ -423,7 +423,7 @@ def table_sections(text, more, namespace, revision, ext, file_format, with_land)
 - **이 표들은 토지 지가변동률이 아니다.** 주택·오피스텔·상업용부동산 가격지수, 실거래 기반 지수·가격, 거래현황, 그리고 주간 아파트 지수(`sale`·`jeonse`)를 공시지가기준법의 시점수정에 지가변동률 대신 쓰지 않는다. 건물이나 임대료 등 다른 대상의 시점수정에 어떤 지수·변동률을 적용할지는 기준시점에 적용되는 「감정평가에 관한 규칙」과 감정평가 실무기준 원문으로 확인한다. 이 자료는 법적 검증이나 적용 판단을 대신하지 않는다.
 - **나뉜 표는 잇지 않는다.** 상업용부동산 임대동향(2002~2012년, 2013~2016년, 2017~2018년, 2019년, 2020년, 2021년, 2022년~, 2024년3분기~, 2026년3분기~)과 오피스텔 규모별 표(2018년~2020년6월, 2020년7월~2023년12월, 2024년1월~)는 표본·지역 구분·기준이 바뀌어 원표가 따로 공표한 표다. 시계열을 접합·연결·리베이스하지 않았다. 원표가 `시계열`로 이름 붙인 표만 원표 자체의 연결 계열이다.
 - **축:** 지역이 분류(`cls_*`)인 표와 지역이 그룹(`grp_*`)이고 규모·건물용도 등이 분류인 표가 있다. ID 체계는 표마다 다르므로 표끼리 ID나 이름으로 결합하지 않는다. `itm_*`는 표 안의 항목(예: 소득·자본·투자수익률, 동(호)수와 면적)이며 행마다 단위가 다를 수 있다.
-- **기간:** `dtacycle_cd`가 주기다. `period_raw`는 원 시점 코드로 월 `YYYYMM`, 분기 `YYYYQQ`(01~04분기), 반기 `YYYYHH`(01 상반기, 02 하반기), 연 `YYYY00`이다. `period_start`는 그 기간의 첫날이고 공표일이 아니다. `period_desc_raw`는 원 응답의 시점 표기다. 한 표가 여러 주기를 가지면 주기별 행이 함께 있으므로 주기를 골라 읽는다.
+- **기간:** `dtacycle_cd`가 주기다. `period_raw`는 원 시점 코드로 월 `YYYYMM`, 분기 `YYYYQQ`(01~04분기), 반기 `YYYYHH`(01 상반기, 02 하반기), 연 `YYYY`(원 응답의 4자리 연도)이다. `period_start`는 그 기간의 첫날이고 공표일이 아니다. `period_desc_raw`는 원 응답의 시점 표기다. 한 표가 여러 주기를 가지면 주기별 행이 함께 있으므로 주기를 골라 읽는다.
 - **결측·0:** 비공표·결측은 `value`가 비어 있고 `missing_reason`에 유형이 남는다. 0은 0이다. 원표에 없는 기간·분류는 채우지 않았다. 거래현황의 건수는 신고 기준 집계이며 개별 거래 자료(`kapa-market-data`)와 범위·기준일이 다르다.
 - **이름이 빈 분류:** 원표가 이름을 주지 않은 분류는 같은 표의 R-ONE 분류 목록에서 ID의 이름이 하나로 확인될 때만 채우고(`*_label_source` = `classification_list`) 확인되지 않으면 비워 둔다(`unresolved`). 이 판에서 목록으로 채운 이름 {filled:,}건, 확인되지 않은 이름 {unresolved:,}건.{unobserved_note}
 - **개정:** 한국부동산원이 과거 값을 정정하면 다음 판과 다를 수 있다. 판 사이의 차이를 공식 정정으로 단정하지 말고 원표와 대조한다. 결측 대체·재계산·지역 합산을 하지 않았다. `source_published_at`은 공표시각이 확인되지 않아 비어 있다.
@@ -607,6 +607,12 @@ print("ok:", manifest["release_id"], len(want), "files")
 """
 
 # (columns, type, release kinds that carry them, meaning); W weekly, L land, T price/trend/volume tables.
+# Meanings that differ only in editions carrying the price/trend/volume tables (T). Weekly- and
+# land-only editions keep their published bytes; yearly codes exist only in T and are bare years.
+T_MEANINGS = {
+    "period_raw": "원 시점 코드(주 `YYYYWW`, 월 `YYYYMM`, 분기 `YYYYQQ`, 반기 `YYYYHH`, 연 `YYYY`)",
+}
+
 RONE_COLUMNS = (
     ("statbl_id`, `statbl_nm", "string", "WLT", "원표 ID·이름"),
     ("dtacycle_cd", "string", "WLT", "주기 코드(`WK` 주, `MM` 월, `QY` 분기, `HY` 반기, `YY` 연)"),
@@ -678,7 +684,7 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
         text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
 
     present = "".join(
-        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {meaning} |\n"
+        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {T_MEANINGS.get(cols, meaning) if 'T' in kinds else meaning} |\n"
         for cols, kind, has, meaning in RONE_COLUMNS if set(has) & set(kinds))
     text += ("\n## 열 형식\n\n모든 공개 파일은 Parquet다. 문자열 열은 `string`, 날짜는 `date32`, 값은 정확한 `decimal`, "
              "시각은 UTC `timestamp`다. 표에 없는 열은 그 파일에 없다.\n\n| 열 | 형식 | 들어 있는 파일 | 의미 |\n|---|---|---|---|\n"

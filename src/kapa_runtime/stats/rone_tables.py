@@ -50,7 +50,7 @@ MIN_UNIT_ROWS, MAX_UNIT_ROWS = 1, 20000
 JOURNAL_SCHEMA = "rone-tables-journal/1"
 SNAPSHOT_KIND = "rone-tables"
 SOURCE = "https://www.reb.or.kr/r-one/portal/stat/easyStatPage/"
-CYCLES = {"MM": 12, "QY": 4, "HY": 2, "YY": 0}  # Sub-periods per year; YY codes are YYYY00.
+CYCLES = {"MM": 12, "QY": 4, "HY": 2, "YY": 0}  # Sub-periods per year; frozen YY codes are YYYY00.
 KINDS = ("index", "rate", "level")
 META_FIELDS = ("STATBL_ID", "STATBL_NM", "DTACYCLE_CD", "TOP_ORG_NM", "OPEN_STATE", "STAT_ID", "RPSTUI_NM")
 DATA_FIELDS = ("STATBL_ID", "DTACYCLE_CD", "WRTTIME_IDTFR_ID", "WRTTIME_DESC", "GRP_ID", "GRP_NM", "GRP_FULLNM",
@@ -183,6 +183,32 @@ def period_parts(cycle, code):
     return year, sub
 
 
+def source_period(cycle, code):
+    """The source WRTTIME code of a frozen period code.
+
+    The frozen list, unit names and journal write yearly periods as ``YYYY00``, but R-ONE
+    identifies a yearly period by the bare year (``DTACYCLE_CD=YY&WRTTIME_IDTFR_ID=2022`` in the
+    official developer guide). Requesting ``YYYY00`` and accepting only ``YYYY00`` stopped the first
+    YY unit (A_2024_00346-YY201300) with "Invalid period code". Other cycles use the same
+    six-digit code at the source.
+    """
+    year, _ = period_parts(cycle, code)
+    return f"{year:04d}" if cycle == "YY" else code
+
+
+def frozen_period(cycle, raw):
+    """Strict inverse of :func:`source_period`: the frozen code of a source ``WRTTIME_IDTFR_ID``.
+
+    Only the documented shape per cycle is accepted: ``YYYY`` for YY (a six-digit ``YYYY00`` from
+    the source is as unknown as any other spelling) and ``YYYYMM``/``YYYYQQ``/``YYYYHH`` otherwise.
+    """
+    if cycle == "YY":
+        require(type(raw) is str and re.fullmatch(r"[0-9]{4}", raw) is not None, "Invalid period code")
+        raw = f"{raw}00"
+    period_parts(cycle, raw)
+    return raw
+
+
 def period_codes(cycle, first, last):
     year, sub = period_parts(cycle, first)
     end = period_parts(cycle, last)
@@ -248,8 +274,8 @@ def meta_params(table):
 
 
 def data_params(table, cycle, periods):
-    return {"STATBL_ID": table, "DTACYCLE_CD": cycle, "START_WRTTIME": periods[0], "END_WRTTIME": periods[-1],
-            "pSize": PAGE_SIZE}
+    return {"STATBL_ID": table, "DTACYCLE_CD": cycle, "START_WRTTIME": source_period(cycle, periods[0]),
+            "END_WRTTIME": source_period(cycle, periods[-1]), "pSize": PAGE_SIZE}
 
 
 def plan(unit_rows=UNIT_ROWS):
@@ -337,16 +363,19 @@ def meta_rows(rows, table):
 
 
 def identity(row, table, cycle, periods):
+    """(item, group, class, frozen period code) of a row inside the requested table/cycle/periods."""
     spec = TABLE_SPECS[table]
-    require(row.get("STATBL_ID") == table and row.get("DTACYCLE_CD") == cycle
-            and row.get("WRTTIME_IDTFR_ID") in periods, "R-ONE row outside requested table/cycle/period")
+    require(row.get("STATBL_ID") == table and row.get("DTACYCLE_CD") == cycle,
+            "R-ONE row outside requested table/cycle/period")
+    period = frozen_period(cycle, row.get("WRTTIME_IDTFR_ID"))
+    require(period in periods, "R-ONE row outside requested table/cycle/period")
     if spec["grp_count"]:
         group = safe_id(row.get("GRP_ID"))
     else:
         require(row.get("GRP_ID") in (None, "") and all(row.get(f) in (None, "") for f in ("GRP_NM", "GRP_FULLNM")),
                 "Unexpected group dimension")
         group = ""
-    return safe_id(row.get("ITM_ID")), group, safe_id(row.get("CLS_ID")), row["WRTTIME_IDTFR_ID"]
+    return safe_id(row.get("ITM_ID")), group, safe_id(row.get("CLS_ID")), period
 
 
 def label_fields(spec):
@@ -366,8 +395,7 @@ def table_payload(service, count, rows, table):
     for row in rows:
         cycle = row.get("DTACYCLE_CD")
         require(cycle in spec["cycles"], "R-ONE row outside the frozen cycles")
-        period = row.get("WRTTIME_IDTFR_ID")
-        period_parts(cycle, period)
+        period = frozen_period(cycle, row.get("WRTTIME_IDTFR_ID"))
         identity(row, table, cycle, [period])
         require(label_matches(cycle, row.get("WRTTIME_DESC"), period), "Invalid or mismatched source period label")
         for name in ["ITM_NM", "ITM_FULLNM", "UI_NM", *labels]:
@@ -398,10 +426,10 @@ def check_unit(table, cycle, periods, last):
             require(frozen.get(name) == unit, "Item or unit outside the frozen item list")
             require(items.setdefault(safe_id(row.get("ITM_ID")), name) == name, "Item ID maps to different items")
         require(len(set(items.values())) == len(items), "Item name maps to different IDs")
-        seen = {row["WRTTIME_IDTFR_ID"] for row in rows}
-        require(seen == set(periods), "A requested period is missing from the unit")
+        codes = [frozen_period(cycle, row["WRTTIME_IDTFR_ID"]) for row in rows]
+        require(set(codes) == set(periods), "A requested period is missing from the unit")
         # Older periods may carry gaps; the table's last frozen period must have published values.
-        require(not last or any(published(row.get("DTA_VAL")) for row in rows if row["WRTTIME_IDTFR_ID"] == periods[-1]),
+        require(not last or any(published(row.get("DTA_VAL")) for row, code in zip(rows, codes) if code == periods[-1]),
                 "Latest frozen period lacks any published value")
         return len(rows)
     return check
@@ -592,8 +620,8 @@ def iter_units(snapshot, table):
             cls_nm, cls_full, cls_source = labels["CLS"]
             out.append(dict(zip(COLUMNS, (
                 table, entry["meta"][cycle]["STATBL_NM"], cycle, item, row["ITM_NM"], row["ITM_FULLNM"],
-                group or None, grp_nm, grp_full, cls, cls_nm, cls_full, grp_source, cls_source, period,
-                period_start(cycle, period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"], spec["kind"],
+                group or None, grp_nm, grp_full, cls, cls_nm, cls_full, grp_source, cls_source,
+                row["WRTTIME_IDTFR_ID"], period_start(cycle, period), row["WRTTIME_DESC"], raw_value, value, row["UI_NM"], spec["kind"],
                 header if indexed else None, base_period,
                 Decimal(base_value) if base_value is not None else None, missing, None, snapshot["observed_at"],
                 snapshot["release_id"],
