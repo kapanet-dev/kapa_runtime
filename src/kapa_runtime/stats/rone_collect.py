@@ -328,17 +328,25 @@ def private_payload(service, count, rows, table):
 
 def encode_payload(service, count, rows, fields, percent_fields=("UI_NM",)):
     """The canonical private projection: only ``fields``, original number spellings, fixed envelope."""
+    columns = [(field, json.encoder.encode_basestring(field) + ":", field in percent_fields) for field in fields]
+    encode = json.JSONEncoder(ensure_ascii=False, allow_nan=False).encode
+    items = []
     for row in rows:
-        for field in fields:
+        cells = []
+        for field, key, allows_percent in columns:
             value = row.get(field)
             if isinstance(value, str):
-                require("\\u" not in value.lower() and ("%" not in value or (field in percent_fields and value == "%")),
+                require("\\u" not in value.lower() and ("%" not in value or (allows_percent and value == "%")),
                         "Unexpected encoding marker in R-ONE projected field")
-
-    def encode(value):
-        return str(value) if type(value) is NumberToken else json.dumps(value, ensure_ascii=False, allow_nan=False)
-
-    items = ["{" + ",".join(f'{encode(field)}:{encode(row.get(field))}' for field in fields) + "}" for row in rows]
+                token = value if type(value) is NumberToken else json.encoder.encode_basestring(value)
+            elif value is None:
+                token = "null"
+            elif type(value) is int:
+                token = str(value)
+            else:
+                token = encode(value)
+            cells.append(key + token)
+        items.append("{" + ",".join(cells) + "}")
     return (f'{{"{service}":[{{"head":[{{"list_total_count":{count}}},{{"RESULT":{{"CODE":"INFO-000"}}}}]}},'
             '{"row":[' + ",".join(items) + ']}]}\n')
 
@@ -363,15 +371,25 @@ class Collector:
         self.clock, self.pause = clock, pause
         self.call_count, self.last_finished = 0, None
 
-    def fetch(self, stage, filename, service, params, page):
+    def fetch(self, stage, filename, service, params, page, *, previous=None):
         text = self._call(lambda: self.get(url(service, params, page, self.key.reveal())))
         clean = redact(text, self.key.reveal())
         count, rows = parse_response(clean, service)
         projected = private_payload(service, count, rows, params["STATBL_ID"])
         require(runtime_redact(projected, [self.key]) == projected and redact(projected, self.key.reveal()) == projected, "Residual credential in R-ONE projection")
         payload = projected.encode("utf-8")
-        atomic_write(stage / filename, payload)
-        return count, rows, {"name": filename, "sha256": digest(payload)}
+        ref = {"name": filename, "sha256": digest(payload)}
+        path = stage / filename
+        if ref == previous:
+            # Compare the actual bytes. A matching journal reference alone can't repair a stale page.
+            path = checked_path(path)
+            try:
+                if path.is_file() and path.read_bytes() == payload:
+                    return count, rows, ref
+            except OSError:
+                pass
+        atomic_write(path, payload)
+        return count, rows, ref
 
     def fetch_form(self, request_url, form):
         """One keyless form request under the same cap, pacing and error rules; returns redacted text."""
@@ -399,14 +417,16 @@ class Collector:
             raise Invalid(failure)
         return text
 
-    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None, replay=None):
+    def pages(self, stage, prefix, service, params, *, expected=None, one_page=False, identity=None, replay=None,
+              previous=None):
         """Fetch a paginated unit, or with ``replay`` re-validate its journaled pages without any call."""
         page, total = 1, None
         refs, rows, seen = [], [], set()
         while True:
             name = f"{prefix}-{page:03d}.json"
             if replay is None:
-                count, batch, ref = self.fetch(stage, name, service, params, page)
+                old_ref = previous[page - 1] if isinstance(previous, list) and page <= len(previous) else None
+                count, batch, ref = self.fetch(stage, name, service, params, page, previous=old_ref)
             else:
                 require(isinstance(replay, list) and page <= len(replay), "Journaled unit has too few pages")
                 count, batch, ref = load_page(stage, name, replay[page - 1], service, params["STATBL_ID"])
@@ -496,9 +516,10 @@ def journal_unit(journal, journal_path, client, stage, prefix, service, params, 
     """
     request = {"service": service, "params": params}
     entry = journal["units"].get(prefix)
-    if not live and isinstance(entry, dict) and entry.get("request") == request:
+    previous = entry.get("pages") if isinstance(entry, dict) else None
+    if not live and isinstance(previous, list) and entry.get("request") == request:
         try:
-            refs, rows = client.pages(stage, prefix, service, params, replay=entry.get("pages"), **checks)
+            refs, rows = client.pages(stage, prefix, service, params, replay=previous, **checks)
             return refs, rows, check(rows)
         except Invalid:
             pass  # Missing, changed or no longer acceptable: fetch the unit again.
@@ -506,13 +527,16 @@ def journal_unit(journal, journal_path, client, stage, prefix, service, params, 
         raise CapReached("R-ONE call cap reached before the next request unit")
     # The superseded entry stays until replaced: its digest no longer matches a rewritten page,
     # and a kill mid-refetch must still let the next run see what dependents were built on.
-    refs, rows = fetch_consistent(client, stage, prefix, service, params, budget, **checks)
+    refs, rows = fetch_consistent(client, stage, prefix, service, params, budget, previous=previous, **checks)
     result = check(rows)  # Raises before journaling: a rejected response is never replayed.
-    if isinstance(entry, dict) and entry.get("pages") != refs:
+    updated = {"request": request, "pages": refs}
+    if updated == entry:
+        return refs, rows, result  # Live refresh or repair left the checkpoint unchanged.
+    if isinstance(entry, dict) and previous != refs:
         # Dependents were derived from the superseded response; drop them in the same write.
-        for dependent in invalidates:
-            journal["units"].pop(dependent, None)
-    journal["units"][prefix] = {"request": request, "pages": refs}
+        for name in invalidates:
+            journal["units"].pop(name, None)
+    journal["units"][prefix] = updated
     atomic_write(journal_path, json_bytes(journal))
     return refs, rows, result
 
