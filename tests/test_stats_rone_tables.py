@@ -788,7 +788,7 @@ def test_new_tables_builds_are_enriched_and_edition_3_still_verifies_and_recover
 
 def edition3_card(tables, release_id, weeks, revision):
     return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
-                  tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[1])
+                  tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[2])
 
 
 def edition3_still_verifies(out, verify):
@@ -798,3 +798,54 @@ def edition3_still_verifies(out, verify):
     swap_card(out, edition3_card)
     verify()
     return (out / "README.md").read_text(encoding="utf-8")
+
+
+# Built by origin/main 3360199 (before curated names) with the labelled land fixture.
+OLD_SCHEMA_3_TREE = {
+    "README.md": None,  # checked through the manifest digest below
+    "metadata/tables.json": "5f39a1ebc980aa21bca64aae561f7f21dca70663f8639b3588a2625fcb64e361",
+    "manifests/release.json": "9a03f89ecb0df592670a85bb8ffd4f45a9b69691bc57ac0d895846d926bc4690",
+    "data/A_2024_00903/current.parquet": "dd8e2a03d58f60ed9403a44d8b328b33ad24c36a8841f4f4bb182f02b4f2e564",
+    "data/T_TEST_RATE/current.parquet": "b6047003dceec608ff18cc430d9bb2b87268602ac5d8a6d5431f3cd33def4784",
+}
+
+
+def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(tmp_path, monkeypatch, land_scope):
+    from test_stats_rone_land import labelled_fake
+
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    land.collect(tmp_path / "land", LAND_END, labelled_fake().collector(), NOW)
+    old, new = tmp_path / "old", tmp_path / "new"
+    with monkeypatch.context() as patch:
+        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[1:])
+        b.build(weekly_raw, old, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
+    before = tree(old)
+    assert {k: sha256(before[k]).hexdigest() for k in OLD_SCHEMA_3_TREE if OLD_SCHEMA_3_TREE[k]} == {
+        k: v for k, v in OLD_SCHEMA_3_TREE.items() if v}
+    b.build(weekly_raw, old, verify=True, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
+    b.build(weekly_raw, new, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
+    b.build(weekly_raw, new, verify=True, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
+    after = tree(new)
+    assert {k for k in after if after[k] != before[k]} == {
+        "README.md", "manifests/release.json", "metadata/tables.json", "data/A_2024_00903/current.parquet"}
+    assert json.loads(after["manifests/release.json"])["schema_version"] == b.SCHEMA_TABLES == "rone-stats/3"
+    readme = after["README.md"].decode("utf-8")
+    assert "## 추정 이름(`curated_inference`)" in readme and "추정 이름 2건" in readme
+    region = pq.read_table(new / "data/A_2024_00903/current.parquet").to_pylist()
+    assert {r["cls_label_source"] for r in region if r["cls_id"] == "510287"} == {"curated_inference"}
+    # The price/volume tables never take curated names (their IDs are per table).
+    meta = json.loads(after["metadata/tables.json"])["tables"]
+    assert all("labels_curated_inference" not in meta[t] for t in rt.TABLE_SPECS if t in meta)
+
+
+def test_schema_3_without_land_keeps_its_card_under_the_curated_edition(tmp_path, monkeypatch):
+    weekly_raw = weekly(tmp_path)
+    collect(tmp_path)
+    old, new = tmp_path / "old", tmp_path / "new"
+    with monkeypatch.context() as patch:
+        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[1:])
+        b.build(weekly_raw, old, tables_raw=tmp_path / "tables")
+    b.build(weekly_raw, new, tables_raw=tmp_path / "tables")
+    assert tree(new) == tree(old)
+    assert "curated_inference" not in (new / "README.md").read_text(encoding="utf-8")

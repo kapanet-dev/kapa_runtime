@@ -25,13 +25,19 @@ SCHEMA_LAND = "rone-stats/2"
 # Card editions for releases with the land tables, newest first (CARD_EDITIONS covers weekly-only ones).
 # Edition 2 adds label provenance (filled/unresolved region names); edition 1 is the #61 card,
 # kept byte-exact so data commits made before label provenance can still be recovered.
-# The enriched edition (audience, column types, integrity, citation, cadence, unresolved-label guidance) is newest.
-LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
+# The enriched edition (audience, column types, integrity, citation, cadence, unresolved-label guidance) follows.
+# The curated edition is newest: its builds also fill the reviewed curated names (rone_land.CURATED_LABELS of
+# the named version, provenance `curated_inference`) and its card explains them with the evidence table. Older
+# editions build without curated names, so their published data, metadata and cards still verify byte-for-byte.
+CURATED_VERSION = "2026-12-15"
+LAND_CARD_EDITIONS = ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True, "curated_labels": CURATED_VERSION},
+                      {"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
                       {"namespace": "kapanet-dev", "land_card": 2}, {"namespace": "kapanet-dev", "land_card": 1})
 # A release that also carries the spec-driven price/trend/volume tables (rone_tables).
 SCHEMA_TABLES = "rone-stats/3"
 # Card editions for releases with those tables (edition 3; with land tables the land text is edition 2).
-TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3, "enriched": True},
+TABLES_CARD_EDITIONS = ({"namespace": "kapanet-dev", "tables_card": 3, "enriched": True, "curated_labels": CURATED_VERSION},
+                        {"namespace": "kapanet-dev", "tables_card": 3, "enriched": True},
                         {"namespace": "kapanet-dev", "tables_card": 3})
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
 CATALOG = "https://www.data.go.kr/data/15134761/openapi.do"
@@ -172,8 +178,16 @@ MARKET_NEW_DISTRICTS = [*MARKET_DISTRICTS, "11590", "11620"]
 
 def card(tables, release_id, weeks, ext, card_data_revision=None, *, namespace="kapanet-dev",
          legacy_license=False, license_scope=LICENSE_SCOPE, land=None, land_card=None, tables_more=None,
-         tables_card=None, enriched=False):
+         tables_card=None, enriched=False, curated_labels=None):
     require((land is None) == (land_card is None) and land_card in (None, 1, 2), "Land tables need a land card edition")
+    require(curated_labels is None or enriched, "Curated labels need the enriched card")
+    if land is not None and curated_labels is not None:
+        from .rone_land import curated_table
+
+        curated_table(curated_labels)
+        require(all(t.get("curated_labels_version") == curated_labels and "labels_curated_inference" in t
+                    for t in land.values()), "Land metadata predates curated labels")
+    curated = curated_labels if land is not None else None
     require((tables_more is None) == (tables_card is None) and tables_card in (None, 3)
             and (tables_more is None or land_card in (None, 2)), "Price/volume tables need card edition 3")
     configs = []
@@ -285,13 +299,13 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
 - `unit_raw`는 원 단위이며 `base_period`·`base_value`는 조회 당시 원표의 기준입니다. 리베이스·결측 대체·시계열 접합을 하지 않았습니다.
 """
     if land is not None:
-        text = land_sections(text, land, namespace, revision, ext, file_format, land_card)
+        text = land_sections(text, land, namespace, revision, ext, file_format, land_card, curated)
     if tables_more is not None:
         text = table_sections(text, tables_more, namespace, revision, ext, file_format, land is not None)
     if enriched:
         require(not legacy_license and ext == "parquet" and land_card in (None, 2), "Enriched card needs current inputs")
         text = enrich_card(text, tables, release_id, weeks, revision, card_data_revision is not None, namespace,
-                           land, tables_more)
+                           land, tables_more, curated)
     return text
 
 
@@ -300,7 +314,7 @@ def _splice(text, anchor, replacement):
     return text.replace(anchor, replacement)
 
 
-def land_sections(text, land, namespace, revision, ext, file_format, land_card=1):
+def land_sections(text, land, namespace, revision, ext, file_format, land_card=1, curated=None):
     """The weekly card plus the monthly 지가변동률 sections (edition 2 also describes label provenance)."""
     from .rone_land import LAND_TABLES
 
@@ -317,12 +331,19 @@ def land_sections(text, land, namespace, revision, ext, file_format, land_card=1
         require(all(f in t for t in land.values() for f in fields), "Land metadata predates label provenance")
         filled = sum(t["labels_from_classification_list"] for t in land.values())
         unresolved = sum(t["labels_unresolved"] for t in land.values())
+        if curated is None:
+            rest = ("목록에서도 확인되지 않으면 이름을 비워 두고 `unresolved`로 표시한다. 원표 이름이 있으면 `source`다. "
+                    f"이 판에서 목록으로 채운 이름 {filled:,}건, 확인되지 않은 이름 {unresolved:,}건.")
+        else:
+            inferred = sum(t["labels_curated_inference"] for t in land.values())
+            rest = ("목록에서도 확인되지 않으면, 검토된 추정 이름표(아래 `추정 이름(curated_inference)`)에 있는 ID만 "
+                    "**원천이 주지 않은 추정 이름**을 넣고 `curated_inference`로 표시하며, 그 밖에는 이름을 비워 두고 "
+                    "`unresolved`로 표시한다. 원표 이름이 있으면 `source`다. 이 판에서 목록으로 채운 이름 "
+                    f"{filled:,}건, 추정 이름 {inferred:,}건, 확인되지 않은 이름 {unresolved:,}건.")
         labels = ("- **이름이 빈 분류:** 원표 응답에서 일부 분류(예: 새로 생기거나 개편된 지역)의 이름(`*_nm`·`*_fullnm`)이 "
                   "비어 있을 수 있다. 이런 행은 같은 표의 R-ONE 분류 목록에서 그 ID의 이름이 하나로 확인될 때만 채우고 "
-                  "`cls_label_source`·`grp_label_source`에 `classification_list`로 표시한다. 목록에서도 확인되지 않으면 "
-                  "이름을 비워 두고 `unresolved`로 표시한다. 원표 이름이 있으면 `source`다. 이 판에서 목록으로 채운 이름 "
-                  f"{filled:,}건, 확인되지 않은 이름 {unresolved:,}건. 분류 목록은 수집 시점의 명칭이므로 과거 시점의 명칭과 "
-                  "다를 수 있다. ID·값·단위·시점은 원표 그대로다.\n")
+                  "`cls_label_source`·`grp_label_source`에 `classification_list`로 표시한다. " + rest
+                  + " 분류 목록은 수집 시점의 명칭이므로 과거 시점의 명칭과 다를 수 있다. ID·값·단위·시점은 원표 그대로다.\n")
     rows = "\n".join(
         f"| `{t['config']}` | [{t['statbl_nm']}, {t['statbl_id']}]({t['source_table_url']}) | {shape} | "
         f"{t['rows']:,} | {first}~{last} ({count}개월) |"
@@ -550,6 +571,27 @@ print(held.groupby(["grp_id", "cls_id"], dropna=False).period_raw.agg(["min", "m
 
 """
 
+# The curated edition's changes to the unresolved-label section (old editions keep RONE_UNRESOLVED bytes).
+RONE_UNRESOLVED_CURATED = (
+    ("원출처가 이름을 준 적이 없으므로 이름을 추측해 넣지 않았다.",
+     "원출처가 이름을 준 적이 없다. 지가변동률 표에서 검토된 추정 이름표에 있는 ID는 추정 이름을 넣고 "
+     "`curated_inference`로 표시했으며(아래 `추정 이름(curated_inference)`), 그 밖의 ID는 이름을 추측해 넣지 않았다."),
+    ("- 이름이 있으면 출처가 `source`(원표 응답) 또는 `classification_list`(수집 시점의 분류 목록에서 채움)다.\n",
+     "- 이름이 있으면 출처가 `source`(원표 응답), `classification_list`(수집 시점의 분류 목록에서 채움) 또는 "
+     "`curated_inference`(원천이 주지 않은 검토된 추정 이름)다.\n"),
+)
+
+RONE_CURATED = """## 추정 이름(`curated_inference`)
+
+- **무엇인가:** 원표 응답과 R-ONE 분류 목록 모두 이름을 주지 않은 지가변동률 분류 가운데, 같은 표 안의 위치(ID 순서·수록 기간)와 값을 이름이 있는 이웃 분류와 대조해 검토한 ID에만 추정 이름을 넣었다. **원천(한국부동산원)이 제공한 이름이 아니다.** `cls_label_source`·`grp_label_source`가 `curated_inference`이고 ID·값·단위·시점은 원표 그대로다. 이 판에서 추정 이름은 행·축 기준 @TOTAL@건이다(@BREAKDOWN@).
+- **이름이 아니라 ID로 고르고 결합한다.** 추정이 틀렸다고 확인되면 추정 이름표의 새 판으로 다음 데이터 판에서 고치며, 이미 게시한 판은 바뀌지 않는다. 공식 명칭이 필요하면 원표 화면이나 한국부동산원에 확인한다. 추정 이름만 빼려면 `*_label_source == "curated_inference"`인 행의 이름을 비워 읽는다.
+- **근거 표**(추정 이름표 판 `@VERSION@`). `*_fullnm`의 상위 표기는 같은 표에서 이름이 있는 이웃 분류의 수집 시점 표기를 따른다.
+
+| 표(config) | 축 | ID | 추정 이름(`*_nm` / `*_fullnm`) | 근거 | 검토일 |
+|---|---|---|---|---|---|
+@ROWS@
+"""
+
 RONE_TAIL = r"""
 ## 무결성 확인(해시)
 
@@ -639,6 +681,28 @@ RONE_COLUMNS = (
 )
 
 
+CURATED_MEANINGS = {
+    "grp_label_source`, `cls_label_source":
+        "이름 출처: `source` · `classification_list` · `curated_inference`(검토된 추정 이름, 원천 미제공) · `unresolved`",
+}
+
+
+def curated_section(land, version):
+    """The curated-name explanation and its evidence table (the named table version, in key order)."""
+    from .rone_land import LAND_TABLES, curated_table
+
+    configs = {table: spec["config"] for table, spec in LAND_TABLES.items()}
+    entries = curated_table(version)
+    require(bool(entries) and all(table in configs for table, _, _ in entries), "Curated labels outside land tables")
+    rows = "\n".join(
+        f"| `{configs[table]}` ({table}) | `{axis.lower()}_*` | `{code}` | {e['nm']} / {e['fullnm']} | {e['evidence']} "
+        f"| {e['reviewed']} |"
+        for (table, axis, code), e in entries.items())
+    total = sum(t["labels_curated_inference"] for t in land.values())
+    breakdown = "; ".join(f"`{t['config']}` {t['labels_curated_inference']:,}" for t in land.values())
+    return _fill(RONE_CURATED, TOTAL=f"{total:,}", BREAKDOWN=breakdown, VERSION=version, ROWS=rows)
+
+
 def _next_month(period):
     year, month = int(period[:4]), int(period[4:])
     return f"{year + month // 12:04d}{month % 12 + 1:02d}"
@@ -649,7 +713,7 @@ def _months_back(period, count):
     return f"{index // 12:04d}{index % 12 + 1:02d}"
 
 
-def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, land, more):
+def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, land, more, curated=None):
     """Add the enriched sections; every number comes from this release's own metadata."""
     from .rone_collect import week_code
 
@@ -683,8 +747,9 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
                         REVISION=revision, NS=namespace, ZONING=zoning_id)
         text = _splice(text, "## 실무에서 인용할 때\n", example + "## 실무에서 인용할 때\n")
 
+    meanings = {**(T_MEANINGS if "T" in kinds else {}), **(CURATED_MEANINGS if curated else {})}
     present = "".join(
-        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {T_MEANINGS.get(cols, meaning) if 'T' in kinds else meaning} |\n"
+        f"| `{cols}` | {kind} | {'·'.join(label for code, label in (('W', '주간'), ('L', '지가변동률'), ('T', '가격지수·동향·거래량')) if code in has and code in kinds)} | {meanings.get(cols, meaning)} |\n"
         for cols, kind, has, meaning in RONE_COLUMNS if set(has) & set(kinds))
     text += ("\n## 열 형식\n\n모든 공개 파일은 Parquet다. 문자열 열은 `string`, 날짜는 `date32`, 값은 정확한 `decimal`, "
              "시각은 UTC `timestamp`다. 표에 없는 열은 그 파일에 없다.\n\n| 열 | 형식 | 들어 있는 파일 | 의미 |\n|---|---|---|---|\n"
@@ -700,8 +765,14 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
             example_id = region_id
         else:
             example_id = max(more.values(), key=lambda t: (t["labels_unresolved"], t["statbl_id"]))["statbl_id"]
-        text += "\n" + _fill(RONE_UNRESOLVED, TOTAL=f"{total:,}", BREAKDOWN="; ".join(parts), REVISION=revision,
+        unresolved = RONE_UNRESOLVED
+        if curated:
+            for old, new in RONE_UNRESOLVED_CURATED:
+                unresolved = _splice(unresolved, old, new)
+        text += "\n" + _fill(unresolved, TOTAL=f"{total:,}", BREAKDOWN="; ".join(parts), REVISION=revision,
                              NS=namespace, EXAMPLE=example_id).rstrip("\n") + "\n"
+        if curated:
+            text += "\n" + curated_section(land, curated).rstrip("\n") + "\n"
 
     cadence = ["주간 아파트 지수를 매주"]
     nexts = [f"주간 {(nxt := week_code(week_date(weeks[-1]) + timedelta(weeks=1)))}(조사기준일 {week_date(nxt)})"]
@@ -718,6 +789,36 @@ def enrich_card(text, tables, release_id, weeks, revision, pinned, namespace, la
     return text + _fill(RONE_TAIL, NS=namespace, REV_HINT=rev_hint, REV_NOTE=rev_note, TITLE=title, RELEASE=release_id,
                         SOURCE_CADENCE="한국부동산원은 " + ", ".join(cadence) + " 공표한다.", NEXT="; ".join(nexts), WEEKS=str(len(weeks)),
                         ISSUES=ISSUES_URL)
+
+
+def land_summaries(land_snapshot):
+    """Land summaries per curated-label version, computed lazily (None derives from a curated pass)."""
+    from . import rone_land
+
+    cache, shape = {}, []
+
+    def summary(version):
+        if version not in cache:
+            if version is None and cache:
+                cache[None] = rone_land.without_curated(next(iter(cache.values())))
+            else:
+                cache[version], found = rone_land.summarize(land_snapshot, version)
+                shape[:] = [found]
+        return cache[version]
+
+    return summary, lambda: shape[0]
+
+
+def choose_edition(editions, render_card, original_card):
+    """The newest edition, or for verification the edition whose card matches the existing one."""
+    edition = editions[0]
+    card_bytes = render_card(edition)
+    if original_card is not None and card_bytes != original_card:
+        for candidate_edition in editions[1:]:
+            candidate = render_card(candidate_edition)
+            if candidate == original_card:
+                return candidate_edition, candidate
+    return edition, card_bytes
 
 
 def render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision=None, *, original_card=None):
@@ -742,18 +843,32 @@ def render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision=None
         (stage / rel).parent.mkdir(parents=True)
         write_parquet(stage / rel, rows, all_rows)  # Same rows and schema as a weekly-only release.
         weekly_record(rel, len(rows), [table])
+    more, shapes = rone_tables.summarize(more_snapshot)
+    ids = [release_id, *([land_snapshot["release_id"]] if land_snapshot else []), more_snapshot["release_id"]]
+    combined_id = "+".join(ids)
+    args = tables, combined_id, weeks, ext, card_data_revision
+    if land_snapshot is not None:
+        land_for, shape = land_summaries(land_snapshot)
+
+        def render_card(edition):
+            return card(*args, land=land_for(edition.get("curated_labels")), land_card=2, tables_more=more,
+                        **edition).encode("utf-8")
+    else:
+        def render_card(edition):
+            return card(*args, tables_more=more, **edition).encode("utf-8")
+    # The card needs only metadata, so the edition (and with it the label policy) is fixed before writing data.
+    edition, card_bytes = choose_edition(TABLES_CARD_EDITIONS, render_card, original_card)
     land = {}
     if land_snapshot is not None:
-        land, shape = rone_land.summarize(land_snapshot)
+        land = land_for(edition.get("curated_labels"))
         for table, summary in land.items():
             rel = f"data/{table}/current.{ext}"
             (stage / rel).parent.mkdir(parents=True)
-            rone_land.write_parquet(stage / rel, land_snapshot, table, shape)
+            rone_land.write_parquet(stage / rel, land_snapshot, table, shape(), curated=edition.get("curated_labels"))
             files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": summary["rows"],
                           "config": summary["config"], "period_start": summary["period_start"],
                           "period_end": summary["period_end"], "source_table_urls": [summary["source_table_url"]],
                           "retrieved_on_kst": summary["retrieved_on_kst"]})
-    more, shapes = rone_tables.summarize(more_snapshot)
     for table, summary in more.items():
         rel = f"data/{table}/current.{ext}"
         (stage / rel).parent.mkdir(parents=True)
@@ -767,18 +882,6 @@ def render_with_tables(raw, land_raw, tables_raw, stage, card_data_revision=None
     (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA_TABLES, "tables": all_tables}))
     weekly_record("metadata/tables.json", len(all_tables), list(tables))
     files[-1]["source_table_urls"] += extra_urls
-    ids = [release_id, *([land_snapshot["release_id"]] if land_snapshot else []), more_snapshot["release_id"]]
-    combined_id = "+".join(ids)
-    edition = TABLES_CARD_EDITIONS[0]
-    land_args = {"land": land, "land_card": 2} if land else {}
-    args = tables, combined_id, weeks, ext, card_data_revision
-    card_bytes = card(*args, **land_args, tables_more=more, **edition).encode("utf-8")
-    if original_card is not None and card_bytes != original_card:
-        for candidate_edition in TABLES_CARD_EDITIONS[1:]:
-            candidate = card(*args, **land_args, tables_more=more, **candidate_edition).encode("utf-8")
-            if candidate == original_card:
-                edition, card_bytes = candidate_edition, candidate
-                break
     (stage / "README.md").write_bytes(card_bytes)
     weekly_record("README.md", None, list(tables))
     if land_snapshot:
@@ -850,11 +953,17 @@ def render_with_land(raw, land_raw, stage, card_data_revision=None, *, original_
 
     release_id, observed, weeks, tables, by_table = load_snapshot(raw)
     land_snapshot = rone_land.load(land_raw)
-    land, shape = rone_land.summarize(land_snapshot)
     combined_id = f"{release_id}+{land_snapshot['release_id']}"
     ext = "parquet"
     all_rows = [r for rows in by_table.values() for r in rows]
     files = []
+    args = tables, combined_id, weeks, ext, card_data_revision
+    land_for, shape = land_summaries(land_snapshot)
+    # The card needs only metadata, so the edition (and with it the label policy) is fixed before writing data.
+    edition, card_bytes = choose_edition(
+        LAND_CARD_EDITIONS, lambda e: card(*args, land=land_for(e.get("curated_labels")), **e).encode("utf-8"),
+        original_card)
+    land = land_for(edition.get("curated_labels"))
 
     def weekly_record(rel, rows, current_tables):
         files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": rows,
@@ -870,7 +979,7 @@ def render_with_land(raw, land_raw, stage, card_data_revision=None, *, original_
     for table, summary in land.items():
         rel = f"data/{table}/current.{ext}"
         (stage / rel).parent.mkdir(parents=True)
-        rone_land.write_parquet(stage / rel, land_snapshot, table, shape)
+        rone_land.write_parquet(stage / rel, land_snapshot, table, shape(), curated=edition.get("curated_labels"))
         files.append({"path": rel, "sha256": digest((stage / rel).read_bytes()), "rows": summary["rows"],
                       "config": summary["config"], "period_start": summary["period_start"],
                       "period_end": summary["period_end"], "source_table_urls": [summary["source_table_url"]],
@@ -880,15 +989,6 @@ def render_with_land(raw, land_raw, stage, card_data_revision=None, *, original_
     (stage / "metadata/tables.json").write_bytes(json_bytes({"schema_version": SCHEMA_LAND, "tables": all_tables}))
     weekly_record("metadata/tables.json", len(all_tables), list(tables))
     files[-1]["source_table_urls"] += [t["source_table_url"] for t in land.values()]
-    args = tables, combined_id, weeks, ext, card_data_revision
-    edition = LAND_CARD_EDITIONS[0]
-    card_bytes = card(*args, land=land, **edition).encode("utf-8")
-    if original_card is not None and card_bytes != original_card:
-        for candidate_edition in LAND_CARD_EDITIONS[1:]:
-            candidate = card(*args, land=land, **candidate_edition).encode("utf-8")
-            if candidate == original_card:
-                edition, card_bytes = candidate_edition, candidate
-                break
     (stage / "README.md").write_bytes(card_bytes)
     weekly_record("README.md", None, list(tables))
     files[-1].update(monthly_period_start=land_snapshot["months"][0], monthly_period_end=land_snapshot["months"][-1])
