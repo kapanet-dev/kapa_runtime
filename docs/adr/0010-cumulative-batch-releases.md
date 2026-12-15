@@ -210,3 +210,5 @@ gate after bootstrap checks and approval, not automatically. Scheduling waits fo
 bounded real smoke and small Seoul batch verification. Local rollback is a one-step
 pointer toggle; selecting original v1 uses explicit activate if inventory still
 verifies at head. Public current-view rollback remains a separate operation.
+
+> 2026-12-15 update. For current refresh priority and separate historical batches, see the [collection runbook](../RUNBOOK.md). Earlier allocation ratios describe the original design.

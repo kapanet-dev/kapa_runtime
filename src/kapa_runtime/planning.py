@@ -145,7 +145,8 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
 
     A plan contains either current-month first observations and due refreshes,
     or historical work. Refresh can use the full capacity of both services.
-    Within each refresh month, missing then oldest observations go first.
+    Current-month first observations go first, then refreshes by earliest due
+    date. For the same due date, the latest month goes first.
     Once published coverage has no due refresh work, audit takes up to its
     configured share and historical gaps use the remaining capacity.
     Audit rotates by oldest observation date and skips today's observations.
@@ -188,17 +189,17 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
               and current - 12 <= start == end < current)
     share = budget.lane_capacity(20) if legacy else capacity
     refresh = []
-    for month in range(end, max(start, current - 12) - 1, -1):
+    for month in range(max(start, current - 12), end + 1):
         ym = _ym(month)
-        # Stable sort keeps the region tie-break only for equal observation dates.
-        oldest_codes = sorted(ordered_codes, key=lambda code: (
-            (code, ym) in observed, observed.get((code, ym), date.min)))
-        for code in oldest_codes:
+        for code in ordered_codes:
             stamp = observed.get((code, ym))
             due = day if legacy and stamp is None else refresh_due_on(ym, stamp, day)
             if due is not None and due <= day:
-                refresh.append((code, ym))
-    items = [PlannedPair(*pair, "refresh") for pair in refresh[:share]]
+                priority = (stamp is not None, due, -month, stamp or date.min)
+                refresh.append((priority, (code, ym)))
+    # Retain the region order when all refresh priorities match.
+    refresh.sort(key=lambda candidate: candidate[0])
+    items = [PlannedPair(*pair, "refresh") for _, pair in refresh[:share]]
     if legacy:
         ym = _ym(start)
         selected = {item.lawd_code for item in items}

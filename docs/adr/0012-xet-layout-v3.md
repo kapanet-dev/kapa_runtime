@@ -740,3 +740,5 @@ ledger, snapshot, credentials or durable cache. A synthetic >256-MiB canonical
 current-view fixture measures peak process-RSS growth in a separate verifier
 process; this is a bounded-file regression, not a production nationwide throughput
 or hostile concurrent-writer guarantee. See RUNBOOK for exact local preview writes.
+
+> 2026-12-15 update. For current refresh priority and separate historical batches, see the [collection runbook](../RUNBOOK.md). Earlier allocation ratios describe the original design.

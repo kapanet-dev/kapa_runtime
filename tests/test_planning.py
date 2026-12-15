@@ -89,6 +89,31 @@ def test_refresh_full_registry_rotation(initial_observation):
     assert seen == {(code, "202611") for code in codes}
 
 
+def test_previous_month_refreshes_under_daily_nationwide_load():
+    table = json.loads(files("kapa_runtime.registry").joinpath("lawd_codes.json").read_text(encoding="utf-8"))
+    codes = [row["code"] for row in table["codes"]]
+    assert len(codes) == 269
+    previous = {(code, "202610") for code in codes}
+    coverage = dict.fromkeys(previous, date(2026, 10, 25))
+    start = date(2026, 11, 1)
+
+    for offset in range(35):
+        day = start + timedelta(days=offset)
+        current = day.strftime("%Y%m")
+        missing = {(code, current) for code in codes if (code, current) not in coverage}
+        plan = plan_day(codes, today=day, coverage=coverage)
+        assert len(plan.items) == plan.pair_capacity == 60
+        assert {item.lane for item in plan.items} == {"refresh"}
+        first_observations = plan.items[:min(len(missing), 60)]
+        assert all(item.pair in missing for item in first_observations)
+        coverage.update({item.pair: day for item in plan.items})
+
+        if offset == 4:
+            assert all((code, current) in coverage for code in codes)
+        if offset == 8:
+            assert all(coverage[pair] >= start for pair in previous)
+
+
 def test_audit_full_rotation_with_varying_budget():
     codes = [f"{11001 + n:05d}" for n in range(269)]
     coverage = {(code, "201101"): date(2020, 1, 1) for code in codes}
@@ -122,6 +147,21 @@ def test_refresh_missing_then_oldest_with_varying_budget():
         seen.update(refresh)
         coverage.update({pair: day for pair in refresh})
     assert len(seen) == len(codes)
+
+
+def test_refresh_orders_by_due_date_then_newest_month():
+    code = "11110"
+    coverage = {
+        (code, "202611"): date(2026, 11, 10),  # Due November 11.
+        (code, "202610"): date(2026, 11, 4),   # Due November 11.
+        (code, "202609"): date(2026, 11, 3),   # Due November 10.
+        (code, "202607"): date(2026, 10, 12),  # Due November 12.
+    }
+    plan = plan_day([code, "11140"], today=TODAY, coverage=coverage)
+    assert [item.pair for item in plan.items] == [
+        ("11140", "202611"), (code, "202609"), (code, "202611"), (code, "202610"), (code, "202607"),
+    ]
+    assert {item.lane for item in plan.items} == {"refresh"}
 
 
 @pytest.mark.parametrize("ym,observed,today,expected", [
