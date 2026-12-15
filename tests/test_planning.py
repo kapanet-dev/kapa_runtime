@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
-from kapa_runtime.planning import Budget, ServiceRange, plan_day, refresh_due_on
+from kapa_runtime.planning import Budget, DailyPlan, PlannedPair, ServiceRange, plan_day, refresh_due_on
 
 TODAY = date(2026, 11, 12)
 
@@ -18,21 +19,22 @@ TODAY = date(2026, 11, 12)
 def test_budget_and_cap():
     budget = Budget()
     assert budget.pair_capacity == 9000 // 150 == 60
-    assert [budget.lane_capacity(p) for p in (20, 5, 75)] == [12, 3, 45]
-    plan = plan_day(["11110", "26110"], today=TODAY, coverage={})
+    assert budget.lane_capacity(budget.audit_percent) == 3
+    codes = [f"{26001 + n:05d}" for n in range(61)]
+    plan = plan_day(codes, today=TODAY, coverage={})
     assert len(plan.items) == 60
     assert plan.reserved_requests_per_service == 9000
-    assert plan.refresh_share == 12
-    assert plan.refresh_due == 26
-    assert plan.refresh_sla_shortfall == 14
+    assert plan.refresh_share == 60
+    assert plan.refresh_due == 61
+    assert plan.refresh_sla_shortfall == 1
     assert len({item.pair for item in plan.items}) == 60
-    # Empty audit donates its three unused slots to backfill.
-    assert sum(item.lane == "backfill" for item in plan.items) == 48
-    asymmetric = plan_day(["11110"], today=TODAY, coverage={},
-                          budget=Budget(sale_requests=9000, rent_requests=1499))
+    assert {(item.lane, item.deal_ymd) for item in plan.items} == {("refresh", "202611")}
+    asymmetric = plan_day(codes, today=TODAY, coverage={},
+                          budget=Budget(sale_requests=9000, rent_requests=89,
+                                        requests_per_pair=150, rent_requests_per_pair=9))
     assert len(asymmetric.items) == 9
     assert asymmetric.reserved_requests_per_service == 1350
-    assert len(plan_day(["11110"], today=TODAY, coverage={},
+    assert len(plan_day(codes, today=TODAY, coverage={},
                         budget=Budget(batch_cap=4)).items) == 4
 
 
@@ -43,25 +45,25 @@ def test_order_rotation_and_determinism():
     reordered = plan_day(reversed(codes), today=TODAY, coverage=dict(reversed(list(coverage.items()))))
     assert result == reordered
     lanes = [item.lane for item in result.items]
-    assert lanes == sorted(lanes, key=["refresh", "audit", "backfill"].index)
+    assert lanes == ["refresh"] * len(codes)
     first = [item for item in result.items if item.deal_ymd == "202611" and item.lane == "refresh"]
     assert [item.lawd_code for item in first] == sorted(codes)
     # Without successful observations there is no cursor advancement.
     tomorrow = plan_day(codes, today=date(2026, 11, 13), coverage=coverage)
     assert tomorrow.items == result.items
-    backfill = [item.pair for item in result.items if item.lane == "backfill"]
-    assert backfill == sorted(backfill, key=lambda p: (-int(p[1]), p[0]))
 
 
 def test_audit_rotates_and_skips_todays_observations():
     coverage = {("11110", f"2011{month:02d}"): date(2020, 1, 1) for month in range(1, 13)}
+    coverage["11110", "202611"] = TODAY
     first = plan_day(["11110"], today=TODAY, coverage=coverage)
     audits = [item.pair for item in first.items if item.lane == "audit"]
     assert len(audits) == 3
     coverage.update({pair: TODAY for pair in audits})
+    assert not set(audits) & {i.pair for i in plan_day(["11110"], today=TODAY, coverage=coverage).items}
+    coverage["11110", "202611"] = date(2026, 11, 13)
     second = plan_day(["11110"], today=date(2026, 11, 13), coverage=coverage)
     assert not set(audits) & {item.pair for item in second.items if item.lane == "audit"}
-    assert not set(audits) & {i.pair for i in plan_day(["11110"], today=TODAY, coverage=coverage).items}
 
 
 @pytest.mark.parametrize("initial_observation", [None, date(2026, 10, 1)])
@@ -73,15 +75,15 @@ def test_refresh_full_registry_rotation(initial_observation):
     coverage = {} if initial_observation is None else {
         (code, "202611"): initial_observation for code in codes}
     seen = set()
-    for offset in range((len(codes) + 11) // 12):
+    for offset in range((len(codes) + 59) // 60):
         day = start + timedelta(days=offset)
         plan = plan_day(codes, today=day, coverage=coverage)
         assert plan == plan_day(reversed(codes), today=day,
                                 coverage=dict(reversed(list(coverage.items()))))
         refresh = {item.pair for item in plan.items if item.lane == "refresh"}
-        assert len(refresh) == 12
+        assert len(refresh) == 60
         assert all(ym == "202611" for _, ym in refresh)
-        assert len(refresh - seen) == min(12, len(codes) - len(seen))
+        assert len(refresh - seen) == min(60, len(codes) - len(seen))
         seen.update(refresh)
         coverage.update({pair: day for pair in refresh})
     assert seen == {(code, "202611") for code in codes}
@@ -91,16 +93,17 @@ def test_audit_full_rotation_with_varying_budget():
     codes = [f"{11001 + n:05d}" for n in range(269)]
     coverage = {(code, "201101"): date(2020, 1, 1) for code in codes}
     seen = set()
-    offset = 0
-    while len(seen) < len(codes):
+    for offset in range(len(codes)):
         day = TODAY + timedelta(days=offset)
         budget = Budget(sale_requests=9000 if offset % 2 else 6000)
-        plan = plan_day(codes, today=day, coverage=coverage, budget=budget)
+        history = ServiceRange("201101", "201101")
+        plan = plan_day(codes, today=day, coverage=coverage, budget=budget, sale=history, rent=history)
         audits = {item.pair for item in plan.items if item.lane == "audit"}
         assert len(audits - seen) == min(budget.lane_capacity(5), len(codes) - len(seen))
         seen.update(audits)
         coverage.update({pair: day for pair in audits})
-        offset += 1
+        if len(seen) == len(codes):
+            break
     assert seen == {(code, "201101") for code in codes}
 
 
@@ -114,7 +117,7 @@ def test_refresh_missing_then_oldest_with_varying_budget():
                         budget=Budget(sale_requests=requests))
         refresh = [item.pair for item in plan.items if item.lane == "refresh"]
         if offset == 0:
-            assert refresh == [(code, "202611") for code in codes[20:24]]
+            assert refresh == [(code, "202611") for code in codes[20:] + codes[:10]]
         assert len(set(refresh) - seen) == min(len(refresh), len(codes) - len(seen))
         seen.update(refresh)
         coverage.update({pair: day for pair in refresh})
@@ -128,7 +131,8 @@ def test_refresh_missing_then_oldest_with_varying_budget():
     ("202609", date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 31)),
     ("202610", date(2027, 1, 31), date(2027, 2, 1), date(2027, 2, 28)),
     ("202310", date(2024, 1, 31), date(2024, 2, 1), date(2024, 2, 29)),
-    ("202601", None, date(2027, 1, 1), date(2027, 1, 1)),
+    ("202701", None, date(2027, 1, 1), date(2027, 1, 1)),
+    ("202601", None, date(2027, 1, 1), None),
     ("202512", None, date(2027, 1, 1), None),
     ("202702", None, date(2027, 1, 1), None),
 ])
@@ -145,17 +149,90 @@ def test_weekly_due_inclusive_and_seoul_timezone():
     assert due.day == date(2027, 1, 1)
 
 
-def test_seoul_full_history_before_nationwide_transition():
-    budget = Budget(refresh_percent=0, audit_percent=0, backfill_percent=100)
-    result = plan_day(["26110", "11140", "11110"], today=date(2011, 2, 1), coverage={}, budget=budget)
-    assert [i.pair for i in result.items] == [
-        ("11110", "201102"), ("11140", "201102"),
-        ("11110", "201101"), ("11140", "201101"),
-        ("26110", "201102"), ("26110", "201101"),
+def test_history_waits_for_published_refresh_and_uses_remaining_budget():
+    codes = ["26110", "11140", "11110"]
+    coverage = {("11110", "202610"): date(2026, 11, 5)}
+    plan = plan_day(codes, today=TODAY, coverage=coverage)
+    assert [item.pair for item in plan.items] == [
+        ("11110", "202611"), ("11140", "202611"), ("26110", "202611"), ("11110", "202610"),
     ]
-    covered = {item.pair: date(2011, 2, 1) for item in result.items[:4]}
-    transition = plan_day(["11140", "26110", "11110"], today=date(2011, 2, 1), coverage=covered, budget=budget)
-    assert [i.pair for i in transition.items] == [("26110", "201102"), ("26110", "201101")]
+    assert {item.lane for item in plan.items} == {"refresh"}
+    assert plan_day(codes, today=TODAY, coverage=coverage) == plan
+
+    published = coverage | {item.pair: TODAY for item in plan.items}
+    remaining = Budget(sale_requests=1650, rent_requests=899)
+    history = plan_day(codes, today=TODAY, coverage=published, budget=remaining)
+    assert [item.pair for item in history.items] == [
+        ("11140", "202610"), ("26110", "202610"),
+        ("11110", "202609"), ("11140", "202609"), ("26110", "202609"),
+    ]
+    assert {item.lane for item in history.items} == {"backfill"}
+    assert history.refresh_due == history.refresh_sla_shortfall == 0
+
+
+@pytest.mark.parametrize("remaining", [0, 5, 6])
+def test_accumulation_plans_history_only_with_joint_headroom(tmp_path, monkeypatch, remaining):
+    from kapa_runtime import accumulation
+    from kapa_runtime.storage.state import StateStore
+
+    code = "26110"
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(accumulation, "lawd_reference", lambda _: ([{"code": code, "active": True}], "test"))
+    sale, rent = accumulation.SERVICES
+    policy = {"services": {sale: {"max_requests": 3}, rent: {"max_requests": 6}}}
+    settings = SimpleNamespace(exclude_parent_city_aggregates=True)
+    parent = {
+        "schema_version": "kapa-runtime-release/3", "current_files": [], "selection_files": [],
+        "selected_partitions": [],
+    }
+    with StateStore(tmp_path / "state.sqlite") as store:
+        store.migrate_jobs()
+        store.record_run("rent-spent", service_id=rent, quota_day=TODAY.isoformat(),
+                         reserved_requests=9000 - remaining)
+        fresh, budget, _ = accumulation._plan(settings, store, parent, policy, lambda: now)
+        assert [(item.pair, item.lane) for item in fresh.items] == [((code, "202611"), "refresh")]
+        assert budget.pair_capacity == remaining // 6
+
+        parent["selected_partitions"] = [
+            {"lawd_code": code, "deal_ymd": "202611", "service_id": service, "fetched_at": now.isoformat()}
+            for service in (sale, rent)
+        ]
+        history, _, _ = accumulation._plan(settings, store, parent, policy, lambda: now)
+        expected = [((code, "202610"), "backfill")] if remaining == 6 else []
+        assert [(item.pair, item.lane) for item in history.items] == expected
+        assert store.reserved_requests(rent, TODAY.isoformat()) == 9000 - remaining
+
+
+def test_legacy_single_past_month_freeze_matches_existing_plan(tmp_path, monkeypatch):
+    from kapa_runtime import accumulation
+    from kapa_runtime.storage.state import StateStore
+
+    code = "11110"
+    month = "202610"
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(accumulation, "lawd_reference", lambda _: ([{"code": code, "active": True}], "test"))
+    policy = {
+        "services": {service: {"max_requests": 3} for service in accumulation.SERVICES},
+        "accumulation_scope": {"lawd_codes": [code], "start": month, "end": month, "batch_cap": 1},
+    }
+    settings = SimpleNamespace(exclude_parent_city_aggregates=True)
+    parent = {"schema_version": "kapa-runtime-release/2", "selected_partitions": []}
+    with StateStore(tmp_path / "state.sqlite") as store:
+        store.migrate_jobs()
+        plan, _, _ = accumulation._plan(settings, store, parent, policy, lambda: now)
+        assert plan == DailyPlan(TODAY, (PlannedPair(code, month, "refresh"),), 1, 1, 1, 0, 3, month, month)
+
+        sale = accumulation.SERVICES[0]
+        store.record_run("sale-spent", service_id=sale, quota_day=TODAY.isoformat(), reserved_requests=9000)
+        # Both a missing pair and an observed overdue past pair must wait for quota.
+        assert not accumulation._plan(settings, store, parent, policy, lambda: now)[0].items
+        parent["selected_partitions"] = [
+            {"lawd_code": code, "deal_ymd": month, "service_id": service, "fetched_at": "2026-11-05T12:00:00+09:00"}
+            for service in accumulation.SERVICES
+        ]
+        due, _, _ = accumulation._plan(settings, store, parent, policy, lambda: now)
+        assert due.refresh_due == due.refresh_sla_shortfall == 1
+        assert not due.items
 
 
 def test_overlapping_period_and_empty_intersection():
@@ -172,8 +249,8 @@ def test_empty_and_complete_coverage():
     assert not plan_day([{"code": "11110", "active": False}], today=TODAY, coverage={}).items
     kwargs = dict(lawd_codes=["11110"], today=TODAY, sale=ServiceRange("202610"), rent=ServiceRange("202610"))
     empty = plan_day(**kwargs, coverage={})
-    assert {item.pair for item in empty.items} == {("11110", "202610"), ("11110", "202611")}
-    complete = plan_day(**kwargs, coverage={item.pair: TODAY for item in empty.items})
+    assert [item.pair for item in empty.items] == [("11110", "202611")]
+    complete = plan_day(**kwargs, coverage={("11110", "202610"): TODAY, ("11110", "202611"): TODAY})
     assert not complete.items
     assert complete.refresh_due == 0
     assert not plan_day(**kwargs, coverage={}, budget=Budget(sale_requests=0)).items
@@ -181,7 +258,7 @@ def test_empty_and_complete_coverage():
 
 @pytest.mark.parametrize("kwargs", [
     {"requests_per_pair": 151}, {"requests_per_pair": 4}, {"batch_cap": 61},
-    {"refresh_percent": 21}, {"rent_requests": -1}, {"sale_requests": True},
+    {"audit_percent": 101}, {"rent_requests": -1}, {"sale_requests": True},
 ])
 def test_invalid_budget(kwargs):
     with pytest.raises(ValueError):

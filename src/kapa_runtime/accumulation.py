@@ -157,11 +157,17 @@ def _plan(settings, store, resolved, policy, clock):
             p._require(start <= end, "accumulation_scope_empty_service_range")
             ranges[service] = ServiceRange(start, end)
     coverage = _coverage(resolved, store)
-    plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage, budget=budget, **ranges)
-    if not plan.items and budget.pair_capacity == 0:
-        # Persist real work, not an empty terminal job, so tomorrow can resume it.
-        plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage,
-                        budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
+    today = datetime.fromisoformat(day).date()
+    legacy_fixed_month = (resolved.get('schema_version') == 'kapa-runtime-release/2'
+                          and scope is not None and scope['start'] == scope['end'])
+    plan = plan_day(codes, today=today, coverage=coverage, budget=budget,
+                    legacy_fixed_month=legacy_fixed_month, **ranges)
+    if budget.pair_capacity == 0 and plan.refresh_due:
+        # Only current-month work may be frozen now for tomorrow's quota.
+        candidate = plan_day(codes, today=today, coverage=coverage,
+                             budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
+        if candidate.items[0].deal_ymd == today.strftime("%Y%m"):
+            plan = candidate
     if resolved.get('schema_version') == 'kapa-runtime-release/3':
         from .releases.s_accumulation import admit_pairs, queued_inputs
         queued = queued_inputs(store)
