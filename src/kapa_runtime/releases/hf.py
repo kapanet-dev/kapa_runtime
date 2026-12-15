@@ -1520,8 +1520,12 @@ class _HubWriter:
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None, historical=False,
-               sample_purpose='verify') -> VerificationReport:
-        """Verify a pinned tree; only historical readers may use the renamed ID."""
+               sample_purpose='verify', _capture_verified=None) -> VerificationReport:
+        """Verify a pinned tree; only historical readers may use the renamed ID.
+
+        Captured bytes have passed their individual checks. The caller must
+        discard the captured inventory unless the whole report passes.
+        """
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
         schema_for(m["data_schema_version"])
@@ -1627,6 +1631,9 @@ class _HubWriter:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
         except Exception:
             errors.append("gitattributes_verification_failed")
+        else:
+            if _capture_verified is not None and not errors and digest is not None:
+                _capture_verified('.gitattributes', payload)
         sample_candidates = {entry['path'] for entry in selected
                              if self._same_file(unchanged.get(entry['path'], {}), entry,
                                                 m['data_schema_version'])}
@@ -1658,10 +1665,13 @@ class _HubWriter:
                                          schema_version=owner.get('data_schema_version', 'kapa-runtime-data/2'))
                     if not any(entry["sha256"] == digest and entry["rows"] == rows for entry in retained[name]):
                         errors.append("retained_file_mismatch")
-                    else:
-                        inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
+                        continue
+                    inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
                 except Exception:
                     errors.append("retained_file_verification_failed")
+                else:
+                    if _capture_verified is not None and not errors:
+                        _capture_verified(name, payload)
         from ..storage.s_stream import proof_sources
         def request(entry):
             try:
@@ -1690,9 +1700,12 @@ class _HubWriter:
                     inventory[entry['path']] = (entry['sha256'], m['data_schema_version'])
                     if sources is not None:
                         sources.put(entry['path'], payload)
-                    del payload
                 except Exception:
                     errors.append('file_verification_failed')
+                else:
+                    if _capture_verified is not None and not errors:
+                        _capture_verified(entry['path'], payload)
+                    del payload
             if not errors and sources is not None:
                 try:
                     from .layout_s import verify

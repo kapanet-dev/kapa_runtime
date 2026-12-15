@@ -88,7 +88,26 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
                 if any(same_historical_hf_repo_id(r['repo_id'], writer.repo_id) for r in refs):
                     manifests.append(m)
     cache = settings.cache_dir / 'layout-s-baseline'
+
+    def spool_payload(body):
+        entry = source_spool.put(body)
+        sha = entry['sha256']
+        return fp.FilePayload(source_spool.root / sha, entry['size'], sha)
+
+    def capture(name, body):
+        nonlocal capture_error
+        if capture_error is None:
+            try:
+                payloads[name] = spool_payload(body)
+            except (OSError, ValueError, PublishError) as exc:
+                # A rejected manifest must still allow the next candidate.
+                capture_error = exc.with_traceback(None)
+
+    capture_options = {} if source_spool is None else {'_capture_verified': capture}
     for m in reversed(manifests):
+        # Only the current verification attempt may supply baseline paths.
+        payloads = {}
+        capture_error = None
         candidate = copy.deepcopy(m)
         candidate['hugging_face_revisions'] = [dict(repo_id=writer.repo_id, commit_sha=head)]
         trusted = retained
@@ -101,9 +120,16 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
             trusted = [*retained, *(dict(f, data_schema_version=m['data_schema_version'])
                                     for f in s.inventory(m))]
         report = writer.verify(head, candidate, cache, previous_files=trusted, evidence_store=store,
-                               sample_purpose='baseline')
-        if report.passed:
-            payloads = {}
+                               sample_purpose='baseline', **capture_options)
+        if not report.passed:
+            continue
+        if source_spool is not None:
+            if capture_error is not None:
+                raise capture_error
+            verified = {name: sha for name, sha, _ in report.verified_inventory}
+            p._require(len(verified) == len(report.verified_inventory) and verified.keys() == set(remote)
+                       and fp.hashes(payloads) == verified, 'layout_s_baseline_changed')
+        else:
             versions = {name: version for name, _, version in report.verified_inventory}
             with writer._downloads([(name, head, sha, True, False)
                                     for name, sha, _ in report.verified_inventory], cache) as fetched:
@@ -112,13 +138,9 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
                     body = result()
                     p._require(hashlib.sha256(body).hexdigest() == sha, 'layout_s_baseline_changed')
                     writer._inspect(body, name, schema_version=version)
-                    if source_spool is None:
-                        payloads[name] = body
-                    else:
-                        entry = source_spool.put(body)
-                        payloads[name] = fp.FilePayload(source_spool.root / sha, entry['size'], sha)
-            writer._require_head(head)
-            return payloads, head, retained
+                    payloads[name] = body
+        writer._require_head(head)
+        return payloads, head, retained
     p._require(not manifests and set(remote) <= {'.gitattributes'}, 'layout_s_baseline_unverified')
     payloads = {}
     if '.gitattributes' in remote:
@@ -126,10 +148,18 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
         body = download_bytes(writer.api, writer.repo_id, '.gitattributes', revision=head,
             cache_dir=cache, token=writer._read_token)
         writer._inspect(body, '.gitattributes')
-        store.bind_repository_attributes(writer.repo_id, hashlib.sha256(body).hexdigest())
-        payloads['.gitattributes'] = body
+        digest = hashlib.sha256(body).hexdigest()
+        store.bind_repository_attributes(writer.repo_id, digest)
+        if source_spool is None:
+            payloads['.gitattributes'] = body
+        else:
+            payload = spool_payload(body)
+            p._require(payload.sha256 == digest, 'layout_s_baseline_changed')
+            payloads['.gitattributes'] = payload
     else:
         store.bind_repository_attributes(writer.repo_id, None)
+    if source_spool is not None:
+        writer._require_head(head)
     return payloads, head, retained
 
 
