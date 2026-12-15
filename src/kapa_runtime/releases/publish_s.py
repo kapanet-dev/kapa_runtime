@@ -75,20 +75,16 @@ def _baseline_body(settings, store, writer, *, pinned=None, source_spool=None):
     from .. import pipeline as p
     head, remote = writer._head_tree()
     retained = p._previous_repo_files(settings, store, writer.repo_id)
-    manifests = []
     if pinned is not None:
         manifest, ref = pinned
         p._require(_matches_historical_pin(ref, writer.repo_id, head), 'layout_s_parent_head_changed')
-        manifests.append(manifest)
+        manifests = [manifest]
     else:
-        for row in store.list_releases():
-            if row['state'] in ('published', 'active'):
-                m = p._trusted_published_manifest(settings, store, row['release_id'])
-                refs = m['hugging_face_revisions'] + ([m['staging_revision']] if m.get('staging_revision') else [])
-                if any(same_historical_hf_repo_id(r['repo_id'], writer.repo_id) for r in refs):
-                    manifests.append(m)
+        history = [p._trusted_published_manifest(settings, store, row['release_id'])
+                   for row in store.list_releases() if row['state'] in ('published', 'active')]
+        manifests = p._baseline_candidates(reversed(history), writer.repo_id, head, include_staging=True)
     cache = settings.cache_dir / 'layout-s-baseline'
-    for m in reversed(manifests):
+    for m in manifests:
         candidate = copy.deepcopy(m)
         candidate['hugging_face_revisions'] = [dict(repo_id=writer.repo_id, commit_sha=head)]
         trusted = retained

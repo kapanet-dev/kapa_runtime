@@ -970,6 +970,23 @@ def _restore_public(settings, store, release_id, api, *, failure_code='public_pr
     raise PipelineError(failure_code)
 
 
+def _baseline_candidates(manifests, repo_id, head, *, include_staging=False):
+    """Try exact pins, then renamed pins, then history in the caller's order."""
+    pinned, renamed, fallback = [], [], []
+    for manifest in manifests:
+        refs = manifest['hugging_face_revisions']
+        if include_staging and manifest.get('staging_revision'):
+            refs = [*refs, manifest['staging_revision']]
+        matching = [ref for ref in refs if same_historical_hf_repo_id(ref['repo_id'], repo_id)]
+        if any(ref['repo_id'] == repo_id and ref['commit_sha'] == head for ref in matching):
+            pinned.append(manifest)
+        elif any(ref['commit_sha'] == head for ref in matching):
+            renamed.append(manifest)
+        elif matching:
+            fallback.append(manifest)
+    return pinned + renamed + fallback
+
+
 def _public_restore_inventory(settings, store, publisher):
     payloads = {}
     if settings.active_manifest.exists():
@@ -989,16 +1006,17 @@ def _public_restore_inventory(settings, store, publisher):
             current = _trusted_published_manifest(settings, store, row['release_id'])
         except PipelineError:
             continue
-        if any(same_historical_hf_repo_id(ref['repo_id'], publisher.repo_id) for ref in current['hugging_face_revisions']):
-            trusted.append(current)
-    if not settings.active_manifest.exists() and not trusted:
+        trusted.append(current)
+    candidates = _baseline_candidates(trusted, publisher.repo_id, revision)
+    if not settings.active_manifest.exists() and not candidates:
         _require(set(remote) <= {".gitattributes"}, "public_repo_not_empty_no_restore_target")
     else:
         report = None
-        for current in trusted:
-            current['hugging_face_revisions'] = [{'repo_id': publisher.repo_id, 'commit_sha': revision}]
-            candidate = publisher.verify(revision, current, settings.cache_dir / 'restore-current',
-                previous_files=_previous_repo_files(settings, store, publisher.repo_id), evidence_store=store)
+        retained = _previous_repo_files(settings, store, publisher.repo_id) if candidates else ()
+        for current in candidates:
+            manifest = dict(current, hugging_face_revisions=[{'repo_id': publisher.repo_id, 'commit_sha': revision}])
+            candidate = publisher.verify(revision, manifest, settings.cache_dir / 'restore-current',
+                previous_files=retained, evidence_store=store)
             if candidate.passed:
                 report = candidate
                 break
