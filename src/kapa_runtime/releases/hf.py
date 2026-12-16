@@ -920,6 +920,7 @@ class _HubWriter:
         operations = []
         try:
             _no_links(staging)
+            parent = self._default_head() if not exact_inventory else None
             secrets = list(self.secret_values())
             for name in sorted(allowlist):
                 self._scan_path(name)
@@ -986,9 +987,9 @@ class _HubWriter:
                         payloads[name] = payload
                 return self._replace_files(payloads, expected_parent=parent, payload_versions=payload_versions,
                                           evidence_store=evidence_store, cache_dir=cache_dir)
-            self._private()  # Immediately before every upload, even after ensure.
+            self._require_head(parent)
             result = self.api.create_commit(self.repo_id, operations=operations,
-                                           repo_type="dataset", token=self._token,
+                                           repo_type="dataset", token=self._token, parent_commit=parent,
                                            commit_message="Upload validated release candidate")
             if not isinstance(result.oid, str) or not SHA.fullmatch(result.oid):
                 raise PublishError("Hub did not return a full commit SHA")
@@ -1034,13 +1035,17 @@ class _HubWriter:
         if getattr(info, "sha", None) != expected:
             raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
 
-    def _head_tree(self):
+    def _default_head(self):
         info = self.api.repo_info(self.repo_id, repo_type="dataset", token=self._read_token)
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         sha = getattr(info, "sha", None)
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full default-branch head SHA required")
+        return sha
+
+    def _head_tree(self):
+        sha = self._default_head()
         remote = self._list_files(sha)
         if not isinstance(remote, list) or len(set(remote)) != len(remote):
             raise PublishError("Complete remote inventory required")
