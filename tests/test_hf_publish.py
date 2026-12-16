@@ -88,14 +88,111 @@ def test_ambient_credentials_forbidden(token):
 
 
 def test_private_create_and_allowlisted_only(tmp_path):
-    api = FakeHfApi(exists=False)
+    parent_sha, new_commit_sha = "b" * 40, "c" * 40
+
+    class NewCommitApi(FakeHfApi):
+        def create_commit(self, repo_id, *, operations, parent_commit, **kwargs):
+            assert parent_commit == parent_sha
+            result = super().create_commit(repo_id, operations=operations, parent_commit=parent_commit, **kwargs)
+            result.oid = new_commit_sha
+            return result
+
+    api = NewCommitApi(exists=False)
     publisher = _HubWriter(api, "owner", "data", role="market", secret_values=lambda: [FakeSecret()])
     publisher.ensure_private_repo()
+    api.files = {"existing.json": b"previous"}
     (tmp_path / "data.json").write_bytes(b"{}")
     (tmp_path / "unlisted.json").write_bytes(b"do not upload")
-    assert publisher.upload_candidate(tmp_path, ["data.json"]) == "b" * 40
+    uploaded_sha = publisher.upload_candidate(tmp_path, ["data.json"])
+    assert uploaded_sha == new_commit_sha
+    assert uploaded_sha != parent_sha
     assert len(api.creates) == len(api.commits) == 1
-    assert set(api.files) == {"data.json"}
+    assert api.files == {"data.json": b"{}", "existing.json": b"previous"}
+
+
+@pytest.mark.parametrize(
+    "head_fields",
+    [
+        pytest.param({}, id="missing"),
+        pytest.param({"sha": "b" * 39}, id="abbreviated"),
+        pytest.param({"sha": "z" * 40}, id="non-hex"),
+    ],
+)
+def test_non_exact_candidate_rejects_invalid_parent_sha(tmp_path, head_fields):
+    class InvalidHeadApi(FakeHfApi):
+        def repo_info(self, repo_id, **kwargs):
+            info = super().repo_info(repo_id, **kwargs)
+            return SimpleNamespace(private=info.private, **head_fields)
+
+    api = InvalidHeadApi()
+    api.files = {"data.json": b"previous"}
+    (tmp_path / "data.json").write_bytes(b"{}")
+    writer = _HubWriter(api, "owner", "data", role="market", secret_values=lambda: [FakeSecret()])
+
+    with pytest.raises(PublishError, match="Full default-branch head SHA required"):
+        writer.upload_candidate(tmp_path, ["data.json"])
+
+    assert api.commits == []
+    assert api.files == {"data.json": b"previous"}
+
+
+@pytest.mark.parametrize("window", ["during_scan", "at_commit"])
+def test_non_exact_candidate_rejects_concurrent_head_change(tmp_path, monkeypatch, window):
+    from huggingface_hub.errors import HfHubHTTPError
+    from kapa_runtime.releases import hf
+
+    original_head, competing_head = "b" * 40, "c" * 40
+    requests = []
+
+    class RacingApi(FakeHfApi):
+        head = original_head
+
+        def repo_info(self, repo_id, **kwargs):
+            info = super().repo_info(repo_id, **kwargs)
+            info.sha = self.head
+            return info
+
+        def create_commit(self, repo_id, *, operations, **kwargs):
+            requests.append(kwargs.get("parent_commit"))
+            if window == "at_commit":
+                advance_head()
+            if requests[-1] is not None and requests[-1] != self.head:
+                response = httpx.Response(412, request=httpx.Request("POST", "https://example.invalid/"))
+                raise HfHubHTTPError("upstream conflict details", response=response)
+            return super().create_commit(repo_id, operations=operations, **kwargs)
+
+    api = RacingApi()
+    api.files = {"data.json": b"previous", "keep.json": b"keep"}
+
+    def advance_head():
+        api.head = competing_head
+        api.files["data.json"] = b"competing change"
+
+    if window == "during_scan":
+        original_scan = hf.scan_secret_payload
+
+        def scan(payload, name, secrets, **kwargs):
+            original_scan(payload, name, secrets, **kwargs)
+            if name == "data.json":
+                advance_head()
+
+        monkeypatch.setattr(hf, "scan_secret_payload", scan)
+
+    (tmp_path / "data.json").write_bytes(b"{}")
+    writer = _HubWriter(api, "owner", "data", role="market", secret_values=lambda: [FakeSecret()])
+
+    with pytest.raises(PublishError) as caught:
+        writer.upload_candidate(tmp_path, ["data.json"])
+
+    if window == "during_scan":
+        assert caught.value.reason == "layout_s_foreign_head"
+        assert requests == []
+    else:
+        assert str(caught.value) == "Candidate upload failed"
+        assert requests == [original_head]
+    assert api.head == competing_head
+    assert api.files == {"data.json": b"competing change", "keep.json": b"keep"}
+    assert not api.commits
 
 
 def test_existing_public_and_visibility_flip(tmp_path):
