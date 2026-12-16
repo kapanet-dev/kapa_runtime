@@ -177,8 +177,7 @@ def _plan(settings, store, resolved, policy, clock):
             items = tuple(PlannedPair(**item['pair']) for item in queued)
             return replace(plan, items=items, reserved_requests_per_service=0,
                            refresh_sla_shortfall=plan.refresh_due), budget, reference
-        ordered = sorted(plan.items, key=lambda item: item.deal_ymd, reverse=True)
-        accepted, deferred = admit_pairs(ordered, resolved)
+        accepted, deferred = admit_pairs(plan.items, resolved)
         from .planning import refresh_due_on
         due = sum((when := refresh_due_on(item.deal_ymd, coverage.get(item.pair), plan.day))
                   is not None and when <= plan.day for item in accepted)

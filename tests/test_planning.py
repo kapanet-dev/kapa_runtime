@@ -243,6 +243,41 @@ def test_accumulation_plans_history_only_with_joint_headroom(tmp_path, monkeypat
         assert store.reserved_requests(rent, TODAY.isoformat()) == 9000 - remaining
 
 
+def test_s_admission_preserves_refresh_due_date_priority(tmp_path, monkeypatch):
+    from kapa_runtime import accumulation
+    from kapa_runtime.storage.state import StateStore
+
+    codes = [str(code) for code in range(11101, 11131)]
+    monkeypatch.setattr(accumulation, "lawd_reference",
+                        lambda _: ([{"code": code, "active": True} for code in codes], "test"))
+    settings = SimpleNamespace(exclude_parent_city_aggregates=True)
+    policy = {"services": {service: {"max_requests": 150} for service in accumulation.SERVICES}}
+    parent = {
+        "schema_version": "kapa-runtime-release/3",
+        "current_files": [],
+        "selection_files": [],
+        "selected_partitions": [
+            {"lawd_code": code, "deal_ymd": month, "service_id": service, "fetched_at": stamp}
+            for month, stamp in [("202610", "2026-11-01T12:00:00+09:00"),
+                                 ("202611", "2026-11-11T12:00:00+09:00")]
+            for code in codes
+            for service in accumulation.SERVICES
+        ],
+    }
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    with StateStore(tmp_path / "state.sqlite") as store:
+        store.migrate_jobs()
+        plan, _, _ = accumulation._plan(settings, store, parent, policy, lambda: now)
+
+    assert plan.items == tuple(PlannedPair(code, "202610", "refresh") for code in codes) + tuple(
+        PlannedPair(code, "202611", "refresh") for code in codes[:9]
+    )
+    assert plan.deferred_pairs == tuple(PlannedPair(code, "202611", "refresh") for code in codes[9:])
+    assert plan.refresh_due == 60
+    assert plan.refresh_sla_shortfall == 21
+    assert plan.reserved_requests_per_service == 39 * 150
+
+
 def test_legacy_single_past_month_freeze_matches_existing_plan(tmp_path, monkeypatch):
     from kapa_runtime import accumulation
     from kapa_runtime.storage.state import StateStore
