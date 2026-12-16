@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`509303ec7dd3511468d57edf47bd43ec9a50d50f` (local tag `t4-baseline/509303e`) with uv 0.11.14, managed CPython
+`3b2225cfc92e37fcbe298e52e4db40155b99faa8` (local tag `t4-baseline/3b2225c`) with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -76,6 +76,21 @@ the checked-in package. A failing head comparison by itself is not a reason
 to update it.
 
 ## Regeneration record
+
+- 2026-12-15 KST, baseline `509303e` → `3b2225c`. Control `415a46c`
+  reproduced all nine prior snapshots. The pinned parent search and verified
+  spool reuse preserve Hub commits, operations, tags, provider requests,
+  state and checkpoint digests across all snapshots. In `v2-batch-active`
+  the replay saves 5 Hub calls (2 downloads) and 14 SQL statements.
+  In `s-interrupted` it saves 62 Hub calls net (12 downloads, 6 repo
+  lookups and 44 path lookups, with different path groupings) and 24 SQL
+  statements. Removed SQL consists of reads and redundant repository evidence
+  inserts. In `s-interrupted` and `s-active`, only local
+  `cache/layout-s-baseline/` files differ (5 added and 2 replaced in each,
+  all hashes already present in that snapshot). Other snapshot fields and
+  provenance inputs are unchanged apart from the baseline and harness hashes.
+  Old seal `b1e2697a68dc5cc24eb7e7efc68779b4642c5a7dbf158231a7a7bda125fa3564`,
+  new seal `87bd7ecb3a5d818d4efbd8240eaa5206155af5a308d14be7817ee1751131a74c`.
 
 - 2026-12-10, baseline `c5be738` → `cf399f1`: the job binding policy digest now
   excludes `fixture_evidence` (evidence updates must not strand in-flight jobs).

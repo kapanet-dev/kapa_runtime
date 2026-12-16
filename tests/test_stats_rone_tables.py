@@ -413,7 +413,107 @@ def test_budget_limited_runs_stop_cleanly_and_finish_identically(tmp_path):
         collect(tmp_path, fake2, name="tiny", cap=3)
 
 
-def test_rebased_index_on_resume_restarts_that_table_only(tmp_path):
+@pytest.mark.parametrize("damage_metadata", [False, True])
+def test_resume_refresh_keeps_calls_and_verification_without_unchanged_writes(tmp_path, monkeypatch, damage_metadata):
+    collect(tmp_path, name="reference")
+    fake = FakeRone()
+    fake.kill_at = 6  # Three metadata calls and the first two-page data unit are checkpointed.
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    journal = tmp_path / ".tables.partial" / "journal.json"
+    original = journal.read_bytes()
+    if damage_metadata:
+        (journal.parent / "pages" / f"{IDX}-meta-001.json").write_bytes(b"damaged")
+    fake.kill_at = None
+    fake.calls.clear()
+
+    writes, journal_serializations, progress_serializations, replayed = [], [], [], []
+    write, serialize, load_page = c.atomic_write, c.json_bytes, c.load_page
+
+    def track_write(path, payload):
+        writes.append(path.name)
+        write(path, payload)
+
+    def track_serialization(value):
+        if "scope" in value:
+            journal_serializations.append(len(value["units"]))
+        if "request" in value and "pages" in value:
+            progress_serializations.append(value["request"])
+        return serialize(value)
+
+    def track_replay(stage, name, *args):
+        replayed.append(name)
+        return load_page(stage, name, *args)
+
+    monkeypatch.setattr(c, "atomic_write", track_write)
+    monkeypatch.setattr(c, "json_bytes", track_serialization)
+    monkeypatch.setattr(rt, "json_bytes", track_serialization)
+    monkeypatch.setattr(c, "load_page", track_replay)
+
+    with pytest.raises(c.Invalid, match="too small"):
+        collect(tmp_path, fake, cap=3)
+    assert [(service, q["STATBL_ID"]) for service, q in fake.calls] == [
+        (c.META, table) for table in SPECS
+    ]
+    assert replayed == [f"{IDX}-MM202509-001.json", f"{IDX}-MM202509-002.json"]
+    # Previously each live refresh wrote its page and serialized/wrote the entire journal.
+    assert writes == ([f"{IDX}-meta-001.json"] if damage_metadata else [])
+    assert journal_serializations == progress_serializations == []
+    assert journal.read_bytes() == original
+
+    fake.calls.clear()
+    writes.clear()
+    _, result = collect(tmp_path, fake)
+    assert result["complete"] and tree(tmp_path / "tables") == tree(tmp_path / "reference")
+    assert result["requests"] == expected_calls() - 2
+    remaining_units = sum(len(rt.units(table, UNIT_ROWS)) for table in SPECS) - 1
+    assert writes.count("journal.json") == len(journal_serializations) == remaining_units
+    assert all(f"{table}-meta-001.json" not in writes for table in SPECS)
+    assert len(writes) == result["requests"] - len(SPECS) + remaining_units
+
+
+def test_resume_rechecks_exact_projection_even_when_page_matches_journal_hash(tmp_path):
+    fake = FakeRone()
+    fake.kill_at = 6
+    with pytest.raises(Killed):
+        collect(tmp_path, fake)
+    journal_path = tmp_path / ".tables.partial" / "journal.json"
+    journal = json.loads(journal_path.read_bytes())
+    ref = journal["units"][f"{IDX}-MM202509"]["pages"][0]
+    page = journal_path.parent / "pages" / ref["name"]
+    original = page.read_bytes()
+    altered = b" " + original
+    page.write_bytes(altered)
+    ref["sha256"] = sha256(altered).hexdigest()
+    journal_path.write_bytes(c.json_bytes(journal))
+
+    fake.kill_at = None
+    fake.calls.clear()
+    _, result = collect(tmp_path, fake)
+    assert result["complete"]
+    assert fake.unit_calls()[:2] == [(IDX, "MM", "202509", "1"), (IDX, "MM", "202509", "2")]
+    assert (tmp_path / "tables" / ref["name"]).read_bytes() == original
+
+
+def test_projection_encodes_field_names_once_and_preserves_numeric_tokens(monkeypatch):
+    rows = [{"label": '한글 "\n', "value": c.NumberToken("-0")},
+            {"label": None, "value": c.NumberToken("1.2300e+05")},
+            {"label": "%", "value": 23}]
+    calls = []
+    encode_string = json.encoder.encode_basestring
+
+    def track_string(value):
+        calls.append(value)
+        return encode_string(value)
+
+    monkeypatch.setattr(json.encoder, "encode_basestring", track_string)
+    payload = c.encode_payload(c.DATA, 3, rows, ("label", "value"), ("label",))
+    assert payload.endswith(r'{"row":[{"label":"한글 \"\n","value":-0},{"label":null,"value":1.2300e+05},'
+                            '{"label":"%","value":23}]}]}\n')
+    assert calls.count("label") == calls.count("value") == 1  # Previously three per field.
+
+
+def test_rebased_index_on_resume_restarts_that_table_only(tmp_path, monkeypatch):
     fake = FakeRone()
     idx_calls = 3 + sum(-(-len(p) * 3 // 4) for _, _, p in rt.units(IDX, UNIT_ROWS))
     fake.kill_at = idx_calls + 3  # inside the rate table, after the index table finished
@@ -434,6 +534,22 @@ def test_rebased_index_on_resume_restarts_that_table_only(tmp_path):
     assert f"{IDX}-MM202509" in journal_units(tmp_path, "rebase")
     fake.kill_at = None
     fake.header[IDX] = "기준시점 : 2027.01.=100.0"
+    before = journal_units(tmp_path, "rebase")
+    write = c.atomic_write
+
+    def interrupt_metadata_commit(path, payload):
+        if path.name == "journal.json":
+            units = json.loads(payload)["units"]
+            assert units[f"{IDX}-meta"] != before[f"{IDX}-meta"]
+            assert f"{IDX}-MM202509" not in units
+            raise Killed()  # New page is on disk, but its checkpoint has yet to replace the old one.
+        write(path, payload)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(c, "atomic_write", interrupt_metadata_commit)
+        with pytest.raises(Killed):
+            collect(tmp_path, fake, name="rebase")
+    assert journal_units(tmp_path, "rebase") == before
     done = len(fake.calls)
     _, result = collect(tmp_path, fake, name="rebase")
     starts = sorted(q["START_WRTTIME"] for s, q in fake.calls[done:]
