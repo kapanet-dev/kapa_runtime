@@ -37,7 +37,7 @@ if __name__ != '__main__' or WORKER:
     from kapa_runtime.storage import state
 
 GOLDEN = ROOT / 'tests/fixtures/t4/golden.json'
-BASELINE = '509303ec7dd3511468d57edf47bd43ec9a50d50f'
+BASELINE = '3b2225cfc92e37fcbe298e52e4db40155b99faa8'
 REVISION = 'a' * 40
 VERSION = 't4-apartment-replay/3'
 NOW = datetime.fromisoformat('2026-11-12T12:00:00+09:00')

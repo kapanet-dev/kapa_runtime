@@ -364,18 +364,21 @@ def meta_rows(rows, table):
 
 def identity(row, table, cycle, periods):
     """(item, group, class, frozen period code) of a row inside the requested table/cycle/periods."""
-    spec = TABLE_SPECS[table]
     require(row.get("STATBL_ID") == table and row.get("DTACYCLE_CD") == cycle,
             "R-ONE row outside requested table/cycle/period")
     period = frozen_period(cycle, row.get("WRTTIME_IDTFR_ID"))
     require(period in periods, "R-ONE row outside requested table/cycle/period")
+    return (*_axis_ids(row, TABLE_SPECS[table]), period)
+
+
+def _axis_ids(row, spec):
     if spec["grp_count"]:
         group = safe_id(row.get("GRP_ID"))
     else:
         require(row.get("GRP_ID") in (None, "") and all(row.get(f) in (None, "") for f in ("GRP_NM", "GRP_FULLNM")),
                 "Unexpected group dimension")
         group = ""
-    return safe_id(row.get("ITM_ID")), group, safe_id(row.get("CLS_ID")), period
+    return safe_id(row.get("ITM_ID")), group, safe_id(row.get("CLS_ID"))
 
 
 def label_fields(spec):
@@ -391,16 +394,18 @@ def table_payload(service, count, rows, table):
             validate_meta(row, table)
         return encode_payload(service, count, rows, META_FIELDS, ("UI_NM", "RPSTUI_NM"))
     require(service == DATA, "Unexpected R-ONE service")
-    labels = label_fields(spec)
+    labels = [(name, False) for name in ("ITM_NM", "ITM_FULLNM", "UI_NM")]
+    labels.extend((name, True) for name in label_fields(spec))
     for row in rows:
         cycle = row.get("DTACYCLE_CD")
         require(cycle in spec["cycles"], "R-ONE row outside the frozen cycles")
         period = frozen_period(cycle, row.get("WRTTIME_IDTFR_ID"))
-        identity(row, table, cycle, [period])
+        require(row.get("STATBL_ID") == table, "R-ONE row outside requested table/cycle/period")
+        _axis_ids(row, spec)
         require(label_matches(cycle, row.get("WRTTIME_DESC"), period), "Invalid or mismatched source period label")
-        for name in ["ITM_NM", "ITM_FULLNM", "UI_NM", *labels]:
+        for name, optional in labels:
             value = row.get(name)
-            require((name in labels and value is None) or (type(value) is str and LABEL.fullmatch(value) is not None),
+            require((optional and value is None) or (type(value) is str and LABEL.fullmatch(value) is not None),
                     "Invalid source classification, item, or unit label")
         require("DTA_VAL" in row, "Missing DTA_VAL field")
         value = row["DTA_VAL"]
@@ -436,7 +441,8 @@ def check_unit(table, cycle, periods, last):
 
 
 def null_labels(rows, spec):
-    return any(row.get(f) is None for row in rows for f in label_fields(spec))
+    fields = label_fields(spec)
+    return any(row.get(f) is None for row in rows for f in fields)
 
 
 # --- collection ---------------------------------------------------------------------------------
@@ -482,11 +488,7 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
     def unit(prefix, service, params, check, **options):
         return journal_unit(journal, journal_path, client, stage, prefix, service, params, check, **options)
 
-    def progress_units():
-        return {name: json_bytes(entry) for name, entry in journal["units"].items()
-                if re.fullmatch(r"[A-Z0-9_]+-(?:(?:MM|QY|HY|YY)[0-9]{6}|classes)", name) is not None}
-
-    before = progress_units()
+    before = journal["units"].copy()  # Entries are replaced as a whole, so keep references.
     snapshots = {}
     try:
         for table, blocks in plans.items():
@@ -508,8 +510,10 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
                 snapshots[table]["classes"] = dictionary_unit(journal, journal_path, client, stage, table,
                                                               label_tags(spec))
     except CapReached:
-        after = progress_units()
-        require(any(before.get(name) != entry for name, entry in after.items()),
+        require(any(before.get(name) is not entry
+                    and re.fullmatch(r"[A-Z0-9_]+-(?:(?:MM|QY|HY|YY)[0-9]{6}|classes)", name) is not None
+                    and (name not in before or json_bytes(before[name]) != json_bytes(entry))
+                    for name, entry in journal["units"].items()),
                 "--max-calls is too small to complete one request unit in this run")
         return {"requests": client.call_count, "complete": False,
                 "remaining_units": sum(name not in journal["units"] for name in expected)}
