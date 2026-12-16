@@ -22,10 +22,11 @@ import pyarrow.parquet as pq
 
 from .manifest import _json, _pairs, _constant, relative_path
 from .manifest_v2 import KEY, SERVICES, key, pair, require, identifier, digest, complete_pairs, ordered
-from ..dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CONTACT, MARKET_USE_LIMITS,
+from ..dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CANCELLATION_RULE,
+                            MARKET_CONTACT, MARKET_USE_LIMITS,
                             MOLIT_TERMS, S_HASH_FIELDS, S_WANT, UNOFFICIAL_EN, UNOFFICIAL_KO, market_cadence_lines,
-                            market_card_link, market_citation_lines, market_front_matter, market_integrity_lines,
-                            market_load_lines, market_related_lines)
+                            market_card_link, market_citation_lines, market_extent_lines, market_front_matter,
+                            market_integrity_lines, market_load_lines, market_related_lines, market_sample_lines)
 from ..storage.parquet import schema_for, decode_record
 
 RELEASE = 'kapa-runtime-release/3'
@@ -864,7 +865,9 @@ def card(m, loader, *, market_repo_id=None):
              'configs:', '- config_name: default', *files, '---',
              f'# {title}', '', UNOFFICIAL_KO, '', UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
-             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.', '',
+             'Parquet으로 정규화한 누적 관측입니다. 정규화한 신고 행 1건이 거래 행 1개에 대응합니다. '
+             '매매 해제가 포함되며 전월세는 보증금과 월세액을 별도 열에 저장합니다. '
+             '원시 응답과 운영 로그는 포함하지 않습니다.', '',
              *MARKET_USE_LIMITS,
              '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
              '', '## 출처와 이용조건', '', MARKET_ATTRIBUTION, '',
@@ -886,8 +889,9 @@ def card(m, loader, *, market_repo_id=None):
     revision = _pinned_revision(snapshot['github_revisions'], 'kapa_runtime') or '미기록'
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
-              '', '## 시작하기', '', *market_load_lines(market_repo_id),
-              '선택된 관측이 모두 0건이면 거래 파일이 없으므로 아래 선택 인덱스에서 범위를 확인하세요.', '',
+              '', '## 시작하기', '', *market_load_lines(market_repo_id, has_rows=bool(rows.total())),
+              *market_sample_lines(market_repo_id, rows.total()),
+              '## 파일 구성', '',
               'Parquet을 직접 읽을 때는 같은 HF 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`current_files[].path`에 명시된 파일만 읽으세요. 기본 `data_files`도 같은 현재 파일 목록을 씁니다. '
               '`data/**/*.parquet` 전체를 읽으면 `data/releases/`의 과거 관측까지 섞여 이중 집계될 수 있습니다.',
@@ -900,6 +904,7 @@ def card(m, loader, *, market_repo_id=None):
               '', '## 이 리비전의 수집 범위', '',
               f'선택된 행은 총 **{rows.total():,}행** '
               f'(매매 {rows[sale]:,}행, 전월세 {rows[rent]:,}행)입니다.', '',
+              *market_extent_lines(months, codes),
               f'| 요청 계약월 | 관측 {region_label} 수 | 매매·전월세 쌍이 모두 있는 {region_label} 수 |',
               '| --- | ---: | ---: |']
     for month, regions in sorted(months.items()):
@@ -909,9 +914,10 @@ def card(m, loader, *, market_repo_id=None):
               '정상 응답으로 0건이 확인된 서비스만 `status: zero`로 기록되며 관측 범위에 포함됩니다. '
               '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.', '',
               '시도별 `manifests/selection/sido=NN.parquet`의 정확한 서비스·지역·요청월별 선택, '
-              '0건, 미수집 상태와 출처는 릴리스 매니페스트의 `selection_files`에서 찾거나 '
-              '런타임의 `get_data_coverage`로 확인하세요.',
-              '', '## 갱신 방식', '',
+              '0건, 미수집 상태와 출처는 릴리스 매니페스트의 `selection_files`에서 찾으세요. '
+              '시군구 코드 앞 두 자리의 인덱스를 읽고 `lawd_code`, `deal_ymd`, `service_id`가 모두 일치하는 행의 '
+              '`status`를 확인합니다. 로컬에 같은 판을 설치했다면 런타임의 `get_data_coverage`에서도 확인할 수 있습니다.',
+              '', '## 거래 관측의 갱신 방식', '',
               '지역·요청월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
               '`data/current/`는 이 선택으로 다시 구성합니다. `data/releases/YYYY/<release_id>.parquet`는 '
@@ -940,7 +946,7 @@ def card(m, loader, *, market_repo_id=None):
               '더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.',
               '- 기본 HF 뷰에는 해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 '
               '집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요. '
-              '이전 관측에 있던 행이 사라졌다는 사실만으로는 취소를 뜻하지 않습니다.',
+              + MARKET_CANCELLATION_RULE,
               '- `provider_record_id`에는 원천이 `aptSeq`를 제공한 경우에만 값이 있습니다. '
               '`fingerprint`와 `record_version_id`는 고유 행 키가 아니며 별개의 원천 행에서도 반복될 수 있습니다. '
               '이 값만으로 일괄 중복 제거하지 마세요.',

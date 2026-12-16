@@ -9,9 +9,11 @@ import tempfile
 from pathlib import Path
 
 from .. import pipeline as p, accumulation as a
+from ..dataset_card import public_market_repo_id
 from ..storage.metadata import read_json
 from ..storage.state import StateStore, _dump
 from .activate import _atomic_write
+from .hf import scan_secret_payload
 from .manifest import GITHUB_ORG, ManifestError, build_manifest, dumps_manifest, manifest_digest, validate_manifest
 from .manifest_v2 import coverage_for_partitions, key
 from .snapshot import check_parent, materialize, published_digest
@@ -153,7 +155,8 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
     imports = sorted(set(import_release or []))
     for rid in imports:
         p._id(rid)
-    p._check_identifiers(p._loaded_secrets(settings), release_id, *imports)
+    secrets = p._loaded_secrets(settings)
+    p._check_identifiers(secrets, release_id, *imports)
     with StateStore(settings.state_db) as store:
         store.migrate_jobs()
         existing = store._connection.execute('SELECT data,state FROM collection_jobs WHERE job_id=?',
@@ -210,11 +213,9 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
                 batch_scope=dict(declared_pairs=pairs), selected_partitions=parts, coverage_shards=[],
                 coverage=coverage_for_partitions(parts, [{k: part[k] for k in
                     ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]))
-            # No wildcard: the default viewer selects only the proven import inventory.
-            card = ('---\nconfigs:\n- config_name: default\n  data_files:\n  - split: train\n    path:\n'
-                    + ''.join('    - ' + json.dumps(name) + '\n' for name in sorted(sources))
-                    + '---\n# Cumulative bootstrap\n\nOriginal observations, not new collection. '
-                    'Partial addresses; legal_verified=false. See manifest for exact coverage.\n').encode()
+            # Render only for a new job. Recovery reuses the exact card in its frozen inputs.
+            card = a._dataset_card(m, None, market_repo_id=public_market_repo_id(settings)).encode('utf-8')
+            scan_secret_payload(card, 'README.md', secrets)
             m['files'] = [dict(path='README.md', sha256=hashlib.sha256(card).hexdigest(), rows=0)]
             m = validate_manifest(m)
             data = dict(kind='bootstrap', explicit_imports=imports, imports=origins,

@@ -144,7 +144,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert parsed.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
     assert parsed.data.size_categories == ['n<1K']
     if not sharded and github_org == GITHUB_ORG:
-        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '29aade882f7f1aecc2da49300e3244cbc526b2c644ba5fca839292402e247cf6'
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '15d931d38c2a731885f6985c8c3494e5f9ef90568fa9e32f123492b30507cc3d'
         # Only the license-scope organization name changed from the KAPA wording.
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
         assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
@@ -158,6 +158,10 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     _, header, body = card.split('---\n', 2)
     assert body.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
     assert all(path in header and path not in body for path in paths)
+    assert '요청 계약월은 **2025-10 ~ 2025-11**' in body
+    assert '거래 행 샘플' in body and 'data.take(3)' in body
+    assert '## 파일 구성' in body
+    assert '서로 다른 시군구 코드(`lawd_code`)는 **2개**' in body
     assert '| 2025-10 | 1 | 1 / 1 |' in body
     assert '| 2025-11 | 2 | 2 / 2 |' in body  # Includes a confirmed zero pair.
     assert '총 **113행** (매매 20행, 전월세 93행)' in body
@@ -178,7 +182,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40,
                  '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
                  '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
-                 '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                 '일일 수집 계획', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
                  'coverage_shards', '## 인용', '> KAPANET-DEV. *서울 아파트 매매·전월세 실거래 관측*(`OWNER/DATASET`',
                  '릴리스 `synthetic-card`', '## 관련 데이터셋',
                  '[kapanet-dev/kapa-market-stats](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',

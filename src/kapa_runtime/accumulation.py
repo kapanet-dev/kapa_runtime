@@ -17,10 +17,12 @@ import httpx
 
 from . import pipeline as p
 from .adapters import molit_rtms as adapter
-from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CONTACT, MARKET_USE_LIMITS,
+from .dataset_card import (LICENSE_METADATA, LICENSE_SCOPE, MARKET_ATTRIBUTION, MARKET_CANCELLATION_RULE,
+                           MARKET_CONTACT, MARKET_USE_LIMITS,
                            MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO, V2_HASH_FIELDS, V2_WANT, market_cadence_lines,
-                           market_card_link, market_citation_lines, market_front_matter, market_integrity_lines,
-                           market_load_lines, market_related_lines, public_market_repo_id)
+                           market_card_link, market_citation_lines, market_extent_lines, market_front_matter,
+                           market_integrity_lines, market_load_lines, market_related_lines, market_sample_lines,
+                           public_market_repo_id)
 from .normalization.rtms import normalize
 from .planning import Budget, PlannedPair, ServiceRange, plan_day
 from .registry import ServiceRegistry
@@ -663,6 +665,8 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     revision = p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime") or "미기록"
     parts = snapshot['selected_partitions']
     paths = sorted(f['path'] for part in parts for f in part['files'])
+    files = (['  data_files:', '  - split: train', '    path:',
+              *('    - ' + json.dumps(path) for path in paths)] if paths else ['  data_files: []'])
     labels = dict(zip(SERVICES, ('매매', '전월세')))
     rows = Counter()
     months = defaultdict(lambda: defaultdict(set))
@@ -680,19 +684,21 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
     quality = snapshot['quality']
     lines = ['---', LICENSE_METADATA,
              'language: [ko]', *market_front_matter(title, rows.total()),
-             'configs:', '- config_name: default', '  data_files:',
-             '  - split: train', '    path:',
-             *('    - ' + json.dumps(path) for path in paths), '---',
+             'configs:', '- config_name: default', *files, '---',
              f'# {title}', '',
              UNOFFICIAL_KO, '',
              UNOFFICIAL_EN, '',
              '국토교통부가 공공데이터포털에서 제공하는 아파트 매매·전월세 신고 자료를 수집해 '
-             'Parquet으로 정규화한 누적 관측입니다. 원시 응답과 운영 로그는 포함하지 않습니다.', '',
+             'Parquet으로 정규화한 누적 관측입니다. 정규화한 신고 행 1건이 거래 행 1개에 대응합니다. '
+             '매매 해제가 포함되며 전월세는 보증금과 월세액을 별도 열에 저장합니다. '
+             '원시 응답과 운영 로그는 포함하지 않습니다.', '',
              *MARKET_USE_LIMITS,
              '## 라이선스', '', LICENSE_SCOPE, MOLIT_TERMS,
              '', '## 출처와 이용조건', '', MARKET_ATTRIBUTION, '',
              '검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.', '']
     lines.extend(market_card_link(market_repo_id))
+    if snapshot['release_kind'] == 'bootstrap':
+        lines += ['이 판은 검증된 이전 관측을 가져와 구성했습니다. 수집시각은 원래 관측의 시각입니다.', '']
     registry = ServiceRegistry.load()
     terms = quality.get('terms_evidence')
     for service, label in labels.items():
@@ -704,7 +710,8 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
         lines.append(f'- {source} — {reviewed}')
     lines += ['', f'`legal_verified={str(quality["legal_verified"]).lower()}`: '
               '이용조건을 검토했다는 기록은 법적 검증이나 개별 이용에 대한 법적 판단이 아닙니다.',
-              '', '## 시작하기', '', *market_load_lines(market_repo_id),
+              '', '## 시작하기', '', *market_load_lines(market_repo_id, has_rows=bool(rows.total())),
+              *market_sample_lines(market_repo_id, rows.total()), '## 파일 구성', '',
               'Parquet을 직접 읽을 때는 같은 리비전의 [릴리스 매니페스트](manifests/release.json)에서 '
               '`selected_partitions[].files[].path`에 나열된 파일만 읽으세요. '
               '`coverage_shards`가 있으면 매니페스트에 명시된 샤드의 선택 목록도 포함하세요. '
@@ -712,15 +719,19 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               '', '## 이 리비전의 수집 범위', '',
               f'선택된 행은 총 **{rows.total():,}행** '
               f'(매매 {rows[SERVICES[0]]:,}행, 전월세 {rows[SERVICES[1]]:,}행)입니다.', '',
-              f'| 계약월 | 관측 {region_label} 수 | 매매·전월세 쌍이 모두 있는 {region_label} 수 |',
+              *market_extent_lines(months, codes),
+              f'| 요청 계약월 | 관측 {region_label} 수 | 매매·전월세 쌍이 모두 있는 {region_label} 수 |',
               '| --- | ---: | ---: |']
     for month, regions in sorted(months.items()):
         paired = sum(services == labels.keys() for services in regions.values())
         lines.append(f'| {month[:4]}-{month[4:]} | {len(regions):,} | {paired:,} / {len(regions):,} |')
     lines += ['', '빠진 구·월은 0건이 아닙니다. 정상 응답으로 0건이 확인된 서비스만 '
               '`status: zero`로 기록되며 관측 범위에 포함됩니다. '
-              '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.',
-              '', '## 갱신 방식', '',
+              '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.', '',
+              '정확한 지역·월·서비스 조합은 루트와 `coverage_shards`의 `selected_partitions`에서 '
+              '`lawd_code`, `deal_ymd`, `service_id`로 찾습니다. 선택 항목의 `status`와 `rows`를 확인하세요. '
+              '`coverage.not_collected`는 선언 범위 안의 미수집 조합을 나타냅니다.',
+              '', '## 거래 관측의 갱신 방식', '',
               '지역·계약월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 '
               '새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. '
               '새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, '
@@ -745,7 +756,8 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None):
               '- 주소는 `address_visibility=partial`이지만, 지번·단지명·층에 `extra`의 위치 정보가 '
               '더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.',
               '- 기본 HF 뷰에는 해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 '
-              '집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요.',
+              '집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요. '
+              + MARKET_CANCELLATION_RULE,
               '- `provider_record_id`에는 원천이 `aptSeq`를 제공한 경우에만 값이 있습니다. '
               '`fingerprint`와 `record_version_id`는 고유 행 키가 아니며 별개의 원천 행에서도 반복될 수 있습니다. '
               '이 값만으로 일괄 중복 제거하지 마세요.',

@@ -260,10 +260,15 @@ def test_preparation_crash_resume(legacy, monkeypatch, boundary):
     leftover = settings.snapshots_dir / 'bootstrap-preparing-abandoned'
     leftover.mkdir()
     (leftover / 'partial').write_bytes(b'untrusted')
+    def no_render(*args, **kwargs):
+        pytest.fail('bootstrap preparation must reuse the frozen card')
+    monkeypatch.setattr(b.a, '_dataset_card', no_render)
     assert bootstrap_cumulative(settings, release_id='boot', api=api)['state'] == 'published'
     final = p._read_manifest(settings.manifests_dir / 'boot.json')
     assert final['created_at'] == data['created_at']
     assert final['selected_partitions'] == data['manifest']['selected_partitions']
+    assert '검증된 이전 관측을 가져와' in data['card']
+    assert api.repos['owner/data']['files']['README.md'] == data['card'].encode('utf-8')
     assert (leftover / 'partial').read_bytes() == b'untrusted'
     assert len(api.commits) == 4
 
