@@ -201,6 +201,7 @@ def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul")), new_jo
         policy = p._policy(settings)
         daily, budget, _ = _plan(settings, store, resolved, policy, clock)
         return {"state": "planned", "plan": asdict(daily),
+                "active_parent": {"release_id": parent["release_id"], "digest": manifest_digest(parent)},
                 "reservations_per_service": (daily.reserved_requests_per_service
                     if len({policy["services"][s]["max_requests"] for s in SERVICES}) == 1
                     else {s: (len(daily.items) if daily.reserved_requests_per_service else 0)

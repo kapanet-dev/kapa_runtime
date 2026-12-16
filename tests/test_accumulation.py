@@ -313,7 +313,10 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
 
 def test_dry_run_and_lock(setup, monkeypatch):
     monkeypatch.setattr(a.p, '_loaded_secrets', lambda *_: pytest.fail('credentials accessed'))
-    assert a.collect_batch(setup, dry_run=True, clock=lambda: NOW)['reservations_per_service'] == 6
+    result = a.collect_batch(setup, dry_run=True, clock=lambda: NOW)
+    assert result['reservations_per_service'] == 6
+    parent = json.loads(setup.active_manifest.read_text(encoding='utf-8'))
+    assert result['active_parent'] == {'release_id': 'A', 'digest': manifest_digest(parent)}
     with StateStore(setup.state_db):
         with pytest.raises(RuntimeError, match='lock'):
             a.plan(setup, clock=lambda: NOW)
