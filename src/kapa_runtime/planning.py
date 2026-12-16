@@ -54,9 +54,7 @@ class Budget:
     requests_per_pair: int = 150  # 50 pages, three attempts per page per service.
     sale_requests_per_pair: int = 0  # Zero retains the symmetric default.
     rent_requests_per_pair: int = 0
-    refresh_percent: int = 20
     audit_percent: int = 5
-    backfill_percent: int = 75
     batch_cap: int = 60
 
     def __post_init__(self) -> None:
@@ -70,8 +68,8 @@ class Budget:
                 raise ValueError("pair reservation must be 3..150 in page units of three")
         if self.batch_cap > 60:
             raise ValueError("batch cap cannot exceed 60")
-        if self.refresh_percent + self.audit_percent + self.backfill_percent != 100:
-            raise ValueError("lane percentages must sum to 100")
+        if self.audit_percent > 100:
+            raise ValueError("audit percent cannot exceed 100")
 
     @property
     def pair_capacity(self) -> int:
@@ -115,14 +113,15 @@ def refresh_due_on(ym: str, observed_at: date | datetime | None,
 
     Monthly means the next calendar-month anniversary, clamped to month end.
     Membership in a cadence window is recomputed today, even at year boundaries.
-    None means no refresh cadence (future or older than twelve months).
+    Missing observations are due only in the current month. Older missing
+    observations are backfill. None means no refresh is due on a schedule.
     """
     day = _day(today)
     age = _month(day.strftime("%Y%m")) - _month(ym)
     if age < 0 or age > 12:
         return None
     if observed_at is None:
-        return day
+        return day if age == 0 else None
     observed = _day(observed_at)
     if observed > day:
         raise ValueError("future observation")
@@ -140,17 +139,22 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
              coverage: Mapping[Pair, date | datetime],
              sale: ServiceRange = ServiceRange("200601"),
              rent: ServiceRange = ServiceRange("201101"),
-             budget: Budget = Budget()) -> DailyPlan:
+             budget: Budget = Budget(),
+             legacy_fixed_month: bool = False) -> DailyPlan:
     """Return an ordered, duplicate-free plan independent of input iteration order.
 
-    Refresh and audit cannot consume each other's shares. Unused slots and integer
-    rounding residue flow to backfill, which cannot exceed joint daily capacity.
-    Within each refresh month, missing then oldest observations go first, with
-    code ties. Audit picks oldest observed old pairs (not missing history), with
-    newest-month/code ties, skipping pairs already observed today. Callers feed
-    successful observations back as coverage to advance these pure input cursors.
-    Replanning does not imply reservations or consumption;
-    callers must subtract already reserved requests from each service's budget.
+    A plan contains either current-month first observations and due refreshes,
+    or historical work. Refresh can use the full capacity of both services.
+    Current-month first observations go first, then refreshes by earliest due
+    date. For the same due date, the latest month goes first.
+    Once published coverage has no due refresh work, audit takes up to its
+    configured share and historical gaps use the remaining capacity.
+    Audit rotates by oldest observation date and skips today's observations.
+    Backfill goes newest month first. Seoul breaks ties within a month.
+    Callers must supply published coverage and subtract already reserved
+    requests from each service's budget before planning the next job.
+    Legacy v2 callers can preserve frozen plan fields for a single explicitly
+    scoped recent past month with available quota.
     """
     day = _day(today)
     current = _month(day.strftime("%Y%m"))
@@ -167,7 +171,7 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{5}", code) or code.endswith("000"):
             raise ValueError("expected non-sido five-digit LAWD code")
         codes.add(code)
-    ordered_codes = sorted(codes)
+    ordered_codes = sorted(codes, key=lambda code: (not code.startswith("11"), code))
     observed = {}
     for (code, ym), value in coverage.items():
         _month(ym)
@@ -178,42 +182,46 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
     start = max(_month(sale.start), _month(rent.start))
     end = min(current, _month(sale.end) if sale.end else current,
               _month(rent.end) if rent.end else current)
-    share = budget.lane_capacity(budget.refresh_percent)
     capacity = budget.pair_capacity
     if start > end:
-        return DailyPlan(day, (), capacity, 0, share, 0, 0, None, None)
-    # Observation dates form a deterministic cursor even with varying budgets.
-    # Missing observations precede all recorded dates (including date.min).
+        return DailyPlan(day, (), capacity, 0, capacity, 0, 0, None, None)
+    legacy = (legacy_fixed_month and capacity > 0
+              and current - 12 <= start == end < current)
+    share = budget.lane_capacity(20) if legacy else capacity
     refresh = []
-    for month in range(end, max(start, current - 12) - 1, -1):
+    for month in range(max(start, current - 12), end + 1):
         ym = _ym(month)
-        oldest_codes = sorted(ordered_codes, key=lambda code: (
-            (code, ym) in observed, observed.get((code, ym), date.min), code))
-        for code in oldest_codes:
-            due = refresh_due_on(ym, observed.get((code, ym)), day)
+        for code in ordered_codes:
+            stamp = observed.get((code, ym))
+            due = day if legacy and stamp is None else refresh_due_on(ym, stamp, day)
             if due is not None and due <= day:
-                refresh.append((code, ym))
-    items = [PlannedPair(*pair, "refresh") for pair in refresh[:share]]
-    selected = {item.pair for item in items}
-    audit = sorted((pair for pair, stamp in observed.items()
-                    if pair[0] in codes and start <= _month(pair[1]) <= min(end, current - 13)
-                    and stamp < day),
-                   key=lambda pair: (observed[pair], -_month(pair[1]), pair[0]))
-    for pair in audit[:min(budget.lane_capacity(budget.audit_percent), capacity - len(items))]:
-        items.append(PlannedPair(*pair, "audit"))
-        selected.add(pair)
-    # Seoul's full common history precedes any nationwide backfill.
-    for seoul in (True, False):
-        for month in range(end, start - 1, -1):
-            for code in ordered_codes:
-                if len(items) >= capacity:
-                    break
-                pair = (code, _ym(month))
-                if code.startswith("11") == seoul and pair not in observed and pair not in selected:
-                    items.append(PlannedPair(*pair, "backfill"))
-                    selected.add(pair)
-            if len(items) >= capacity:
+                priority = (stamp is not None, due, -month, stamp or date.min)
+                refresh.append((priority, (code, ym)))
+    # Retain the region order when all refresh priorities match.
+    refresh.sort(key=lambda candidate: candidate[0])
+    items = [PlannedPair(*pair, "refresh") for _, pair in refresh[:share]]
+    if legacy:
+        ym = _ym(start)
+        selected = {item.lawd_code for item in items}
+        missing = [code for code in ordered_codes if code not in selected and (code, ym) not in observed]
+        items.extend(PlannedPair(code, ym, "backfill") for code in missing[:capacity - len(items)])
+    elif not refresh and capacity:
+        audit = sorted((pair for pair, stamp in observed.items()
+                        if pair[0] in codes and start <= _month(pair[1]) <= min(end, current - 13)
+                        and stamp < day),
+                       key=lambda pair: (observed[pair], -_month(pair[1]),
+                                         not pair[0].startswith("11"), pair[0]))
+        items = [PlannedPair(*pair, "audit")
+                 for pair in audit[:budget.lane_capacity(budget.audit_percent)]]
+        for month in range(min(end, current - 1), start - 1, -1):
+            if len(items) == capacity:
                 break
+            ym = _ym(month)
+            for code in ordered_codes:
+                if len(items) == capacity:
+                    break
+                if (code, ym) not in observed:
+                    items.append(PlannedPair(code, ym, "backfill"))
     return DailyPlan(day, tuple(items), capacity, len(refresh), share,
                      max(0, len(refresh) - share), len(items) * budget.requests_per_pair,
                      _ym(start), _ym(end))

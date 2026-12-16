@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # P0 운영 절차
 
+전국 수집은 서울에서 시작했다. 작업 전에 해당 판본의 지역·기간과 누락을 확인한다. [지역별 이용 가이드](MARKET-DATA-GUIDE.md)를 참조한다.
+
 ## GitHub 공개 전 설정 확인
 
 관리자는 GitHub private vulnerability reporting을 활성화하고 [SECURITY.md](../SECURITY.md)의 비공개 신고 경로를 확인한다. `.github/workflows/traffic.yml`은 `kapanet-dev` 계정의 공용 reusable workflow를 사용한다. 기본 브랜치 `main`에 반영하기 전에 `afaf1a379abb16e676446c992b86165f4ff0d0cb`를 검토한 전체 커밋 SHA로 교체한다. 매일 실행되는 workflow는 `main`을 별도 `traffic` 집계 브랜치에 동기화하고 방문·clone 집계를 기록한다. 관리자는 해당 저장소에 필요한 권한의 `TRAFFIC_TOKEN` Actions secret을 제공해야 한다. 토큰 값은 코드·문서·로그에 넣지 않는다. README 배지는 첫 집계 전에는 표시되지 않을 수 있다. 코드 변경만으로 이 GitHub 설정이나 실제 가시성이 바뀌지는 않는다.
@@ -41,9 +43,11 @@ market을 공개하려면 위 visibility만 `public`으로 명시한다. 문자�
 
 `planning.plan_day()`는 I/O·DB 없는 계획 함수이며 수집/예약/CLI 실행 기능은 아니다. 입력은 LAWD 목록, Asia/Seoul 오늘 날짜(aware datetime도 허용), 완전 sale+rent 관측 pair → observed_at 날짜 매핑이다. 정상 zero도 완전 관측이다. 서비스 범위의 교집합만 계획한다. sale 200601 / rent 201101은 잠정 기본값이며 실제 제공 범위 검증 전 확정하지 않는다.
 
-서비스별 9,000 requests, pair당 서비스별 150 requests(페이지당 3회), 공동 이론 상한 60 pairs와 batch cap 60을 함께 적용한다. refresh 20%(12 pairs), audit 5%(3 pairs)를 먼저 예약하고 잔여를 backfill에 쓴다(기본 75%, 미사용 share·정수 잔여 이관). 작은 batch cap은 share를 각각 제한하며 refresh가 먼저 사용한다. `refresh_sla_shortfall`은 due backlog 중 refresh share로 처리하지 못한 수다. 이미 쓴/예약한 예산은 호출자가 서비스별 입력에서 차감해야 한다. 이 함수 자체는 원자적 quota 예약·자정 전환·byte cap을 보장하지 않는다.
+기본 한도는 서비스별 9,000회, 지역·월 한 쌍당 서비스별 최대 150회(페이지당 최대 3회), 배치당 최대 60쌍이다. 두 서비스의 사용·예약분을 차감한 뒤 더 적은 잔량을 기준으로 계산한다. 갱신할 자료가 있으면 배치 전체를 갱신에 배정한다. `refresh_sla_shortfall`은 이번 계획에 넣지 못한 갱신 건수다. 계획 자체는 할당량을 예약하지 않는다.
 
-순서는 refresh → audit → backfill이다. 현재월은 매일, 직전 1~3개월은 관측 후 7일, 직전 4~12개월은 관측일의 다음 달 같은 날(월말 clamp)에 due다. due는 오늘 기준 window에서 재평가한다. refresh 안에서는 최신 월부터이며 각 월은 미관측 지역, 가장 오래된 관측일, 코드 오름차순으로 선택한다. audit은 12개월보다 오래된 관측 pair를 관측일 오름차순(동률은 최신월·코드)으로 선택하며 오늘 관측한 pair는 제외한다. 성공한 완전 관측일을 다음 호출의 coverage에 반영해야 순환이 진행된다. 실패·동일 입력 재계획은 cursor를 전진시키지 않으며 예산이 달라도 미처리 지역/pair가 우선된다. 기본 현재월 269지역 / 일 12 refresh slots = 약 22.42일, 올림 23일에 전체 1회 순환한다(매일 해당 slots의 관측 성공·coverage 반영 및 같은 현재월 유지 조건). 따라서 현재월 daily는 목표 cadence이지 전국 daily SLA 보장이 아니며, 현재월 backlog가 share를 채우는 동안 이전 월 refresh는 지연될 수 있다. backfill은 서울 전체 공통 기간을 먼저 채운 뒤 전국 나머지로 넘어가며 각 단계는 최신월·코드 오름차순이다. 각 pair는 한 번만 반환한다. coverage가 모두 있더라도 stale refresh와 audit은 생길 수 있다.
+현재 월 신규 관측과 갱신 기한이 된 자료를 먼저 수집한다. 현재 월은 매일, 직전 1~3개월은 관측 후 7일, 직전 4~12개월은 다음 달 같은 날(월말 보정)에 다시 확인한다. 당월 미관측 지역을 먼저 처리한 뒤 갱신 기한이 오래 지난 순으로 배정한다. 기한이 같으면 최신 월이 우선이다. 명시적으로 단일 과거월을 지정한 기존 스키마 v2 작업은 동결된 계획 형식을 유지한다. 기한이 된 자료가 남으면 과거 공백 보충은 다음 계획으로 미룬다. 전국의 모든 지역을 하루에 갱신한다는 보장은 없다.
+
+HF 게시와 활성화·조회 검증 후 현재 판본과 호출 잔량을 다시 읽어 별도 작업 ID를 만든다. 갱신이 없으면 12개월보다 오래된 관측분 점검에 기본 5% 한도를 적용하고 나머지는 미관측 지역·월에 쓴다. 같은 날 점검한 쌍은 제외한다. 전국을 최근 월부터 순회하며 서울은 같은 달의 동률에서만 먼저 처리한다. 호출 여력이 없으면 새 과거 작업을 시작하지 않는다. 진행 중인 작업은 기존 ID와 저널로 복구한다.
 
 오프라인 기준표는 `registry/lawd_codes.json`, 출처·hash·count는 `lawd_codes.provenance.json`이다. code.go.kr의 active 10자리 법정동 코드 앞 5자리를 고유화하고 시도 집계 `xx000`은 제외한다. 그 외 시 집계와 세종 36110은 유지한다. 별도 RTMS 사용 검증 없는 추가 제외는 하지 않는다. 폐지·분할 코드의 과거 처리와 RTMS별 지역 의미 검증은 미해결이다. 원본 ZIP/TSV를 로컬에 확보한 뒤 `uv run --locked python -I -B tools/build_lawd_codes.py <raw-file> --output-dir <directory> --download-date 2026-11-12`로 커밋된 기준표를 재생성한다. `--download-date`는 필수 YYYY-MM-DD 실제 다운로드 날짜이며 새 원본에는 그 원본의 날짜를 명시한다. 같은 원본 bytes와 2026-11-12를 주면 커밋된 JSON 두 파일을 byte-for-byte 재생성한다. 다운로드된 raw는 커밋하지 않는다. 재생성은 네트워크를 사용하지 않는다.
 
@@ -549,7 +553,7 @@ loader는 고정 revision과 안전한 bounded metadata read를 책임진다. gl
 상한은 ADR의 counting 규칙을 따른다. coverage는 정확한 K 집합이지 곱집합이 아니다.
 zero는 수집 완료이며 미수집 gap과 구분한다. 현재 선택만 조회하고 archive는 기본 조회에서 제외한다.
 
-후속 rollout은 서울 우선·최신 월 우선·두 서비스 공통 기간의 완전 pair만 대상으로 한다.
+후속 rollout은 전국 최신 월 우선·두 서비스 공통 기간의 완전 pair만 대상으로 한다.
 서비스당 9,000 requests/day, batch 60 pairs / 변경 512 MiB 이내로 제한할 계획이다.
 수동 smoke 성공 후에만 일일 자동 publish+activate를 도입하고 오류 시 중지한다.
 현재 quota/CLI가 이 신규 정책을 구현했다고 해석하지 않는다. parent 재확인,

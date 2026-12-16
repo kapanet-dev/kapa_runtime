@@ -378,6 +378,7 @@ class TestRone(unittest.TestCase):
         plain, pinned = self.work / 'plain', self.work / 'pinned'
         sha = 'd' * 40
         b.build(self.raw, plain)
+        self.assertIn('첫 수집 지역은 서울이었다.', (plain / 'README.md').read_text(encoding='utf-8'))
         b.build(self.raw, pinned, card_data_revision=sha)
         self.raw.rename(self.work / 'private-offline')
         calls = []

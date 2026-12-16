@@ -206,6 +206,7 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     public = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data').decode('utf-8')
     assert 'load_dataset("kapanet-dev/kapa-market-data", split="train", revision="HF_COMMIT_SHA")' in public
     assert 'OWNER/DATASET' not in public
+    assert '전국의 아파트 거래' in public and '부산 해운대구' in public
     for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
         assert token not in rendered
     with pytest.raises(ValueError, match='Selection bytes mismatch'):

@@ -196,6 +196,8 @@ def test_market_build_verify_and_resume_with_pinned_fake_hub():
         out, pinned = Path(work) / 'data', Path(work) / 'pinned'
         args = ['--revision', sha, '--output-dir', str(out)]
         assert main(['stats', 'market-build', *args]) == 0
+        assert '# 아파트 매매·전월세 월별 실거래 요약' in (out / 'README.md').read_text(encoding='utf-8')
+        assert '첫 수집 지역은 서울이었다.' in (out / 'README.md').read_text(encoding='utf-8')
         assert main(['stats', 'market-verify', *args, '--workers', '2']) == 0
         stats.build(sha, pinned, 1, data_sha)
         assert {p.name for p in out.iterdir() if p.read_bytes() != (pinned / p.name).read_bytes()} == {'README.md'}
@@ -208,11 +210,13 @@ def test_market_build_verify_and_resume_with_pinned_fake_hub():
         assert card_commit.finish_card_commit(card_commit.MARKET, data_sha, read_at=read_at, commit=commit) == 'c'*40
         commit.assert_called_once_with(card_commit.MARKET, {'README.md': (pinned / 'README.md').read_bytes()},
                                        parent_commit=data_sha)
+        assert main(['stats', 'market-verify', '--revision', sha, '--output-dir', str(pinned),
+                     '--card-data-revision', data_sha]) == 0
         historical_release, historical_selected, _ = stats.load_selection(sha)
         counts = json.loads((out / 'provenance.json').read_bytes())['output_csv_rows']
         sale_rows = list(csv.reader(io.StringIO((out / 'monthly_gu_sale.csv').read_bytes().decode('utf-8'))))[1:]
         card_args = sha, historical_release, historical_selected, sale_rows, counts, '2006-01'
-        for edition in CARD_EDITIONS[1:]:
+        for edition in CARD_EDITIONS:
             historical = stats.readme_bytes(*card_args, **edition)
             (out / 'README.md').write_bytes(historical)
             assert main(['stats', 'market-verify', *args]) == 0

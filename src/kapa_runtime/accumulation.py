@@ -157,11 +157,17 @@ def _plan(settings, store, resolved, policy, clock):
             p._require(start <= end, "accumulation_scope_empty_service_range")
             ranges[service] = ServiceRange(start, end)
     coverage = _coverage(resolved, store)
-    plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage, budget=budget, **ranges)
-    if not plan.items and budget.pair_capacity == 0:
-        # Persist real work, not an empty terminal job, so tomorrow can resume it.
-        plan = plan_day(codes, today=datetime.fromisoformat(day).date(), coverage=coverage,
-                        budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
+    today = datetime.fromisoformat(day).date()
+    legacy_fixed_month = (resolved.get('schema_version') == 'kapa-runtime-release/2'
+                          and scope is not None and scope['start'] == scope['end'])
+    plan = plan_day(codes, today=today, coverage=coverage, budget=budget,
+                    legacy_fixed_month=legacy_fixed_month, **ranges)
+    if budget.pair_capacity == 0 and plan.refresh_due:
+        # Only current-month work may be frozen now for tomorrow's quota.
+        candidate = plan_day(codes, today=today, coverage=coverage,
+                             budget=Budget(requests_per_pair=budget.requests_per_pair, batch_cap=1), **ranges)
+        if candidate.items[0].deal_ymd == today.strftime("%Y%m"):
+            plan = candidate
     if resolved.get('schema_version') == 'kapa-runtime-release/3':
         from .releases.s_accumulation import admit_pairs, queued_inputs
         queued = queued_inputs(store)
@@ -171,8 +177,7 @@ def _plan(settings, store, resolved, policy, clock):
             items = tuple(PlannedPair(**item['pair']) for item in queued)
             return replace(plan, items=items, reserved_requests_per_service=0,
                            refresh_sla_shortfall=plan.refresh_due), budget, reference
-        ordered = sorted(plan.items, key=lambda item: item.deal_ymd, reverse=True)
-        accepted, deferred = admit_pairs(ordered, resolved)
+        accepted, deferred = admit_pairs(plan.items, resolved)
         from .planning import refresh_due_on
         due = sum((when := refresh_due_on(item.deal_ymd, coverage.get(item.pair), plan.day))
                   is not None and when <= plan.day for item in accepted)
@@ -195,6 +200,7 @@ def plan(settings, *, clock=lambda: datetime.now(ZoneInfo("Asia/Seoul")), new_jo
         policy = p._policy(settings)
         daily, budget, _ = _plan(settings, store, resolved, policy, clock)
         return {"state": "planned", "plan": asdict(daily),
+                "active_parent": {"release_id": parent["release_id"], "digest": manifest_digest(parent)},
                 "reservations_per_service": (daily.reserved_requests_per_service
                     if len({policy["services"][s]["max_requests"] for s in SERVICES}) == 1
                     else {s: (len(daily.items) if daily.reserved_requests_per_service else 0)

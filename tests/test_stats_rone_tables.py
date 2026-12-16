@@ -904,7 +904,7 @@ def test_new_tables_builds_are_enriched_and_edition_3_still_verifies_and_recover
 
 def edition3_card(tables, release_id, weeks, revision):
     return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
-                  tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[2])
+                  tables_more={t: v for t, v in tables.items() if t not in c.TABLES}, **b.TABLES_CARD_EDITIONS[-1])
 
 
 def edition3_still_verifies(out, verify):
@@ -934,7 +934,7 @@ def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(tmp
     land.collect(tmp_path / "land", LAND_END, labelled_fake().collector(), NOW)
     old, new = tmp_path / "old", tmp_path / "new"
     with monkeypatch.context() as patch:
-        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[1:])
+        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[2:])
         b.build(weekly_raw, old, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
     before = tree(old)
     assert {k: sha256(before[k]).hexdigest() for k in OLD_SCHEMA_3_TREE if OLD_SCHEMA_3_TREE[k]} == {
@@ -955,7 +955,7 @@ def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(tmp
     assert all("labels_curated_inference" not in meta[t] for t in rt.TABLE_SPECS if t in meta)
 
 
-def test_schema_3_without_land_keeps_its_card_under_the_curated_edition(tmp_path, monkeypatch):
+def test_schema_3_without_land_changes_only_card_and_digest(tmp_path, monkeypatch):
     weekly_raw = weekly(tmp_path)
     collect(tmp_path)
     old, new = tmp_path / "old", tmp_path / "new"
@@ -963,5 +963,7 @@ def test_schema_3_without_land_keeps_its_card_under_the_curated_edition(tmp_path
         patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[1:])
         b.build(weekly_raw, old, tables_raw=tmp_path / "tables")
     b.build(weekly_raw, new, tables_raw=tmp_path / "tables")
-    assert tree(new) == tree(old)
+    before, after = tree(old), tree(new)
+    assert {path for path in after if after[path] != before[path]} == {"README.md", "manifests/release.json"}
+    b.build(weekly_raw, old, verify=True, tables_raw=tmp_path / "tables")
     assert "curated_inference" not in (new / "README.md").read_text(encoding="utf-8")

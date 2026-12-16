@@ -426,7 +426,7 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
     assert card_commit.finish_card_commit(card_commit.RONE, sha, read_at=lambda r, v, p: (plain / p).read_bytes(),
                                           commit=commit) == "e" * 40
     assert b.LAND_CARD_EDITIONS[0] == {"namespace": "kapanet-dev", "land_card": 2, "enriched": True,
-                                       "curated_labels": "2026-12-15"}
+                                       "curated_labels": "2026-12-15", "regional_scope": True}
     with pytest.raises(c.Invalid):
         b.card({}, "x", c.window(END_WEEK), "parquet", land={})  # land data needs a land edition
 
@@ -711,7 +711,7 @@ def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_pat
     from hashlib import sha256
 
     _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
-    assert b.LAND_CARD_EDITIONS == ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True,
+    assert b.LAND_CARD_EDITIONS[1:] == ({"namespace": "kapanet-dev", "land_card": 2, "enriched": True,
                                      "curated_labels": "2026-12-15"},
                                     {"namespace": "kapanet-dev", "land_card": 2, "enriched": True},
                                     {"namespace": "kapanet-dev", "land_card": 2},
@@ -847,6 +847,10 @@ def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(
     for block in blocks:
         ast.parse(block)
     land_example = next(block for block in blocks if "growth" in block)
+    assert 'zoning.grp_nm.isin(["전국", "부산"])' in land_example
+    assert '이 판에는 월간 지가변동률 3종이 수록' in readme
+    assert '`land_region`은 지역 `cls_fullnm`' in readme
+    assert '`land_zoning`·`land_use`는 지역 `grp_fullnm`' in readme
     assert 'months = ["202512", "202601", "202602"]' in land_example and "isin(months)" in land_example
     assert "rows.period_raw.tolist() != months" in land_example and "between(" not in land_example
     unresolved_example = next(block for block in blocks if "held = " in block)
@@ -857,7 +861,7 @@ def test_new_land_builds_are_enriched_and_edition_2_still_verifies_and_recovers(
 
     def edition2(tables, release_id, weeks, revision):
         return b.card({t: tables[t] for t in c.TABLES}, release_id, weeks, "parquet", revision,
-                      land={t: tables[t] for t in land.LAND_TABLES}, **b.LAND_CARD_EDITIONS[2])
+                      land={t: tables[t] for t in land.LAND_TABLES}, **b.LAND_CARD_EDITIONS[-2])
 
     pinned_card = swap_card(out, edition2)
     b.build(weekly_raw, out, verify=True, land_raw=tmp_path / "land")  # verify picks the matching older edition
@@ -934,7 +938,7 @@ OLD_LAND_TREE = {
 def test_curated_table_is_exactly_the_reviewed_set():
     assert b.CURATED_VERSION == "2026-12-15" and set(land.CURATED_LABELS) == {b.CURATED_VERSION}
     assert b.LAND_CARD_EDITIONS[0]["curated_labels"] == b.TABLES_CARD_EDITIONS[0]["curated_labels"] == b.CURATED_VERSION
-    assert all("curated_labels" not in e for e in (*b.LAND_CARD_EDITIONS[1:], *b.TABLES_CARD_EDITIONS[1:]))
+    assert all("curated_labels" not in e for e in (*b.LAND_CARD_EDITIONS[2:], *b.TABLES_CARD_EDITIONS[2:]))
     entries = land.CURATED_LABELS[b.CURATED_VERSION]
     assert {key: (e["nm"], e["fullnm"]) for key, e in entries.items()} == CURATED_NAMES
     for (table, axis, code), e in entries.items():
@@ -955,7 +959,7 @@ def test_builds_before_curated_names_stay_byte_identical_and_verify(tmp_path, mo
     old, old_pinned, new = tmp_path / "old", tmp_path / "old-pinned", tmp_path / "new"
     sha = "d" * 40
     with monkeypatch.context() as patch:  # the editions as they were before curated names
-        patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[1:])
+        patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[2:])
         b.build(weekly_raw, old, land_raw=tmp_path / "land")
         b.build(weekly_raw, old_pinned, card_data_revision=sha, land_raw=tmp_path / "land")
     digests = {k: sha256(v).hexdigest() for k, v in tree(old).items()}
