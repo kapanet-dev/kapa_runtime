@@ -920,6 +920,7 @@ class _HubWriter:
         operations = []
         try:
             _no_links(staging)
+            parent = self._default_head() if not exact_inventory else None
             secrets = list(self.secret_values())
             for name in sorted(allowlist):
                 self._scan_path(name)
@@ -986,9 +987,9 @@ class _HubWriter:
                         payloads[name] = payload
                 return self._replace_files(payloads, expected_parent=parent, payload_versions=payload_versions,
                                           evidence_store=evidence_store, cache_dir=cache_dir)
-            self._private()  # Immediately before every upload, even after ensure.
+            self._require_head(parent)
             result = self.api.create_commit(self.repo_id, operations=operations,
-                                           repo_type="dataset", token=self._token,
+                                           repo_type="dataset", token=self._token, parent_commit=parent,
                                            commit_message="Upload validated release candidate")
             if not isinstance(result.oid, str) or not SHA.fullmatch(result.oid):
                 raise PublishError("Hub did not return a full commit SHA")
@@ -1034,13 +1035,17 @@ class _HubWriter:
         if getattr(info, "sha", None) != expected:
             raise PublishError("Default-branch head changed", reason="layout_s_foreign_head")
 
-    def _head_tree(self):
+    def _default_head(self):
         info = self.api.repo_info(self.repo_id, repo_type="dataset", token=self._read_token)
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         sha = getattr(info, "sha", None)
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise PublishError("Full default-branch head SHA required")
+        return sha
+
+    def _head_tree(self):
+        sha = self._default_head()
         remote = self._list_files(sha)
         if not isinstance(remote, list) or len(set(remote)) != len(remote):
             raise PublishError("Complete remote inventory required")
@@ -1259,23 +1264,24 @@ class _HubWriter:
             # Read-only hypothetical second boundary. The actual commit path never
             # supplies this argument and always enumerates its real pinned tree.
             remote = sorted(preview_tree)
-        removed = set(remote) - set(payloads)
+        remote_set = set(remote)
+        removed = remote_set - set(payloads)
         if not removed <= set(tombstones):
             raise PublishError("Unowned remote path; explicit tombstone required", reason="layout_s_unowned_path")
         if set(tombstones) & set(payloads):
             raise PublishError("Tombstone resurrection refused")
         if _withdrawal is not None and (type(_withdrawal) is not _SWithdrawalIntent or
-                not set(_withdrawal.changes) <= set(remote) & payloads.keys()):
+                not set(_withdrawal.changes) <= remote_set & payloads.keys()):
             raise PublishError('Withdrawal baseline lacks an authorized pack')
         changed = []
         changed_bytes = 0
         if preview_tree is None:
-            self._prefetch_metadata(parent, set(payloads).intersection(remote))
+            self._prefetch_metadata(parent, set(payloads).intersection(remote_set))
         for name, payload in sorted(payloads.items()):
             self._scan_path(name)
             body = fp.read(payload)
             self._inspect(body, name, schema_version=self._journal_schema(body, name))
-            if name in remote:
+            if name in remote_set:
                 size, digest = fp.identity(payload)
                 authorized = _withdrawal is not None and name in _withdrawal.changes
                 decided = (None if preview_tree is not None or authorized else
@@ -1520,8 +1526,12 @@ class _HubWriter:
 
     def verify(self, commit_sha: str, manifest: dict, cache_dir: Path, *,
                previous_files=(), evidence_store=None, historical=False,
-               sample_purpose='verify') -> VerificationReport:
-        """Verify a pinned tree; only historical readers may use the renamed ID."""
+               sample_purpose='verify', _capture_verified=None) -> VerificationReport:
+        """Verify a pinned tree; only historical readers may use the renamed ID.
+
+        Captured bytes have passed their individual checks. The caller must
+        discard the captured inventory unless the whole report passes.
+        """
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
         schema_for(m["data_schema_version"])
@@ -1609,13 +1619,14 @@ class _HubWriter:
         except Exception:
             errors.append("remote_tree_verification_failed")
             remote = []
+        remote_set = set(remote)
         # Bind both presence and bytes: disappearance after an initial baseline
         # is also a change. Never accept attributes without durable repo evidence.
         try:
             if not tree_enumerated:
                 raise PublishError("Tree enumeration required before attribute binding")
             digest = None
-            if ".gitattributes" in remote:
+            if ".gitattributes" in remote_set:
                 payload = self._attributes(commit_sha, cache_dir, evidence_store)
                 scan_secret_payload(payload, ".gitattributes", self.secret_values())
                 digest = hashlib.sha256(payload).hexdigest()
@@ -1627,6 +1638,9 @@ class _HubWriter:
                 evidence_store.bind_repository_attributes(self.repo_id, digest)
         except Exception:
             errors.append("gitattributes_verification_failed")
+        else:
+            if _capture_verified is not None and not errors and digest is not None:
+                _capture_verified('.gitattributes', payload)
         sample_candidates = {entry['path'] for entry in selected
                              if self._same_file(unchanged.get(entry['path'], {}), entry,
                                                 m['data_schema_version'])}
@@ -1634,16 +1648,16 @@ class _HubWriter:
         self._prefetch_metadata(commit_sha, [entry['path'] for entry in selected] + list(retained))
         # Paths the batch left out still use a fallback LFS proof when read, so
         # they must stay eligible for the forced samples (ADR-0017).
-        self._ensure_metadata(commit_sha, sample_candidates.intersection(remote))
-        sampled = self._unchanged_sample(commit_sha, {n for n in sample_candidates.intersection(remote)
+        self._ensure_metadata(commit_sha, sample_candidates.intersection(remote_set))
+        sampled = self._unchanged_sample(commit_sha, {n for n in sample_candidates.intersection(remote_set)
                                                       if self._lfs_proven(commit_sha, n)}, sample_purpose)
         # Required owner paths must be present, not merely verified if listed.
-        present = [name for name in sorted(retained) if name in remote]
+        present = [name for name in sorted(retained) if name in remote_set]
         with self._downloads([(name, commit_sha, retained[name][0]['sha256'], True, name in sampled)
                               for name in present], cache_dir) as fetched:
             fetched = iter(fetched)
             for name in sorted(retained):
-                if name not in remote:
+                if name not in remote_set:
                     errors.append('retained_file_missing')
                     continue
                 try:
@@ -1658,10 +1672,13 @@ class _HubWriter:
                                          schema_version=owner.get('data_schema_version', 'kapa-runtime-data/2'))
                     if not any(entry["sha256"] == digest and entry["rows"] == rows for entry in retained[name]):
                         errors.append("retained_file_mismatch")
-                    else:
-                        inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
+                        continue
+                    inventory[name] = (digest, retained[name][0].get("data_schema_version", "kapa-runtime-data/2"))
                 except Exception:
                     errors.append("retained_file_verification_failed")
+                else:
+                    if _capture_verified is not None and not errors:
+                        _capture_verified(name, payload)
         from ..storage.s_stream import proof_sources
         def request(entry):
             try:
@@ -1690,16 +1707,19 @@ class _HubWriter:
                     inventory[entry['path']] = (entry['sha256'], m['data_schema_version'])
                     if sources is not None:
                         sources.put(entry['path'], payload)
-                    del payload
                 except Exception:
                     errors.append('file_verification_failed')
+                else:
+                    if _capture_verified is not None and not errors:
+                        _capture_verified(entry['path'], payload)
+                    del payload
             if not errors and sources is not None:
                 try:
                     from .layout_s import verify
                     verify(m, sources.__getitem__, archive=True)
                 except Exception:
                     errors.append('layout_s_logical_verification_failed')
-        if not errors and set(inventory) != set(remote):
+        if not errors and set(inventory) != remote_set:
             errors.append("incomplete_verified_inventory")
         return VerificationReport(manifest_digest(m), (bound_ref,),
                                   tuple(checked), tuple(errors),

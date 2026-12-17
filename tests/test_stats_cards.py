@@ -119,7 +119,7 @@ def test_card_editions_new_first_and_kapa_wording_recoverable():
     assert {'namespace': 'kapanet-dev', 'license_scope': LICENSE_SCOPE_KAPA} in CARD_EDITIONS[1:]
 
 
-@pytest.mark.parametrize('edition', CARD_EDITIONS, ids=lambda e: '-'.join(map(str, e.values())))
+@pytest.mark.parametrize('edition', market.MARKET_CARD_EDITIONS, ids=lambda e: '-'.join(map(str, e.values())))
 def test_market_recovery_accepts_every_edition(edition, monkeypatch):
     repo, source_sha, data_sha = card_commit.MARKET, 'a' * 40, 'b' * 40
     selected = {('202610', '11680', 'sale'): {'fetched_at': '2026-11-01T00:00:00Z'}}
@@ -231,6 +231,38 @@ def test_rone_enriched_needs_current_metadata():
     tables = {t: {k: v for k, v in meta.items() if k != 'regions'} for t, meta in rone_tables().items()}
     with pytest.raises(ValueError, match='region list'):
         rone.card(tables, 'x', window('202649'), 'parquet', **CARD_EDITIONS[0])
+
+
+def test_regional_scope_market_and_weekly_cards():
+    market_card = market.readme(*market_golden_args(), **market.MARKET_CARD_EDITIONS[0])
+    weekly_card = rone.card(rone_tables(), 'weekly', window('202649'), 'parquet',
+                            **rone.WEEKLY_CARD_EDITIONS[0])
+    for card in (market_card, weekly_card):
+        assert '모든 대상 데이터셋' in card and '첫 수집 지역은 서울이었다.' in card
+    assert '전국 집계나 부산 등 다른 지역의 매매·전월세 요약은 이 판에서 조회할 수 없다' in market_card
+    assert '# 아파트 매매·전월세 월별 실거래 요약\n' in market_card
+    assert DatasetCard(market_card).data.pretty_name == '아파트 매매·전월세 월별 실거래 요약 (비공식)'
+    assert '서울 아파트 매매·전월세 월별 실거래 요약' not in market_card
+    assert '202550~202649 52주 동안 전국 집계와 서울 값만' in weekly_card
+    assert 'sale.cls_nm.isin(["전국", "서울"])' in weekly_card
+    assert '2026년 10월 원자료에서 확인한 범위' in weekly_card and '17개 시도' in weekly_card
+    assert 'data/A_2024_00045/' not in weekly_card
+
+
+def test_regional_monthly_example_uses_this_editions_inventory():
+    import ast
+
+    weeks = window('202649')
+    weekly = rone.card(rone_tables(), 'weekly', weeks, 'parquet', **CARD_EDITIONS[0])
+    card = rone.regional_card_sections(weekly, weeks, 'a' * 40, 'kapanet-dev', None, {'A_2024_00055': {}})
+    assert '월간 지가변동률 3종은 해당 config가 있는 별도 판에서 조회한다' in card
+    assert '이 판에는 월간 지가변동률 3종이 수록' not in card
+    example = next(block.split('```')[0] for block in card.split('```python\n')[1:] if 'for table in' in block)
+    ast.parse(example)
+    assert "for table in ['A_2024_00055']" in example
+    assert 'data.cls_nm.isin(["전국", "부산"])' in example
+    assert '(data.dtacycle_cd == "MM") & (data.period_raw == "202610")' in example
+    assert f'rev = "{"a" * 40}"' in example
 
 
 ENRICHED_MARKET = '4554568d4ecb055287df8965ad3b15fd331a233d0dc8335092df2f51a795e921'

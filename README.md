@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # kapa_runtime
 
+부동산 데이터의 수집 대상은 전국입니다. 서울부터 시작해 각 원천이 공표하는 시도·시군구와 하위 지역으로 범위를 넓힙니다. [전국 데이터 이용 가이드](docs/MARKET-DATA-GUIDE.md)에서 부산 거래, 지역별 월세지수와 지가변동률을 조회하는 방법과 판본별 범위를 확인하세요.
+
 > **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
@@ -10,7 +12,7 @@
 
 KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런타임. 코드는 공개하며 운영 데이터와 자격증명은 저장소 밖에 둔다.
 
-역할별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고른다. 기출·법령을 AI 클라이언트에 연결하는 기본 `kapa` MCP의 설치와 문제 해결은 [kapa_mcp 안내](https://kapanet-dev.github.io/kapa_mcp/)이며, 이 저장소는 **선택 기능인 서울 아파트 거래 조회 MCP `kapa-data`** 와 운영자용 수집을 담당한다.
+역할별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고른다. 기출·법령을 AI 클라이언트에 연결하는 기본 `kapa` MCP의 설치와 문제 해결은 [kapa_mcp 안내](https://kapanet-dev.github.io/kapa_mcp/)이며, 이 저장소는 **선택 기능인 아파트 거래 조회 MCP `kapa-data`** 와 운영자용 수집을 담당한다.
 
 ## 무엇을 하려는가?
 
@@ -18,7 +20,7 @@ KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런�
 2. **로컬 검증 스냅샷 조회(kapa-data MCP)** — 검증된 로컬 ACTIVE 스냅샷과 대응 장부, 이를 가리키는 명시적 설정, stdio MCP 클라이언트가 필요하다. [로컬 데이터 조회 MCP](#로컬-데이터-조회-mcp)에서 연결한 뒤 수록 범위를 확인하고 거래를 조회한다. 조회 도구는 누락 데이터를 수집하지 않는다.
 3. **수집 운영(운영자)** — 서비스 승인과 호출 예산, 저장소 밖의 운영 설정·자격 증명을 준비한 운영자만 [운영 절차의 사전 조건](docs/RUNBOOK.md#사전-조건)부터 확인한다. [무인 수집](docs/UNATTENDED.md)은 초기 설정과 감독하의 시험 실행을 마친 뒤에만 검토한다.
 
-## 서울 아파트 거래사례 비교표
+## 아파트 거래사례 비교표
 
 `kapa-runtime compare-transactions`는 저장한 `search_transactions` 응답과 감정평가사가 직접 작성한 판단 파일을 Markdown 또는 CSV 표로 묶는다. 네트워크 연결·자격증명·런타임 설정이 필요 없고 자동 채택, 순위, 평가액 산출을 하지 않는다. [비교표 사용법](docs/COMPARABLES.md)을 참고한다.
 

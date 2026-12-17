@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from dataclasses import replace
 import json
 
 import pytest
@@ -497,11 +498,21 @@ def test_selection_capacity_is_measured_prefix_overflow(migration, monkeypatch):
     assert max(sizes) > sizes[0]
 
 
-def test_due_pair_served_by_backfill_is_not_a_refresh_shortfall(migration, monkeypatch):
+@pytest.mark.parametrize('lane', ['refresh', 'backfill'])
+def test_due_pairs_served_in_either_lane_have_no_refresh_shortfall(migration, monkeypatch, lane):
     settings, api = _cutover(migration)
     _real_scope(settings, monkeypatch, codes=('11110','11140'), start='202611', cap=2)
+    if lane == 'backfill':
+        real_plan = a._plan
+
+        def legacy_lane(*args):
+            plan, budget, reference = real_plan(*args)
+            # Older frozen jobs could label current-month due pairs as backfill.
+            return replace(plan, items=tuple(replace(item, lane=lane) for item in plan.items)), budget, reference
+
+        monkeypatch.setattr(a, '_plan', legacy_lane)
     plan = a.plan(settings, clock=lambda: NOW)['plan']
-    assert plan['refresh_due'] == 2 and all(v['lane'] == 'backfill' for v in plan['items'])
+    assert plan['refresh_due'] == 2 and all(v['lane'] == lane for v in plan['items'])
     assert collect(settings, 'first')['pairs'] == 2
     publish(settings, api, 'first')
     m = a.p._read_manifest(settings.active_manifest)

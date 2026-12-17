@@ -20,8 +20,12 @@ from test_public_promotion import MultiRepoApi
 @pytest.fixture
 def publication(setup, monkeypatch, request):
     namespace = getattr(request, 'param', 'owner')
+    legacy_card = namespace == 'legacy-card'
+    edition = 2 if namespace == 'edition-2' else 1
+    if legacy_card or edition == 2:
+        namespace = 'owner'
     settings = replace(setup, hf_namespace=namespace, hf_repos={'market': 'data'},
-                       hf_visibilities={'market': 'public'})
+                       hf_visibilities={'market': 'public'}, market_card_edition=edition)
     api = MultiRepoApi()
     for repo, private in [(f'{namespace}/data', False), (f'{namespace}/data-staging', True)]:
         api.create_repo(repo, private=private)
@@ -53,7 +57,10 @@ def publication(setup, monkeypatch, request):
             terms_evidence=a._terms(a.p._policy(settings)), restoration=kwargs.get('restoration'),
             secret_values=lambda: [Secret('TESTKEY-not-real')])
     monkeypatch.setattr(a.p, '_publisher', writer)
-    with client() as http:
+    with monkeypatch.context() as renderer, client() as http:
+        if legacy_card:
+            renderer.setattr(a, '_dataset_card', lambda *args, **kwargs:
+                '# Cumulative market observations\n\nFrozen historical card fixture.\n')
         result = a.collect_batch(settings, job_id='B', client=http, clock=lambda: NOW)
     assert result['state'] == 'validated', result
     return settings, api
@@ -200,7 +207,8 @@ def test_v2_target_preflight_preserves_transient_reason(tmp_path, monkeypatch, m
     assert error.value.reason == reason and str(error.value) == 'Publication target check failed'
 
 
-def test_rate_limit_stops_and_resumes(publication):
+@pytest.mark.parametrize('publication', ['owner', 'legacy-card', 'edition-2'], indirect=True)
+def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     import httpx
     settings, api = publication
     original = api.create_commit
@@ -214,7 +222,20 @@ def test_rate_limit_stops_and_resumes(publication):
         publish_batch(settings, job_id='B', api=api, sleep=waits.append)
     assert len(calls) == 3 and waits == [2, 2]
     api.create_commit = original
-    assert publish_batch(settings, job_id='B', api=api)['state'] == 'published'
+    path = settings.snapshots_dir / 'B' / 'README.md'
+    frozen = path.read_bytes()
+    assert ('## 파일 구성'.encode('utf-8') in frozen) == (settings.market_card_edition == 2)
+    path.write_bytes(frozen + b'changed')
+    with pytest.raises(a.p.PipelineError, match='local_hash_mismatch'):
+        publish_batch(settings, job_id='B', api=api)
+    assert len(api.commits) == 2
+    path.write_bytes(frozen)
+    def no_render(*args, **kwargs):
+        pytest.fail('resuming a frozen v2 publication must not render a new card')
+    monkeypatch.setattr(a, '_dataset_card', no_render)
+    resumed = replace(settings, market_card_edition=3 - settings.market_card_edition)
+    assert publish_batch(resumed, job_id='B', api=api)['state'] == 'published'
+    assert api.repos['owner/data']['files']['README.md'] == frozen
 
 
 def test_journal_corruption_blocks_replay(publication):

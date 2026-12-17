@@ -1,14 +1,14 @@
 {
-  "package_sha256": "b1e2697a68dc5cc24eb7e7efc68779b4642c5a7dbf158231a7a7bda125fa3564",
+  "package_sha256": "8c255d112b11047ebee5a91ca3b2e84f45470930cb28e219197cd4ef5c90f8ce",
   "provenance": {
-    "baseline_sha": "509303ec7dd3511468d57edf47bd43ec9a50d50f",
+    "baseline_sha": "27f43a5af7a87d2e612e4320ba820225ce3ad1b3",
     "format": "t4-apartment-replay/3",
-    "harness_sha256": "f16e932d04ebf0a9a74e9d5a1deea746e218fef8b9137c9a2e97084b1b9478eb",
+    "harness_sha256": "8ffd8408333bf20fe5dc323a7e33f8cafc929d2d03c5574ffcc839cd0a3129e2",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
       "tests/fixtures/rtms/zero.xml": "f8156b61038f2b1a773d185339b49e20f6e69ac60402c561e8aec26293ed707f",
-      "uv.lock": "f2c0acca21536f7bdb16eccb6b71e699b52973b3b2a81c4ae130e276c0de244a"
+      "uv.lock": "e413fba8d6033d526ade8682b1546c2d0c530fe15e2fffa578b056d94420b396"
     },
     "license": "SPDX-License-Identifier: AGPL-3.0-only",
     "python": "3.12.13",
@@ -1628,8 +1628,13 @@
         "accumulation/frozen/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "accumulation/frozen/s/manifests/selection/sido=11.parquet": "8063ba992fe45f0c92e6c85dc7c4844b1d052fa640f5af99beb9224687daa9fa",
         "accumulation/frozen/v2-batch/README.md": "b136c8a5b206d14f8f7d0ca30c1ed415549686dbf6570f5c493ec93e43ffedc6",
-        "cache/layout-s-baseline/README.md": "e91633c96c3f17b415403a7f0e2fd938e6b71cdb891d72d27738e2b615815bbd",
-        "cache/layout-s-baseline/manifests/release.json": "21cf508aab37a77c146805726155abdd0246379247dcbcbff49fab9ce369a33f",
+        "cache/layout-s-baseline/README.md": "b136c8a5b206d14f8f7d0ca30c1ed415549686dbf6570f5c493ec93e43ffedc6",
+        "cache/layout-s-baseline/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "cache/layout-s-baseline/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
+        "cache/layout-s-baseline/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "cache/layout-s-baseline/data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "cache/layout-s-baseline/manifests/release.json": "ee4819e7f6978353c96f09a101d939b2a2b8c777914dd9f7066cd94a9039fc95",
+        "cache/layout-s-baseline/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "cache/legacy-target/manifests/release.json": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/migration-layout-s/README.md": "e91633c96c3f17b415403a7f0e2fd938e6b71cdb891d72d27738e2b615815bbd",
         "cache/migration-layout-s/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
@@ -5393,8 +5398,13 @@
         "accumulation/frozen/s/data/releases/2026/s.parquet": "9b9ce7650ab064383f95e75a7051585c5b7dfe93dcfd1cc1e65a606ff7964e74",
         "accumulation/frozen/s/manifests/selection/sido=11.parquet": "8063ba992fe45f0c92e6c85dc7c4844b1d052fa640f5af99beb9224687daa9fa",
         "accumulation/frozen/v2-batch/README.md": "b136c8a5b206d14f8f7d0ca30c1ed415549686dbf6570f5c493ec93e43ffedc6",
-        "cache/layout-s-baseline/README.md": "e91633c96c3f17b415403a7f0e2fd938e6b71cdb891d72d27738e2b615815bbd",
-        "cache/layout-s-baseline/manifests/release.json": "21cf508aab37a77c146805726155abdd0246379247dcbcbff49fab9ce369a33f",
+        "cache/layout-s-baseline/README.md": "b136c8a5b206d14f8f7d0ca30c1ed415549686dbf6570f5c493ec93e43ffedc6",
+        "cache/layout-s-baseline/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
+        "cache/layout-s-baseline/data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "e0bba55c03835a13d95a2386dc7c891b4763ded4e9e1f5ddd8bcb6dd31190a08",
+        "cache/layout-s-baseline/data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "cache/layout-s-baseline/data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet": "671cdb093cc3497fc153ae24d4e22e2382ea5ca5b6583daea371e2a8ab8a440e",
+        "cache/layout-s-baseline/manifests/release.json": "ee4819e7f6978353c96f09a101d939b2a2b8c777914dd9f7066cd94a9039fc95",
+        "cache/layout-s-baseline/quality/summary.json": "b1572730856f7d7ef81761e31abba5a415e3e05149fb276ed5874470030d8e27",
         "cache/legacy-target/manifests/release.json": "5c06b8afdd4f5265f6a5fbc3ea96e25e095eb4b2bed5d1cccaa754d89f0c6e23",
         "cache/migration-layout-s/README.md": "e91633c96c3f17b415403a7f0e2fd938e6b71cdb891d72d27738e2b615815bbd",
         "cache/migration-layout-s/data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet": "5c23e13bbcdb6171dfd83bac18aafa807324cb00306ba8581cdcec136483f8cb",
@@ -6094,402 +6104,11 @@
             "expand": true,
             "paths": [
               "README.md",
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet",
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet",
-              "data/releases/2026/p0.parquet",
-              "data/releases/2026/v2-batch.parquet",
-              "manifests/release.json"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "README.md",
-              "data/releases/2026/p0.parquet",
-              "data/releases/2026/v2-batch.parquet",
-              "manifests/release.json"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000008",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data-staging",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
               "data/current/rent/sido=11/year=2025.parquet",
               "data/current/sale/sido=11/year=2025.parquet",
+              "data/releases/2026/p0.parquet",
+              "data/releases/2026/v2-batch.parquet",
+              "manifests/release.json",
               "manifests/selection/sido=11.parquet"
             ],
             "repo_id": "owner/data-staging",
@@ -6537,402 +6156,11 @@
             "expand": true,
             "paths": [
               "README.md",
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet",
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet",
-              "data/releases/2026/p0.parquet",
-              "data/releases/2026/v2-batch.parquet",
-              "manifests/release.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "README.md",
-              "data/releases/2026/p0.parquet",
-              "data/releases/2026/v2-batch.parquet",
-              "manifests/release.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000a/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/observations/00000000-0000-0000-0000-00000000000d/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2026/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "README.md",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/layout-s-baseline",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "000000000000000000000000000000000000000a",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
               "data/current/rent/sido=11/year=2025.parquet",
               "data/current/sale/sido=11/year=2025.parquet",
+              "data/releases/2026/p0.parquet",
+              "data/releases/2026/v2-batch.parquet",
+              "manifests/release.json",
               "manifests/selection/sido=11.parquet"
             ],
             "repo_id": "owner/data",
@@ -8896,62 +8124,6 @@
         ],
         [
           "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data-staging','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/p0.parquet'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/v2-batch.parquet'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data-staging','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data-staging'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data-staging','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
           "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='manifests/selection/sido=11.parquet'"
         ],
         [
@@ -8973,6 +8145,14 @@
         [
           "runtime.sqlite3",
           "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data-staging' AND commit_sha='0000000000000000000000000000000000000008' AND path='data/releases/2026/v2-batch.parquet'"
         ],
         [
           "runtime.sqlite3",
@@ -9284,62 +8464,6 @@
         ],
         [
           "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/p0.parquet'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/v2-batch.parquet'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='README.md'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/release.json'"
-        ],
-        [
-          "runtime.sqlite3",
           "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='manifests/selection/sido=11.parquet'"
         ],
         [
@@ -9361,6 +8485,14 @@
         [
           "runtime.sqlite3",
           "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/current/sale/sido=11/year=2025.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/p0.parquet'"
+        ],
+        [
+          "runtime.sqlite3",
+          "SELECT sha256,size FROM verified_downloads WHERE repo_id='owner/data' AND commit_sha='000000000000000000000000000000000000000a' AND path='data/releases/2026/v2-batch.parquet'"
         ],
         [
           "runtime.sqlite3",
@@ -18220,6 +17352,18 @@
           "hf_hub_download",
           {
             "cache_dir": "cache/restore-current",
+            "filename": "quality/summary.json",
+            "force_download": true,
+            "repo_id": "owner/data",
+            "repo_type": "dataset",
+            "revision": "0000000000000000000000000000000000000004",
+            "token": "TESTKEY-not-real"
+          }
+        ],
+        [
+          "hf_hub_download",
+          {
+            "cache_dir": "cache/restore-current",
             "filename": "README.md",
             "force_download": true,
             "repo_id": "owner/data",
@@ -18245,76 +17389,6 @@
           {
             "cache_dir": "cache/restore-current",
             "filename": "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000004",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/restore-current",
-            "filename": "manifests/release.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000004",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/restore-current",
-            "filename": "quality/summary.json",
-            "force_download": true,
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000004",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "repo_info",
-          {
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "list_repo_files",
-          {
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000004",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "get_paths_info",
-          {
-            "expand": true,
-            "paths": [
-              "README.md",
-              "data/asset_type=apartment/transaction_type=rent/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "data/asset_type=apartment/transaction_type=sale/lawd_code=11110/contract_year=2025/contract_month=10/part-00001.parquet",
-              "manifests/release.json",
-              "quality/summary.json"
-            ],
-            "repo_id": "owner/data",
-            "repo_type": "dataset",
-            "revision": "0000000000000000000000000000000000000004",
-            "token": "TESTKEY-not-real"
-          }
-        ],
-        [
-          "hf_hub_download",
-          {
-            "cache_dir": "cache/restore-current",
-            "filename": "README.md",
             "force_download": true,
             "repo_id": "owner/data",
             "repo_type": "dataset",
@@ -19781,62 +18855,6 @@
         [
           "runtime.sqlite3",
           "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT release_id FROM releases ORDER BY release_id"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='p0'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='p0'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='p0'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT release_id FROM releases ORDER BY release_id"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='p0'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT * FROM releases WHERE release_id='v2'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='layout_s_retirements'"
-        ],
-        [
-          "runtime.sqlite3",
-          "SELECT data FROM repository_evidence WHERE repo_id='owner/data'"
-        ],
-        [
-          "runtime.sqlite3",
-          "INSERT OR IGNORE INTO repository_evidence VALUES ('owner/data','{\"gitattributes_sha256\":null}')"
         ],
         [
           "runtime.sqlite3",

@@ -39,6 +39,8 @@ class RuntimeSettings:
 
     credential_env: dict[str, str] = field(default_factory=dict)
 
+    market_card_edition: int = 1
+
     def __post_init__(self):
         import re
         aliases = {"data_go_kr", "hugging_face", "hugging_face_write", "hugging_face_read", "rone", "vworld"}
@@ -49,6 +51,8 @@ class RuntimeSettings:
             raise ConfigurationError("invalid or mixed credential sources")
         if self.hf_visibilities.get("state", "private") != "private":
             raise ConfigurationError("state repository must be private")
+        if type(self.market_card_edition) is not int or self.market_card_edition not in (1, 2):
+            raise ConfigurationError("invalid market card edition")
         if type(self.exclude_parent_city_aggregates) is not bool:
             raise ConfigurationError("invalid city aggregate policy")
         if (not isinstance(self.trusted_repo_owners, (list, tuple))
@@ -138,7 +142,8 @@ class RuntimeSettings:
                        raw.get("sibling_repos", cls.__dataclass_fields__["sibling_repos"].default),
                        raw.get("required_repos", cls.__dataclass_fields__["required_repos"].default),
                        raw.get("trusted_repo_owners", ()),
-                       raw.get("exclude_parent_city_aggregates", True), raw.get("credential_env", {}))
+                       raw.get("exclude_parent_city_aggregates", True), raw.get("credential_env", {}),
+                       market_card_edition=raw.get("market_card_edition", 1))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             raise ConfigurationError("unable to load valid runtime configuration") from None
 

@@ -206,10 +206,19 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     public = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data').decode('utf-8')
     assert 'load_dataset("kapanet-dev/kapa-market-data", split="train", revision="HF_COMMIT_SHA")' in public
     assert 'OWNER/DATASET' not in public
+    assert '전국의 아파트 거래' in public and '부산 해운대구' in public
     for token in ('PRIVATE-POLICY-NOTE', '2026-11-02', 'demo-owner/demo-data', ref['path'], 'coverage_shards'):
         assert token not in rendered
     with pytest.raises(ValueError, match='Selection bytes mismatch'):
         s.card(m, lambda _: b'corrupted selection')
+
+    enhanced = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data',
+                      edition=2).decode('utf-8')
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == card.data.to_dict()['configs']
+    for token in ('전국의 아파트 거래 수집이 목표', '요청 계약월은 **2025-10 ~ 2025-11**',
+                  '서로 다른 시군구 코드(`lawd_code`)는 **2개**', '거래 행 샘플', 'data.take(3)', '## 파일 구성',
+                  '일일 수집 계획', '시군구 코드 앞 두 자리의 인덱스'):
+        assert token in enhanced
 
 
 @pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
@@ -254,8 +263,10 @@ def test_s_tamper_closed(role):
         s.verify(m, payloads.__getitem__, archive=True)
 
 
-def test_migration_preview_and_apply(migration):
+@pytest.mark.parametrize('edition', [1, 2])
+def test_migration_preview_and_apply(migration, edition):
     settings, api = migration
+    settings = replace(settings, market_card_edition=edition)
     result = migrate_layout_s(settings, release_id='to-s', api=api)
     assert result['dry_run'] is True
     assert result['staging']['cleanup']['ops'] == 1
@@ -274,6 +285,9 @@ def test_migration_preview_and_apply(migration):
         {'config_name': 'default', 'data_files': []},
     ]
     assert '총 **0행**' in card.decode('utf-8')
+    if edition == 2:
+        assert '이 판의 선택 거래 행은 0개입니다' in card.decode('utf-8')
+        assert b'load_dataset(' not in card
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
     assert a.p.query(settings, filters={'lawd_code': '11110'})['total'] == 0
 

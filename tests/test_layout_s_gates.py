@@ -40,7 +40,7 @@ def _cold(settings, api, *, initial=True):
     return restored
 
 
-def _real_scope(settings, monkeypatch, *, codes=('11110', '26110'), start='202610', end='202611', cap=3):
+def _real_scope(settings, monkeypatch, *, codes=('11110', '26110', '36110', '50110'), start='202610', end='202611', cap=3):
     policy = a.p._policy(settings)
     policy['accumulation_scope'] = dict(lawd_codes=list(codes), start=start, end=end, batch_cap=cap)
     for service in a.SERVICES:
@@ -124,13 +124,16 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     settings = _state(settings, api, monkeypatch)
     _real_scope(settings, monkeypatch)
     planned = a.plan(settings, clock=lambda: NOW)['plan']
-    assert [v['deal_ymd'] for v in planned['items']] == ['202611', '202611', '202610']
-    assert all(v['lane'] == 'backfill' for v in planned['items'])
+    assert planned['items'] == tuple(
+        {'lawd_code': code, 'deal_ymd': '202611', 'lane': 'refresh'}
+        for code in ('11110', '26110', '36110')
+    )
+    assert planned['refresh_due'] == 4
     candidate = admission._candidate
     _actual_cap(monkeypatch, 4)
     calls = []
     def respond(request):
-        calls.append(request.url.params['DEAL_YMD'])
+        calls.append((request.url.params['LAWD_CD'], request.url.params['DEAL_YMD']))
         return httpx.Response(200, content=ZERO)
     finish = admission.finish_admission
     def crash(*args):
@@ -141,7 +144,7 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     monkeypatch.setattr(admission, 'finish_admission', finish)
     with client(respond) as http:
         assert a.collect_batch(settings, job_id='first', client=http, clock=lambda: NOW)['pairs'] == 1
-    assert calls == ['202611'] * 4 + ['202610'] * 2
+    assert calls == [(code, '202611') for code in ('11110', '26110', '36110') for _ in a.SERVICES]
     finalize = admission.finalize_job
     monkeypatch.setattr(admission, 'finalize_job', crash)
     with pytest.raises(KeyboardInterrupt):
@@ -162,6 +165,7 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     with StateStore(settings.state_db) as store:
         pending = admission.queued_inputs(store)
         assert [v['source_job'] for v in pending] == ['first', 'first']
+        assert tuple(v['pair'] for v in pending) == planned['items'][1:]
         evidence = {v['partition']['observation_id']: v for desc in pending for v in admission.admitted_evidence(store, desc)}
         assert all(v['partition']['producer_release_id'] is None for v in evidence.values())
         quota = {v: store.reserved_requests(v, '2026-11-12') for v in a.SERVICES}
