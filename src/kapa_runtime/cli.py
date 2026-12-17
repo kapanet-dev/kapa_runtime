@@ -134,7 +134,7 @@ def main(argv=None) -> int:
             command.add_argument("--release-id")
             command.add_argument("--restart", action="store_true")
         if name == "state":
-            command.add_argument("state_action", choices=("pull", "push", "gc"))
+            command.add_argument("state_action", choices=("pull", "push", "gc", "verify"))
             command.add_argument("--initial", action="store_true")
             command.add_argument("--repack", action="store_true")
         if name == "daily-run":

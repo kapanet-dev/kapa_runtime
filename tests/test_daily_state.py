@@ -660,3 +660,34 @@ def test_state_namespace_cutover_requires_auth_key(renamed_signed_state, monkeyp
     for method, config in ((b.pull, target), (b.push, settings), (b.gc, settings)):
         with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
             method(config, api=object())
+
+@pytest.mark.parametrize('passed', [True, False, 1])
+def test_isolated_verify(state, monkeypatch, passed):
+    import secrets
+    settings, api = state
+    monkeypatch.setenv('KAPA_APPROVED_RUNTIME_SHA', 'a' * 40)
+    monkeypatch.setenv('KAPA_STATE_AUTH_KEY', secrets.token_hex(32))
+    policy = settings.data_root / 'operator-policy.json'
+    policy.write_text(json.dumps({'fixture_evidence': {'passed': passed, 'github_revision': 'a' * 40}}))
+    b.push(settings, initial=True, api=api)
+    monkeypatch.setattr(api, 'create_commit', lambda **kw: pytest.fail('unexpected write'))
+    policy.write_text('{}')
+    roots = []
+    original = b.pull
+
+    def track(target, **kwargs):
+        roots.append(target.data_root)
+        return original(target, **kwargs)
+
+    monkeypatch.setattr(b, 'pull', track)
+    if passed is True:
+        assert b.verify(settings, api=api) == {'state': 'verified', 'warnings': []}
+    else:
+        with pytest.raises(b.StateBundleError, match='state_fixture_evidence_invalid'):
+            b.verify(settings, api=api)
+    assert policy.read_text() == '{}'
+    assert len(roots) == 1 and not roots[0].parent.exists()
+    monkeypatch.delenv('KAPA_STATE_AUTH_KEY')
+    with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
+        b.verify(settings, api=api)
+    assert len(roots) == 1
