@@ -31,14 +31,19 @@ def public_market_repo_id(settings):
     return None
 
 
-def market_card_link(repo_id):
+def market_card_link(repo_id, *, edition=1):
     if isinstance(repo_id, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', repo_id):
         lines = [f'공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})', '']
         # Only describe our collection policy on our public dataset, including
         # its original namespace. Other operators set their own coverage.
         if repo_id in ('kapanet-dev/kapa-market-data', 'pacappkor/kapa-market-data'):
-            lines.extend([
+            scope = (
+                '전국의 아파트 거래 수집이 목표이며 서울부터 시작했습니다. 실제 수록 범위는 아래에서 이 판의 선택 목록으로 확인하세요. '
+                if edition == 2 else
                 '전국의 아파트 거래를 대상으로 서울부터 수집했습니다. 이 판의 지역과 계약월을 먼저 확인하세요. '
+            )
+            lines.extend([
+                scope +
                 '예를 들어 부산 해운대구의 거래를 찾을 때는 해당 지역 코드와 계약월이 수록되어 있는지 확인합니다. '
                 '수집 범위 밖이라면 조회 결과가 비어 있어도 거래가 없었다고 판단할 수 없습니다.', ''])
         return lines
@@ -97,24 +102,74 @@ MARKET_USE_LIMITS = [
     '(아래 관련 데이터셋 참조).', '']
 
 
-def market_load_lines(repo_id):
+def market_load_lines(repo_id, *, has_rows=True, edition=1):
     """The load example, with the public repository ID when the build knows it."""
     repo = repo_id if _valid_repo(repo_id) else REPO_PLACEHOLDER
-    lines = ['`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요. '
-             '`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '']
+    lines = ['`HF_COMMIT_SHA`는 사용할 **HF 커밋 SHA**로 고정하세요.', '']
+    if edition == 1:
+        # Preserve the legacy example and paragraph bytes, including zero-row releases.
+        has_rows = True
+        lines[0] += ' `train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.'
+    elif has_rows:
+        lines += ['`train`은 이 리비전의 기본 선택 뷰 이름이며, 학습용 분할을 뜻하지 않습니다.', '']
     if repo == REPO_PLACEHOLDER:
         lines += [f'예시의 `{REPO_PLACEHOLDER}`을 데이터셋 페이지 상단의 저장소 ID로 바꾸세요.', '']
-    return lines + [
+    lines += [
         '`main`은 새 릴리스마다 바뀝니다. 재현하거나 인용할 때는 40자리 커밋 SHA를 기록해 `revision`에 넣으세요. '
         f'SHA는 데이터셋 페이지의 **Files and versions → History**에서 고르거나 '
-        f'`huggingface_hub.HfApi().dataset_info("{repo}").sha`로 현재 값을 확인할 수 있습니다.', '',
+        f'`huggingface_hub.HfApi().dataset_info("{repo}").sha`로 현재 값을 확인할 수 있습니다.', '']
+    if not has_rows:
+        return lines
+    return lines + [
         '```python', 'from datasets import load_dataset', '',
         f'data = load_dataset("{repo}", split="train", revision="HF_COMMIT_SHA")', '```', '']
 
 
-def market_cadence_lines():
-    return ['**갱신 주기:** 매일 02:30(KST, Asia/Seoul) 예약 실행을 기준으로 누적합니다. 실행은 늦어지거나 '
-            '건너뛸 수 있고, 공공데이터포털 API의 일일 호출 한도 안에서 수집 범위를 나눠 진행하므로 날마다 새 릴리스나 '
+def market_sample_lines(repo_id, rows):
+    """Preview real rows without embedding any transaction in the card."""
+    if not rows:
+        return ['이 판의 선택 거래 행은 0개입니다. 지역·월별 수집 상태는 아래 범위 안내에서 확인하세요.', '']
+    repo = repo_id if _valid_repo(repo_id) else REPO_PLACEHOLDER
+    return [
+        '### 거래 행 샘플', '',
+        '다음 예제는 같은 판의 기본 뷰에서 실제 거래 행을 최대 3개 출력합니다. '
+        '파일 순서에 따른 미리보기이며 표본 통계에 사용하기에는 적합하지 않습니다.', '',
+        '```python', 'from datasets import load_dataset', '',
+        f'data = load_dataset("{repo}", split="train", revision="HF_COMMIT_SHA", streaming=True)',
+        'columns = ("lawd_code", "contract_date", "transaction_type", "area_m2",',
+        '           "price_krw", "deposit_krw", "monthly_rent_krw",',
+        '           "cancellation_status", "cancellation_date")',
+        'for row in data.take(3):',
+        '    print({name: row[name] for name in columns})', '```', '']
+
+
+def market_extent_lines(months, codes):
+    if not months:
+        return ['이 판에 선택된 지역·요청월 관측이 없습니다.', '']
+    first, last = min(months), max(months)
+    return [
+        f'선택 관측의 요청 계약월은 **{first[:4]}-{first[4:]} ~ {last[:4]}-{last[4:]}**, '
+        f'서로 다른 시군구 코드(`lawd_code`)는 **{len(codes):,}개**입니다. '
+        '양 끝 월 사이에도 빠진 지역·월·서비스가 있을 수 있습니다.', '',
+        '원하는 시군구의 5자리 `lawd_code`, 요청 계약월 `deal_ymd`(YYYYMM), '
+        '매매 또는 전월세 서비스 조합을 아래 선택 목록에서 확인하세요. '
+        '행을 조회할 때는 `lawd_code`, `contract_date`의 날짜 범위와 '
+        '`transaction_type`(`sale` / `rent`)으로 필터링합니다.', '']
+
+
+MARKET_CANCELLATION_RULE = (
+    '런타임은 해제일이 있거나 해제 상태에서 공백을 제거한 값이 빈값·`N`·`n`·`0` 이외이면 '
+    '해제로 분류합니다. 이전 관측에 있던 행이 사라졌다는 사실만으로 해제로 분류할 수 없습니다.'
+)
+
+
+def market_cadence_lines(*, edition=1):
+    if edition == 1:
+        return ['**갱신 주기:** 매일 02:30(KST, Asia/Seoul) 예약 실행을 기준으로 누적합니다. 실행은 늦어지거나 '
+                '건너뛸 수 있고, 공공데이터포털 API의 일일 호출 한도 안에서 수집 범위를 나눠 진행하므로 날마다 새 릴리스나 '
+                '특정 지역·월의 갱신이 보장되지는 않습니다. 이 리비전의 생성 시각은 릴리스 매니페스트의 `created_at`을 확인하세요.', '']
+    return ['**갱신 주기:** 일일 수집 계획으로 최근 월의 재수집과 과거 공백 보충을 진행합니다. '
+            '공공데이터포털 API의 일일 호출 한도와 검증 결과에 따라 날마다 새 릴리스나 '
             '특정 지역·월의 갱신이 보장되지는 않습니다. 이 리비전의 생성 시각은 릴리스 매니페스트의 `created_at`을 확인하세요.', '']
 
 

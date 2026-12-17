@@ -192,6 +192,12 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                       'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
         assert forbidden not in card
 
+    enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == parsed.data.to_dict()['configs']
+    for token in ('요청 계약월은 **2025-10 ~ 2025-11**', '서로 다른 시군구 코드(`lawd_code`)는 **2개**',
+                  '거래 행 샘플', 'data.take(3)', '## 파일 구성', '일일 수집 계획', '`coverage.not_collected`'):
+        assert token in enhanced
+
 
 @pytest.mark.parametrize('repo_id, expected', [('kapanet-dev/kapa-market-data', 'kapanet-dev/kapa-market-data'),
                                                (None, 'OWNER/DATASET'), ('bad repo/x"y', 'OWNER/DATASET')])
@@ -309,6 +315,13 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     assert 'load_dataset("demo-owner/demo-market", split="train", revision="HF_COMMIT_SHA")' in card
     assert 'OWNER/DATASET' not in card
     assert card.count('검토일 미기록') == 2
+
+    enhanced = a._dataset_card(manifest, None, market_repo_id='demo-owner/demo-market', edition=2)
+    assert '이 판의 선택 거래 행은 0개입니다' in enhanced
+    assert 'load_dataset(' not in enhanced
+    parquet_paths = sorted(path for path in payloads if path.endswith('.parquet'))
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == [
+        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': parquet_paths}]}]
 
 
 def test_dry_run_and_lock(setup, monkeypatch):

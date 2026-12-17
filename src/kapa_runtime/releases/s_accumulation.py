@@ -302,7 +302,8 @@ def _candidate(settings, store, job, data, parent, resolved, parent_root, secret
             refresh_sla_shortfall=max(0, missed))
     m, payloads = s.build(template, list(selected.values()), list(declared.values()), packs,
         payloads, routing=parent['routing'], withdrawn=parent['withdrawn_observations'])
-    notice = s.card(m, payloads.__getitem__, market_repo_id=public_market_repo_id(settings))
+    notice = s.card(m, payloads.__getitem__, market_repo_id=public_market_repo_id(settings),
+                    edition=data.get('market_card_edition', 1))
     m['files'] = [dict(path='README.md', sha256=hashlib.sha256(notice).hexdigest(), rows=0)]
     payloads['README.md'] = notice
     # Exact local-baseline delta before freezing. Remote repair/control differences
