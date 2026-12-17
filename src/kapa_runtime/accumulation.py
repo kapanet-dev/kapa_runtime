@@ -468,7 +468,7 @@ def _require_s_layout_for_new_job(parent):
     p._require(parent['schema_version'] == 'kapa-runtime-release/3', 'layout_s_migration_required')
 
 
-def collect_batch(settings, *, job_id=None, dry_run=False, client=None, single_pair=False,
+def collect_batch(settings, *, job_id=None, dry_run=False, client=None, can_start_pair=None,
                   clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
     if dry_run:
         return plan(settings, clock=clock)
@@ -577,7 +577,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None, single_p
                 limits[service] = min(9000, configured, registry.get(service).quota["daily_limit"])
             p._require(digest(data["plan"]) == data["plan_digest"], "verification_failed")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
-            started_pair = False
+            started_pairs = 0
             for item in (() if data.get('s_inputs') else data['plan']['items']):
                 code, month = item["lawd_code"], item["deal_ymd"]
                 completed = _completed(store, job, code, month)
@@ -588,9 +588,9 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None, single_p
                                 (job, code, month))
                     continue
                 # Replayed evidence costs no slice. Yield before reserving the next pair.
-                if single_pair and started_pair:
+                if can_start_pair is not None and not can_start_pair(started_pairs):
                     raise p.PipelineError("pair_slice_pause")
-                started_pair = True
+                started_pairs += 1
                 days = {}
                 def reserve():
                     # Both remaining services before either request, also on

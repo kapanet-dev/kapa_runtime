@@ -10,7 +10,7 @@ from huggingface_hub import DatasetCard
 import httpx
 import pytest
 
-from kapa_runtime import accumulation as a
+from kapa_runtime import accumulation as a, daily
 from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
@@ -370,21 +370,34 @@ def test_crash_resume_reuses_sibling(setup):
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='interrupted'").fetchone()[0] == 1
 
 
-def test_single_pair_slice_resumes_before_next_reservation(setup):
+@pytest.mark.parametrize('cap, ticks', [(None, [0, 9, 10]), (1, [0, 1, 2])])
+def test_pair_slice_resumes_before_next_reservation(setup, cap, ticks):
     calls = []
     def respond(request):
         calls.append(request.url.params['LAWD_CD'])
         return httpx.Response(200, content=ZERO)
     with client(respond) as http:
-        def run():
-            return a.collect_batch(setup, job_id='slice', client=http, clock=lambda: NOW, single_pair=True)
-        assert run() == {'state': 'paused', 'error_code': 'pair_slice_pause', 'completed_pairs': 1}
+        def run(gate):
+            return a.collect_batch(setup, job_id='slice', client=http, clock=lambda: NOW,
+                                   can_start_pair=gate)
+        gate = daily._pair_gate(10, cap, iter(ticks).__next__)
+        assert run(gate) == {'state': 'paused', 'error_code': 'pair_slice_pause', 'completed_pairs': 1}
         with StateStore(setup.state_db) as store:
             assert all(store.reserved_requests(s, '2026-11-12') == 3 for s in a.SERVICES)
         assert len(calls) == 2
-        assert run()['state'] == 'validated'
+        assert run(daily._pair_gate(10, cap, lambda: 20))['state'] == 'validated'
         assert len(calls) == 4
         assert calls[0] != calls[2]
+
+
+def test_multiple_pairs_within_window(setup):
+    with client() as http:
+        gate = daily._pair_gate(10, None, iter([5, 6, 14]).__next__)
+        result = a.collect_batch(setup, job_id='window', client=http, clock=lambda: NOW,
+                                 can_start_pair=gate)
+    assert result['state'] == 'validated'
+    with StateStore(setup.state_db) as store:
+        assert all(store.reserved_requests(s, '2026-11-12') == 6 for s in a.SERVICES)
 
 
 def test_quota_mid_job(setup):

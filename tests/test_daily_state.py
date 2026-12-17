@@ -50,7 +50,7 @@ def test_pull_daily_push_roundtrip_and_stop(state, monkeypatch):
     monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: {})
     ids = []
     def collect(*args, job_id, **kwargs):
-        assert kwargs['single_pair'] is True
+        assert kwargs['can_start_pair'](255)
         ids.append(job_id)
         return {'state': 'paused'}
     monkeypatch.setattr(daily.accumulation, 'collect_batch', collect)
