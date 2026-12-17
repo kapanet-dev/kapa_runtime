@@ -75,7 +75,7 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                     'SELECT 1 FROM batch_publications WHERE job_id=?', (job,)).fetchone()
             already_published = release and release['state'] in ('published', 'active')
             result = ({'state': 'validated'} if already_published or publishing else
-                      accumulation.collect_batch(settings, job_id=job, clock=clock))
+                      accumulation.collect_batch(settings, job_id=job, clock=clock, single_pair=True))
             if result.get('error_code') == 'layout_s_single_pair_budget_exceeded':
                 _atomic_write(stop, b'layout_s_single_pair_budget_exceeded; operator investigation required\n')
                 return {'state': 'failed', 'error_code': result['error_code'], 'exit_code': 1}

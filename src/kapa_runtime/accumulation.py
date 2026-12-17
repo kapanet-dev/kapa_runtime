@@ -468,7 +468,7 @@ def _require_s_layout_for_new_job(parent):
     p._require(parent['schema_version'] == 'kapa-runtime-release/3', 'layout_s_migration_required')
 
 
-def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
+def collect_batch(settings, *, job_id=None, dry_run=False, client=None, single_pair=False,
                   clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
     if dry_run:
         return plan(settings, clock=clock)
@@ -577,6 +577,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                 limits[service] = min(9000, configured, registry.get(service).quota["daily_limit"])
             p._require(digest(data["plan"]) == data["plan_digest"], "verification_failed")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
+            started_pair = False
             for item in (() if data.get('s_inputs') else data['plan']['items']):
                 code, month = item["lawd_code"], item["deal_ymd"]
                 completed = _completed(store, job, code, month)
@@ -586,6 +587,10 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                     con.execute("UPDATE work_items SET state='complete' WHERE job_id=? AND lawd_code=? AND deal_ymd=?",
                                 (job, code, month))
                     continue
+                # Replayed evidence costs no slice. Yield before reserving the next pair.
+                if single_pair and started_pair:
+                    raise p.PipelineError("pair_slice_pause")
+                started_pair = True
                 days = {}
                 def reserve():
                     # Both remaining services before either request, also on
@@ -642,7 +647,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
             if con.execute('SELECT state FROM collection_jobs WHERE job_id=?', (job,)).fetchone()[0] == 'preparing':
                 raise  # Durable admitted intent; same-ID retry installs its exact bytes.
             code = exc.error_code if isinstance(exc, p.PipelineError) else "verification_failed"
-            pause = code in ("quota_pause", "provider_pause")
+            pause = code in ("quota_pause", "provider_pause", "pair_slice_pause")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
             data["stop_code"] = code
             con.execute("UPDATE collection_jobs SET state=?,data=? WHERE job_id=?",

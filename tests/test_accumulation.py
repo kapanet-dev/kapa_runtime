@@ -370,6 +370,23 @@ def test_crash_resume_reuses_sibling(setup):
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='interrupted'").fetchone()[0] == 1
 
 
+def test_single_pair_slice_resumes_before_next_reservation(setup):
+    calls = []
+    def respond(request):
+        calls.append(request.url.params['LAWD_CD'])
+        return httpx.Response(200, content=ZERO)
+    with client(respond) as http:
+        def run():
+            return a.collect_batch(setup, job_id='slice', client=http, clock=lambda: NOW, single_pair=True)
+        assert run() == {'state': 'paused', 'error_code': 'pair_slice_pause', 'completed_pairs': 1}
+        with StateStore(setup.state_db) as store:
+            assert all(store.reserved_requests(s, '2026-11-12') == 3 for s in a.SERVICES)
+        assert len(calls) == 2
+        assert run()['state'] == 'validated'
+        assert len(calls) == 4
+        assert calls[0] != calls[2]
+
+
 def test_quota_mid_job(setup):
     with StateStore(setup.state_db) as store:
         for service in a.SERVICES:
