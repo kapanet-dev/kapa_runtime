@@ -12,7 +12,7 @@ class RunnerLost(BaseException):
     pass
 
 
-@pytest.mark.parametrize('failure', [None, 'wrong_job', 'state_write'])
+@pytest.mark.parametrize('failure', [None, 'wrong_job', 'state_write', 'lost_ack'])
 def test_prewrite_checkpoint(state, monkeypatch, failure):
     settings, api = state
     b.push(settings, initial=True, api=api)
@@ -43,9 +43,29 @@ def test_prewrite_checkpoint(state, monkeypatch, failure):
         def refuse(*args, **kwargs):
             raise b.StateBundleError('offline')
         monkeypatch.setattr(b, '_commit', refuse)
+    lost = failure == 'lost_ack'
+    if lost:
+        original = api.create_commit
+
+        def lose_ack(repo, **kwargs):
+            result = original(repo, **kwargs)
+            if any(op.path_in_repo == b.INDEX for op in kwargs['operations']):
+                raise RunnerLost
+            return result
+
+        monkeypatch.setattr(api, 'create_commit', lose_ack)
+        failure = None
     with b.exclusive(settings), StateStore(settings.state_db) as store:
         store._connection.execute('CREATE TABLE batch_publications (job_id TEXT PRIMARY KEY,data TEXT,digest TEXT)')
         with batch.durable_publication(settings, state_api=api):
+            if lost:
+                with pytest.raises(RunnerLost):
+                    batch._commit(store, 'job', journal, 'staging', Market(), {}, parent,
+                                  settings.cache_dir, lambda: None)
+                assert not writes and (settings.data_root / b.CHECKPOINT).exists()
+                monkeypatch.setattr(api, 'create_commit', original)
+                journal = batch._load(store, 'job')
+                first = journal['staging']['marker']
             with pytest.raises(b.StateBundleError if failure else RunnerLost):
                 batch._commit(store, 'job', journal, 'staging', Market(), {}, parent,
                               settings.cache_dir, lambda: None)
@@ -53,6 +73,8 @@ def test_prewrite_checkpoint(state, monkeypatch, failure):
     if failure:
         assert not writes
         return
+    assert len(writes) == 1
+    assert not (settings.data_root / b.CHECKPOINT).exists()
     restored = copy_settings(settings, 'fresh')
     b.pull(restored, api=api)
     assert (restored.data_root / 'daily/pending-job.txt').read_bytes() == b'job'
@@ -60,5 +82,5 @@ def test_prewrite_checkpoint(state, monkeypatch, failure):
         saved = batch._load(store, 'job')['staging']
     assert saved['attempted'] and saved['parent'] == parent
     assert saved['uploads'] == ['data']
-    assert saved['markers'] == [previous, writes[0]]
+    assert saved['markers'] == ([previous, first, writes[0]] if lost else [previous, writes[0]])
     assert saved['marker'] == writes[0]

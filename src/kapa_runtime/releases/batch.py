@@ -234,6 +234,17 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
         def before_commit(uploads=None):
             guard()
             writer._require_head(parent)
+            checkpoint = _checkpoint.get()
+            if checkpoint is not None:
+                from ..state_bundle import _load_checkpoint, checkpoint_publication
+                if not is_s:
+                    raise PublishError('Durable publication requires layout S')
+                settings, state_api = checkpoint
+                # A landed index can only be adopted with the unchanged ledger and spool.
+                if _load_checkpoint(settings) is not None:
+                    checkpoint_publication(settings, store, job, journal, api=state_api)
+                    guard()
+                    writer._require_head(parent)
             if is_s:
                 previous = record.get('markers', [record['marker']] if record.get('marker') else [])
                 record.update(markers=[*previous, marker], marker=marker)
@@ -244,12 +255,7 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
                     record['uploads_unknown'] = True  # Unknown plan: adoption reads bytes.
             record['attempted'] = True
             _save(store, job, journal)
-            checkpoint = _checkpoint.get()
             if checkpoint is not None:
-                from ..state_bundle import checkpoint_publication
-                if not is_s:
-                    raise PublishError('Durable publication requires layout S')
-                settings, state_api = checkpoint
                 checkpoint_publication(settings, store, job, journal, api=state_api)
                 guard()
         try:
