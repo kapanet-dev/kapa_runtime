@@ -144,7 +144,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     assert parsed.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
     assert parsed.data.size_categories == ['n<1K']
     if not sharded and github_org == GITHUB_ORG:
-        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '15d931d38c2a731885f6985c8c3494e5f9ef90568fa9e32f123492b30507cc3d'
+        assert hashlib.sha256(card.encode('utf-8')).hexdigest() == '29aade882f7f1aecc2da49300e3244cbc526b2c644ba5fca839292402e247cf6'
         # Only the license-scope organization name changed from the KAPA wording.
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
         assert LICENSE_SCOPE in card and LICENSE_SCOPE_KAPA not in card
@@ -158,10 +158,6 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     _, header, body = card.split('---\n', 2)
     assert body.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
     assert all(path in header and path not in body for path in paths)
-    assert '요청 계약월은 **2025-10 ~ 2025-11**' in body
-    assert '거래 행 샘플' in body and 'data.take(3)' in body
-    assert '## 파일 구성' in body
-    assert '서로 다른 시군구 코드(`lawd_code`)는 **2개**' in body
     assert '| 2025-10 | 1 | 1 / 1 |' in body
     assert '| 2025-11 | 2 | 2 / 2 |' in body  # Includes a confirmed zero pair.
     assert '총 **113행** (매매 20행, 전월세 93행)' in body
@@ -182,7 +178,7 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
                  '이 누적 릴리스의 현행 검증 근거가 아닙니다', 'synthetic-card', 'b' * 40,
                  '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
                  '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
-                 '일일 수집 계획', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                 '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
                  'coverage_shards', '## 인용', '> KAPANET-DEV. *서울 아파트 매매·전월세 실거래 관측*(`OWNER/DATASET`',
                  '릴리스 `synthetic-card`', '## 관련 데이터셋',
                  '[kapanet-dev/kapa-market-stats](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',
@@ -195,6 +191,12 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
     for forbidden in ('동/호는 미공개', 'Partial addresses', 'not duplicate current records',
                       'pacappkor', '@', '/Users/', '/home/', '합성 이용조건 검토 기록', '2026-10-02'):
         assert forbidden not in card
+
+    enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == parsed.data.to_dict()['configs']
+    for token in ('요청 계약월은 **2025-10 ~ 2025-11**', '서로 다른 시군구 코드(`lawd_code`)는 **2개**',
+                  '거래 행 샘플', 'data.take(3)', '## 파일 구성', '일일 수집 계획', '`coverage.not_collected`'):
+        assert token in enhanced
 
 
 @pytest.mark.parametrize('repo_id, expected', [('kapanet-dev/kapa-market-data', 'kapanet-dev/kapa-market-data'),
@@ -313,6 +315,13 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
     assert 'load_dataset("demo-owner/demo-market", split="train", revision="HF_COMMIT_SHA")' in card
     assert 'OWNER/DATASET' not in card
     assert card.count('검토일 미기록') == 2
+
+    enhanced = a._dataset_card(manifest, None, market_repo_id='demo-owner/demo-market', edition=2)
+    assert '이 판의 선택 거래 행은 0개입니다' in enhanced
+    assert 'load_dataset(' not in enhanced
+    parquet_paths = sorted(path for path in payloads if path.endswith('.parquet'))
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == [
+        {'config_name': 'default', 'data_files': [{'split': 'train', 'path': parquet_paths}]}]
 
 
 def test_dry_run_and_lock(setup, monkeypatch):

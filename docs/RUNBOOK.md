@@ -574,6 +574,10 @@ producer 원본 manifest 및 publication ledger가 필요하다. v1 ACTIVE에는
 `accumulation_smoke_verified: true`를 설정한다. 기존 서비스 `max_requests`(3의 배수,
 3~150), terms_reviewed/terms_basis, fixture_evidence가 여전히 필수다.
 
+새 시장 데이터 카드에 판본별 조회·샘플 안내를 넣으려면 `runtime.json`에 `"market_card_edition": 2`를 설정한다.
+기본값 `1`은 기존 카드 바이트를 재현한다. 배치의 카드 판본은 작업 생성 시 고정된다. 부트스트랩·레이아웃 S 이전·철회도 새 후보를 만들 때 이 설정을 적용한다.
+동결된 후보를 재개할 때는 기존 README 바이트와 매니페스트 해시를 사용한다.
+
 실행 명령은 `collect-batch --config runtime.json --job-id day-20261112`다. 한 job은 최대
 60 pair의 계획을 고정하고 각 pair 시작 전에 sale/rent **둘 다** runs ledger에 원자적으로
 예약한다. 각 요청 직전 Seoul 날짜를 확인하여 자정에는 두 서비스를 다시 선예약한다.

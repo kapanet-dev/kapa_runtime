@@ -214,8 +214,16 @@ def _bootstrap_cumulative(settings, *, release_id, import_release=None, dry_run=
                 coverage=coverage_for_partitions(parts, [{k: part[k] for k in
                     ('lawd_code', 'deal_ymd', 'service_id')} for part in parts]))
             # Render only for a new job. Recovery reuses the exact card in its frozen inputs.
-            card = a._dataset_card(m, None, market_repo_id=public_market_repo_id(settings)).encode('utf-8')
-            scan_secret_payload(card, 'README.md', secrets)
+            if settings.market_card_edition == 2:
+                card = a._dataset_card(m, None, market_repo_id=public_market_repo_id(settings),
+                                       edition=2).encode('utf-8')
+                scan_secret_payload(card, 'README.md', secrets)
+            else:
+                # No wildcard: the default viewer selects only the proven import inventory.
+                card = ('---\nconfigs:\n- config_name: default\n  data_files:\n  - split: train\n    path:\n'
+                        + ''.join('    - ' + json.dumps(name) + '\n' for name in sorted(sources))
+                        + '---\n# Cumulative bootstrap\n\nOriginal observations, not new collection. '
+                        'Partial addresses; legal_verified=false. See manifest for exact coverage.\n').encode()
             m['files'] = [dict(path='README.md', sha256=hashlib.sha256(card).hexdigest(), rows=0)]
             m = validate_manifest(m)
             data = dict(kind='bootstrap', explicit_imports=imports, imports=origins,

@@ -164,7 +164,7 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     assert card.data.tags == ['real-estate', 'korea', 'appraisal', 'statistics']
     assert card.data.size_categories == ['n<1K']
     if github_org == GITHUB_ORG:
-        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == 'b38d3faf21d082fae5dcde26563fb6f138a7c6606f75ea2cd2566fe62329e843'
+        assert hashlib.sha256(rendered.encode('utf-8')).hexdigest() == '868171e148ef70b87204df13480bc96a04e435348bd58490162f068e3a51ebde'
         # Only the license-scope organization name changed from the KAPA wording.
         from unittest.mock import patch
         from kapa_runtime.dataset_card import LICENSE_SCOPE, LICENSE_SCOPE_KAPA
@@ -178,10 +178,6 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     ]}]
     assert card.text.startswith('# 서울 아파트 매매·전월세 실거래 관측\n')
     assert f"`{'c' * 40}`" in card.text
-    assert '요청 계약월은 **2025-10 ~ 2025-11**' in card.text
-    assert '거래 행 샘플' in card.text and 'data.take(3)' in card.text
-    assert '## 파일 구성' in card.text
-    assert '서로 다른 시군구 코드(`lawd_code`)는 **2개**' in card.text
     assert '| 2025-10 | 1 | 1 / 1 |' in card.text
     assert '| 2025-11 | 1 | 1 / 1 |' in card.text  # Confirmed zero pair, no current rows.
     assert '| 2025-12 |' not in card.text  # Declared but uncollected.
@@ -200,7 +196,7 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
                   '비공식 프로젝트입니다.', 'not affiliated with or endorsed by HRDK',
                   '## 이용 범위와 한계', '**감정평가 결과가 아닙니다.**', '**공식 자료가 아닙니다.**',
                   '출처 표시: 국토교통부 실거래가 공개시스템 자료(공공데이터포털',
-                  '일일 수집 계획', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
+                  '매일 02:30(KST, Asia/Seoul) 예약 실행', '## 무결성 확인(해시)', 'info.lfs.sha256', 'info.blob_id',
                   '("files", "current_files", "selection_files", "release_packs")', '## 인용',
                   f"릴리스 `{m['release_id']}`", '## 관련 데이터셋',
                   'https://huggingface.co/datasets/kapanet-dev/kapa-market-stats)',
@@ -215,6 +211,14 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
         assert token not in rendered
     with pytest.raises(ValueError, match='Selection bytes mismatch'):
         s.card(m, lambda _: b'corrupted selection')
+
+    enhanced = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data',
+                      edition=2).decode('utf-8')
+    assert DatasetCard(enhanced).data.to_dict()['configs'] == card.data.to_dict()['configs']
+    for token in ('전국의 아파트 거래 수집이 목표', '요청 계약월은 **2025-10 ~ 2025-11**',
+                  '서로 다른 시군구 코드(`lawd_code`)는 **2개**', '거래 행 샘플', 'data.take(3)', '## 파일 구성',
+                  '일일 수집 계획', '시군구 코드 앞 두 자리의 인덱스'):
+        assert token in enhanced
 
 
 @pytest.mark.parametrize('reviewed_at', [None, '2026-2-01', '2026-02-30', '20260201',
@@ -259,8 +263,10 @@ def test_s_tamper_closed(role):
         s.verify(m, payloads.__getitem__, archive=True)
 
 
-def test_migration_preview_and_apply(migration):
+@pytest.mark.parametrize('edition', [1, 2])
+def test_migration_preview_and_apply(migration, edition):
     settings, api = migration
+    settings = replace(settings, market_card_edition=edition)
     result = migrate_layout_s(settings, release_id='to-s', api=api)
     assert result['dry_run'] is True
     assert result['staging']['cleanup']['ops'] == 1
@@ -279,6 +285,9 @@ def test_migration_preview_and_apply(migration):
         {'config_name': 'default', 'data_files': []},
     ]
     assert '총 **0행**' in card.decode('utf-8')
+    if edition == 2:
+        assert '이 판의 선택 거래 행은 0개입니다' in card.decode('utf-8')
+        assert b'load_dataset(' not in card
     a.p.activate(settings, release_id='to-s', cumulative=True, api=api)
     assert a.p.query(settings, filters={'lawd_code': '11110'})['total'] == 0
 

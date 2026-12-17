@@ -21,10 +21,11 @@ from test_public_promotion import MultiRepoApi
 def publication(setup, monkeypatch, request):
     namespace = getattr(request, 'param', 'owner')
     legacy_card = namespace == 'legacy-card'
-    if legacy_card:
+    edition = 2 if namespace == 'edition-2' else 1
+    if legacy_card or edition == 2:
         namespace = 'owner'
     settings = replace(setup, hf_namespace=namespace, hf_repos={'market': 'data'},
-                       hf_visibilities={'market': 'public'})
+                       hf_visibilities={'market': 'public'}, market_card_edition=edition)
     api = MultiRepoApi()
     for repo, private in [(f'{namespace}/data', False), (f'{namespace}/data-staging', True)]:
         api.create_repo(repo, private=private)
@@ -206,7 +207,7 @@ def test_v2_target_preflight_preserves_transient_reason(tmp_path, monkeypatch, m
     assert error.value.reason == reason and str(error.value) == 'Publication target check failed'
 
 
-@pytest.mark.parametrize('publication', ['owner', 'legacy-card'], indirect=True)
+@pytest.mark.parametrize('publication', ['owner', 'legacy-card', 'edition-2'], indirect=True)
 def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     import httpx
     settings, api = publication
@@ -223,6 +224,7 @@ def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     api.create_commit = original
     path = settings.snapshots_dir / 'B' / 'README.md'
     frozen = path.read_bytes()
+    assert ('## 파일 구성'.encode('utf-8') in frozen) == (settings.market_card_edition == 2)
     path.write_bytes(frozen + b'changed')
     with pytest.raises(a.p.PipelineError, match='local_hash_mismatch'):
         publish_batch(settings, job_id='B', api=api)
@@ -231,7 +233,8 @@ def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     def no_render(*args, **kwargs):
         pytest.fail('resuming a frozen v2 publication must not render a new card')
     monkeypatch.setattr(a, '_dataset_card', no_render)
-    assert publish_batch(settings, job_id='B', api=api)['state'] == 'published'
+    resumed = replace(settings, market_card_edition=3 - settings.market_card_edition)
+    assert publish_batch(resumed, job_id='B', api=api)['state'] == 'published'
     assert api.repos['owner/data']['files']['README.md'] == frozen
 
 

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from dataclasses import replace
 import json
 
 import pytest
@@ -213,6 +214,8 @@ def test_preparation_crash_resume(legacy, monkeypatch, boundary):
     from pathlib import Path
     from kapa_runtime.releases import bootstrap as b
     settings, api = legacy
+    edition = 2 if boundary == 'recorded' else 1
+    settings = replace(settings, market_card_edition=edition)
     original_prepare = b._prepare_snapshot
     original_materialize = b.materialize
     original_rename = Path.rename
@@ -263,11 +266,15 @@ def test_preparation_crash_resume(legacy, monkeypatch, boundary):
     def no_render(*args, **kwargs):
         pytest.fail('bootstrap preparation must reuse the frozen card')
     monkeypatch.setattr(b.a, '_dataset_card', no_render)
-    assert bootstrap_cumulative(settings, release_id='boot', api=api)['state'] == 'published'
+    resumed = replace(settings, market_card_edition=3 - edition)
+    assert bootstrap_cumulative(resumed, release_id='boot', api=api)['state'] == 'published'
     final = p._read_manifest(settings.manifests_dir / 'boot.json')
     assert final['created_at'] == data['created_at']
     assert final['selected_partitions'] == data['manifest']['selected_partitions']
-    assert '검증된 이전 관측을 가져와' in data['card']
+    if edition == 2:
+        assert '검증된 이전 관측을 가져와' in data['card']
+    else:
+        assert '# Cumulative bootstrap' in data['card']
     assert api.repos['owner/data']['files']['README.md'] == data['card'].encode('utf-8')
     assert (leftover / 'partial').read_bytes() == b'untrusted'
     assert len(api.commits) == 4

@@ -13,6 +13,7 @@ def test_relative_paths_and_derived(tmp_path):
     config.write_text(json.dumps({"workspace": "work", "credential_files": {"rone": "fake.txt"},
                                  "hf_namespace": "example-org", "hf_repos": {"market": "kapa-market-data"}}))
     settings = RuntimeSettings.load(config)
+    assert settings.market_card_edition == 1
     assert settings.hf_namespace == "example-org"
     assert settings.workspace == tmp_path / "work"
     assert settings.data_root == tmp_path / "work" / "_kapa_data"
@@ -38,7 +39,8 @@ def test_env_path_and_explicit_override(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("body", ['{}', '{', '[]', '{"workspace":".","workspace":"bad"}',
     '{"workspace":".","data_root":NaN}', '{"workspace":".","credential_files":{"unknown":"x"}}',
-    '{"workspace":".","hf_repos":{"market":null}}', '{"workspace":42}'])
+    '{"workspace":".","hf_repos":{"market":null}}', '{"workspace":42}',
+    '{"workspace":".","market_card_edition":true}', '{"workspace":".","market_card_edition":3}'])
 def test_bad_configs_are_sanitized(tmp_path, body):
     config = tmp_path / "bad.json"
     config.write_text(body)
@@ -46,6 +48,12 @@ def test_bad_configs_are_sanitized(tmp_path, body):
         RuntimeSettings.load(config)
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
+
+
+def test_market_card_edition(tmp_path):
+    config = tmp_path / "runtime.json"
+    config.write_text('{"workspace":".","market_card_edition":2}')
+    assert RuntimeSettings.load(config).market_card_edition == 2
 
 
 def test_missing_config(monkeypatch, tmp_path):
