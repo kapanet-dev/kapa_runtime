@@ -36,17 +36,20 @@ def _pair_gate(seconds, pair_cap, timer):
 
 # Allow nominal headroom in the 90-minute job for restore and state transfer.
 def daily_run(settings, *, fixture_revision=None, clock=lambda: datetime.now(ZoneInfo('Asia/Seoul')),
-              budget_seconds=3600, pair_cap=None, timer=monotonic):
+              budget_seconds=3600, pair_cap=None, timer=monotonic,
+              checkpoint_publication=False, state_api=None):
     from .state_bundle import exclusive
     can_start = _pair_gate(budget_seconds, pair_cap, timer)
     try:
         with exclusive(settings):
-            return _daily_run(settings, fixture_revision=fixture_revision, clock=clock, can_start=can_start)
+            return _daily_run(settings, fixture_revision=fixture_revision, clock=clock,
+                              can_start=can_start, checkpoint_publication=checkpoint_publication,
+                              state_api=state_api)
     except FileExistsError:
         return {'state': 'locked', 'exit_code': 4}
 
 
-def _daily_run(settings, *, fixture_revision=None, clock, can_start):
+def _daily_run(settings, *, fixture_revision=None, clock, can_start, checkpoint_publication, state_api):
     root = settings.data_root / 'daily'
     _safe_path(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -103,7 +106,12 @@ def _daily_run(settings, *, fixture_revision=None, clock, can_start):
                 pending.unlink()
                 return {'state': 'empty', 'exit_code': 0}
             p._require(result.get('state') == 'validated', 'daily_collection_failed')
-            result = publish_batch(settings, job_id=job)
+            if checkpoint_publication:
+                from .releases.batch import durable_publication
+                with durable_publication(settings, state_api=state_api):
+                    result = publish_batch(settings, job_id=job)
+            else:
+                result = publish_batch(settings, job_id=job)
             p._require(result.get('state') == 'published', 'daily_publication_failed')
             result = p.activate(settings, release_id=job, cumulative=True)
             p._require(result.get('state') == 'active', 'daily_activation_failed')
