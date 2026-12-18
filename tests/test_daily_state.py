@@ -291,7 +291,9 @@ def test_workflow_contract():
     assert '--fixture-revision' not in json.dumps(workflow)
     assert steps[-2]['run'] == 'uv run --locked kapa-runtime daily-run --config "$RUNNER_TEMP/runtime.json"'
     assert steps[-1]['if'] == "always() && steps.pull.outcome == 'success' && steps.evidence.outcome == 'success'"
-    assert 'state push' in steps[-1]['run']
+    save = steps[-1]['run']
+    assert 'receipt=$(uv run --locked kapa-runtime state push' in save
+    assert 'python -I tools/checkpoint_summary.py >> "$GITHUB_STEP_SUMMARY"' in save
     pins = json.loads((root / 'tools/collector-pins.json').read_text(encoding='utf-8'))
     assert all(re.fullmatch('[a-f0-9]{40}', pins[n]) for n in ('kapa_knowledge', 'kapa_skills'))
 
@@ -715,3 +717,18 @@ def test_isolated_verify(state, monkeypatch, passed):
     with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
         b.verify(settings, api=api)
     assert len(roots) == 1
+
+
+@pytest.mark.parametrize("payload, valid", [
+    (json.dumps(dict(state="saved", commit_sha="a" * 40, warnings=["omit"])), True),
+    (json.dumps(dict(state="restored", commit_sha="a" * 40)), False),
+    (json.dumps(dict(state="saved", commit_sha="a" * 39)), False),
+    (json.dumps(dict(state="saved", commit_sha="a" * 40 + "\n")), False),
+    ("{", False),
+])
+def test_checkpoint_summary(payload, valid):
+    script = Path(__file__).parents[1] / "tools/checkpoint_summary.py"
+    result = subprocess.run([sys.executable, "-I", str(script)], input=payload,
+                            text=True, capture_output=True)
+    assert (result.returncode == 0) == valid
+    assert result.stdout == ("Saved state checkpoint: " + "a" * 40 + "\n" if valid else "")

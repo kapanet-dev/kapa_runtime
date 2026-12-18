@@ -253,6 +253,13 @@ and replay evidence, not disposable cache. Any narrower allowlist needs separate
 recovery tests (pending, built, published-not-active, rollback and historical owners)
 and operator-approved retention; streaming alone does not establish that safety.
 
+The accumulation job copies the confirmed saved state SHA to its GitHub
+run summary, independently of the state store. This public entry identifies
+the state commit, not the workflow revision or a successful daily run.
+Keep the run URL, attempt and SHA in the operator record before run expiry.
+If the runner stops after push or summary delivery fails, the remote may
+have advanced without a record. Reconcile it before retrying.
+
 For supervised recovery, pass the last independently recorded state push
 `commit_sha` as `state pull --expected-head FULL_SHA --config recovery.json`.
 Any different head (including a newer commit) stops with `state_parent_changed`
