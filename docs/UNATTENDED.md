@@ -110,6 +110,11 @@ heads are verified and reused, never moved. See RUNBOOK for tag receipt semantic
    For an offline fixture check, set it to `dry-run` and dispatch on **main**.
    Checkout and dependency installation may use the network; the tests use
    fixtures, with no collector environment, production secrets or state transfer.
+   For the intended main SHA in **Daily accumulation**, confirm `dry-run`,
+   `test: success` and `collect: skipped` together. A green disarmed run with
+   skipped tests does not count. In `publish` mode, a skipped collector leaves
+   collection unverified. Record private restore, live publication and ACTIVE
+   query results separately.
 2. **Do not set `publish` until both operational gates are implemented and
    verified:** durable pre-write publication intent, including recovery markers,
    must survive loss of the runner **before any market commit**, and resumable
