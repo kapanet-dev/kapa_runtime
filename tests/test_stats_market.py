@@ -58,21 +58,21 @@ class Definitions(unittest.TestCase):
             self.assertEqual([f["path"] for p in selected.values() for f in p["files"]], [current])
             self.assertEqual(next(stats.coverage_rows(cov))[-2:], ("zero", "not_collected"))
             fetch.assert_called_once()
+        reused = root["selected_partitions"][0] | rent
+        invalid = root | {"selected_partitions": [*root["selected_partitions"], reused]}
+        with patch.object(stats, "download", return_value=json.dumps(invalid).encode()):
+            with self.assertRaisesRegex(ValueError, "Observation reused"):
+                stats.load_selection("0" * 40)
         root["selected_partitions"] *= 2
         with patch.object(stats, "download", return_value=json.dumps(root).encode()):
             with self.assertRaisesRegex(ValueError, "Duplicate current partition"):
                 stats.load_selection("0" * 40)
 
     def partition(self, kind, records):
-        schema = pa.schema([
-            ("contract_date", pa.date32()), ("lawd_code", pa.string()), ("asset_type", pa.string()),
-            ("transaction_type", pa.string()), ("observation_id", pa.string()),
-            ("price_krw", pa.int64()), ("area_m2", pa.decimal128(12, 4)), ("area_type", pa.string()),
-            ("cancellation_status", pa.string()), ("cancellation_date", pa.date32()),
-            ("deposit_krw", pa.int64()), ("monthly_rent_krw", pa.int64()),
-        ])
+        from kapa_runtime.storage.parquet import SCHEMAS
+        schema = SCHEMAS["kapa-runtime-data/2"]
         defaults = dict(contract_date=date(2006, 1, 9), lawd_code="11110", asset_type="apartment",
-                        transaction_type=kind, observation_id="test")
+                        transaction_type=kind, observation_id="test", source_price_unit="10k-KRW")
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as work:
             work = Path(work)
             files = []
@@ -86,6 +86,11 @@ class Definitions(unittest.TestCase):
                 shutil.copyfile(work / url.rsplit("/", 1)[1], target)
             with patch.object(stats, "download", side_effect=copy):
                 return stats.partition_stats("0" * 40, ("200601", "11110", kind), part, work / "input.parquet")
+
+    def test_missing_or_wrong_source_unit(self):
+        for unit in (None, "KRW"):
+            with self.assertRaisesRegex(ValueError, "source price unit"):
+                self.partition("sale", [[dict(source_price_unit=unit)]])
 
     def test_sale_multiple_shards_exclusions_and_unit_price(self):
         eligible = dict(area_type="exclusive", area_m2=Decimal(50))
@@ -178,8 +183,8 @@ def test_market_build_verify_and_resume_with_pinned_fake_hub():
     cell = dict(deal_ymd='200601', lawd_code='11110', service_id='molit-apartment-sale')
     path = ('data/observations/new/asset_type=apartment/transaction_type=sale/lawd_code=11110/'
             'contract_year=2006/contract_month=01/part-00001.parquet')
-    schema = pa.schema([(c, pa.string()) for c in (*stats.ROW_COLS, 'price_krw', 'area_m2', 'area_type',
-                                                    'cancellation_status', 'cancellation_date')])
+    from kapa_runtime.storage.parquet import SCHEMAS
+    schema = SCHEMAS["kapa-runtime-data/2"]
     buf = io.BytesIO()
     pq.write_table(pa.Table.from_pylist([], schema=schema), buf)
     body = buf.getvalue()

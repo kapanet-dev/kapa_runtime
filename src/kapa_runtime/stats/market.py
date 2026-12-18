@@ -186,7 +186,7 @@ def load_selection(sha):
     require(root.get("data_schema_version") == "kapa-runtime-data/2", "Unsupported data schema")
     require(isinstance(root.get("release_id"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", root["release_id"]),
             "Invalid source release ID")
-    selected, seen_paths = {}, set()
+    selected, seen_paths, observations = {}, set(), set()
     global_cov = {name: set() for name in COVERAGE}
     owned_pairs = set()
 
@@ -210,6 +210,8 @@ def load_selection(sha):
             require(type(rows) is int and rows >= 0 and part["status"] == ("success" if rows else "zero")
                     and part["schema"] == "kapa-runtime-data/2", f"Invalid partition metadata: {k}")
             require(k not in local, f"Duplicate current partition: {k}")
+            require(observation not in observations, "Observation reused across partitions")
+            observations.add(observation)
             suffix = (f"asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
                       f"contract_year={month[:4]}/contract_month={month[4:]}/part-[0-9]{{5}}\\.parquet")
             for file in part["files"]:
@@ -268,7 +270,9 @@ def partition_stats(sha, k, partition, tmp, cache=None):
     is_sale = kind == "sale"
     metrics = (("price_krw", "area_m2", "area_type", "cancellation_status", "cancellation_date")
                if is_sale else ("deposit_krw", "monthly_rent_krw"))
-    cols = ROW_COLS + metrics
+    from ..storage.parquet import SCHEMAS
+
+    cols = ROW_COLS + ("source_price_unit",) + metrics
     primary, secondary, tertiary = [], [], []
     counts, audit = Counter(), []
     with localcontext() as ctx:
@@ -283,9 +287,11 @@ def partition_stats(sha, k, partition, tmp, cache=None):
             file_counts = Counter()
             with pq.ParquetFile(source) as parquet:
                 require(parquet.metadata.num_rows == file["rows"], f"Parquet footer row mismatch: {path}")
-                require(set(cols) <= set(parquet.schema_arrow.names), f"Missing source columns: {path}")
+                require(parquet.schema_arrow.equals(SCHEMAS["kapa-runtime-data/2"], check_metadata=True),
+                        f"Unexpected v2 source schema: {path}")
                 for batch in parquet.iter_batches(batch_size=4096, columns=cols, use_threads=False):
                     for row in batch.to_pylist():
+                        require(row["source_price_unit"] == "10k-KRW", f"Unexpected source price unit: {path}")
                         date = row["contract_date"]
                         require(date is not None and (date.year * 100 + date.month) == int(month)
                                 and row["lawd_code"] == district and row["transaction_type"] == kind

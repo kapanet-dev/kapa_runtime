@@ -948,3 +948,22 @@ def test_schema_3_without_land_changes_only_card_and_digest(tmp_path, monkeypatc
     assert {path for path in after if after[path] != before[path]} == {"README.md", "manifests/release.json"}
     b.build(weekly_raw, old, verify=True, tables_raw=tmp_path / "tables")
     assert "curated_inference" not in (new / "README.md").read_text(encoding="utf-8")
+
+
+def test_replay_rejects_wrong_period_and_missing_item_unit():
+    rows = FakeRone().period_rows(IDX, "MM", "202510")
+    check = rt.check_unit(IDX, "MM", ["202510"], False)
+    check(rows)
+    for change, message in [({"WRTTIME_DESC": label("MM", "202511")}, "period label"),
+                            ({"ITM_NM": None, "UI_NM": None}, "Item or unit")]:
+        with pytest.raises(ValueError, match=message):
+            check([rows[0] | change, *rows[1:]])
+
+
+def test_split_national_group():
+    table = next(t for t, spec in land.LAND_TABLES.items() if spec["axis"] == "GRP")
+    rows = LandFake().rows(table, LAND_END)
+    national = [r for r in rows if land.nationwide(r, table)]
+    national[0]["GRP_ID"] = 99999
+    with pytest.raises(ValueError, match="Multiple nationwide"):
+        land.check_period(table, LAND_END, False)(rows)
