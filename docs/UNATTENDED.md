@@ -116,6 +116,10 @@ heads are verified and reused, never moved. See RUNBOOK for tag receipt semantic
    time-slicing must checkpoint useful progress within the Actions time budget
    rather than depend on a runner reaching a post-failure state push. A successful
    fixture run or supervised cutover does not satisfy these gates.
+   After validation, daily-run checks the collection deadline again before
+   starting a new publication. At expiry it returns paused with the same
+   pending ID so the next run can revalidate the built batch. This does
+   not bound publication recovery, in-flight work or state transfer.
 3. While disarmed, review and test the exact **main** revision. Set the repository
    variable `KAPA_APPROVED_RUNTIME_SHA` to its full lowercase commit SHA. Ensure
    the restored operator policy already has reviewed `fixture_evidence` with

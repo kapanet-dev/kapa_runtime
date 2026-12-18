@@ -71,6 +71,29 @@ def test_pull_daily_push_roundtrip_and_stop(state, monkeypatch):
     assert not (later.data_root / 'daily/STOP').exists()
 
 
+def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
+    settings, _ = state
+    job = 'daily-20261112-120000'
+    pending = settings.data_root / 'daily/pending-job.txt'
+    plans, published = [], []
+    monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: plans.append(True))
+    monkeypatch.setattr(daily.accumulation, 'collect_batch', lambda *a, **k: {'state': 'validated'})
+
+    def publish(settings, *, job_id):
+        published.append(job_id)
+        return {'state': 'published'}
+
+    monkeypatch.setattr(daily, 'publish_batch', publish)
+    monkeypatch.setattr(daily.p, 'activate', lambda *a, **k: {'state': 'active'})
+    monkeypatch.setattr(daily.p, 'query', lambda *a, **k: {'snapshot_id': job})
+    result = daily.daily_run(settings, clock=lambda: NOW, budget_seconds=10,
+                             timer=iter([5, 15]).__next__, checkpoint_publication=True)
+    assert result == {'state': 'paused', 'job_id': job, 'exit_code': 0}
+    assert pending.read_text() == job and not published
+    assert daily.daily_run(settings, timer=lambda: 20, pair_cap=1)['state'] == 'active'
+    assert plans == [True] and published == [job] and not pending.exists()
+
+
 def test_daily_success_and_query_mismatch(state, monkeypatch):
     settings, _ = state
     monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: {})
