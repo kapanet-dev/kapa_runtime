@@ -26,9 +26,16 @@ def check_rules():
     # Fail closed on edits to classification, money math or serialization.
     functions = (m.partition_stats, m.is_cancelled, m.quantile, m.render_decimal, m.write_csv)
     code = "".join(inspect.getsource(f) for f in functions)
+    # A matching input digest cannot prove a prior schema or unit check.
+    # Reuse requires the original selection and CSV contracts as well.
+    selection = ''.join(inspect.getsource(f) for f in (m.key, m.load_selection, m.display_key, m.coverage_rows))
+    layout = (m.ROW_COLS, m.SALE, m.RENT, m.COV_COLS, m.COVERAGE, sorted(m.DISTRICTS.items()))
+    require(sha256((selection + repr(layout)).encode()).hexdigest() ==
+            '3c90fda1c98faabf09c9e48469177d8b4db8564a6cddbbbb09ff0c426a8f5a56',
+            'Unreviewed selection or format change; full baseline verification required')
     require(sha256(code.encode()).hexdigest() ==
             "0f4fa52214fd44a69542d6d3ac365b10270167dc25c4c141987d01a9fa2905d2"
-            and str(m.KRW) == "10000" and str(m.SIX) == "0.000001", "Unreviewed aggregation rules")
+            and str(m.KRW) == "10000" and str(m.SIX) == "0.000001", "Unreviewed aggregation rules; full baseline verification required")
 
 
 def baseline(name):

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import inspect
 import json
 from unittest.mock import patch
 
@@ -8,7 +9,13 @@ from kapa_runtime.stats import market as m, market_delta as d
 
 
 def test_rules_and_csv():
-    d.check_rules()
+    # A stricter reader cannot inherit evidence missing from this pinned release.
+    if 'source_price_unit' in inspect.getsource(m.partition_stats):
+        with patch.object(m, 'download', side_effect=AssertionError) as read, pytest.raises(ValueError, match='full baseline'):
+            d.build('unused')
+        read.assert_not_called()
+    else:
+        d.check_rules()
     with patch.object(m, "KRW", 1), pytest.raises(ValueError):
         d.check_rules()
     for bad in (b"other\n", b"a\nx,y\n"):
@@ -62,3 +69,17 @@ def test_only_changed(monkeypatch):
     with patch.object(m, "partition_stats", return_value="new") as calculate:
         assert d.build("unused") == ["cached", "new"]
         calculate.assert_called_once_with(d.TARGET, 2, {}, None, None)
+
+@pytest.mark.parametrize('name', ['ROW_COLS', 'SALE', 'RENT', 'COV_COLS', 'COVERAGE'])
+def test_contract_drift_stops_before_io(name, monkeypatch):
+    monkeypatch.setattr(m, name, getattr(m, name) + ('extra',))
+    with patch.object(m, 'download', side_effect=AssertionError) as read, pytest.raises(ValueError, match='full baseline'):
+        d.build('unused')
+    read.assert_not_called()
+
+
+def test_classification_drift_stops_before_io(monkeypatch):
+    monkeypatch.setattr(m, 'is_cancelled', lambda status, date: False)
+    with patch.object(m, 'download', side_effect=AssertionError) as read, pytest.raises(ValueError, match='full baseline'):
+        d.build('unused')
+    read.assert_not_called()
