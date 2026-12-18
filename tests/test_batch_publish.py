@@ -8,7 +8,7 @@ from huggingface_hub import CommitOperationAdd
 
 from kapa_runtime import accumulation as a
 from kapa_runtime.credentials import Secret
-from kapa_runtime.releases.batch import publish_batch
+from kapa_runtime.releases.batch import _observation_index, publish_batch
 from kapa_runtime.releases.hf import _HubWriter, PublishError
 from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
 from kapa_runtime.releases.spool import Spool, inventory_digest
@@ -899,3 +899,28 @@ def test_after_cutover_baselines_activation_publication_and_rollback(
     )
     assert a.p.rollback(settings, api=api, cumulative=True)["release_id"] == "B"
     assert settings.active_manifest.read_bytes() == before
+
+
+def test_observation_index_preserves_first_match_and_missing():
+    first = {"observation_id": "a", "value": 1}
+    last = {"observation_id": "b"}
+    index = _observation_index([first, dict(first, value=2), last])
+    assert index["a"] is first
+    assert index["b"] is last
+    assert index.get("missing") is None
+    assert _observation_index([]) == {}
+
+
+def test_observation_index_reads_each_id_once():
+    reads = []
+
+    class Partition(dict):
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    parts = [Partition(observation_id=str(i)) for i in range(1000)]
+    index = _observation_index(parts)
+    for i in reversed(range(len(parts))):
+        assert index[str(i)] is parts[i]
+    assert reads == ["observation_id"] * len(parts)

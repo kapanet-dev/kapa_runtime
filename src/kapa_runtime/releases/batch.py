@@ -633,6 +633,14 @@ def finalize_published_s(settings, store, job, journal, final, api):
     return dict(state="published", release_id=job, commit_sha=pins[-1][1])
 
 
+def _observation_index(partitions):
+    # Preserve the first match of the previous linear search.
+    index = {}
+    for partition in partitions:
+        index.setdefault(partition["observation_id"], partition)
+    return index
+
+
 def publish_batch(
     settings, *, job_id, dry_run=False, api=None, sleep=time.sleep, _preview=None
 ):
@@ -787,6 +795,7 @@ def publish_batch(
             selected_s = resolve_snapshot(candidate, lambda name: a._load(root, name))[
                 "selected_partitions"
             ]
+            by_id = _observation_index(selected_s)
             for desc in accepted:
                 item = desc["pair"]
                 for evidence in admitted_evidence(store, desc):
@@ -797,15 +806,7 @@ def publish_batch(
                         item["deal_ymd"],
                         p._loaded_secrets(settings),
                     )
-                    actual = next(
-                        (
-                            v
-                            for v in selected_s
-                            if v["observation_id"]
-                            == evidence["partition"]["observation_id"]
-                        ),
-                        None,
-                    )
+                    actual = by_id.get(evidence["partition"]["observation_id"])
                     p._require(actual is not None, "layout_s_batch_observation_missing")
                     original = {
                         n: v
@@ -918,6 +919,8 @@ def publish_batch(
             )
         secrets = p._loaded_secrets(settings)
         resolved = resolve_snapshot(m, lambda name: a._load(root, name))
+        if not bootstrap:
+            by_id = _observation_index(resolved["selected_partitions"])
         for pair in [] if bootstrap else data["plan"]["items"]:
             completed = a._completed(store, job_id, pair["lawd_code"], pair["deal_ymd"])
             p._require(set(completed) == set(a.SERVICES), "incomplete_pair")
@@ -925,11 +928,9 @@ def publish_batch(
                 a._verify_result(
                     settings, evidence, pair["lawd_code"], pair["deal_ymd"], secrets
                 )
-                actual = next(
-                    v
-                    for v in resolved["selected_partitions"]
-                    if v["observation_id"] == evidence["partition"]["observation_id"]
-                )
+                actual = by_id.get(evidence["partition"]["observation_id"])
+                if actual is None:
+                    raise StopIteration
                 p._require(
                     {**actual, "previous_observation": None} == evidence["partition"],
                     "frozen_batch_changed",
