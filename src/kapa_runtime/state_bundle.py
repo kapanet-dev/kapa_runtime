@@ -620,6 +620,26 @@ def _reconstruct(settings, api):
                     shutil.rmtree(cache)
 
 
+def verify(settings, *, api=None):
+    """Authenticate and rehearse restore without installing continuation state."""
+    approved = os.environ.get('KAPA_APPROVED_RUNTIME_SHA', '')
+    if not re.fullmatch('[0-9a-f]{40}', approved):
+        raise StateBundleError('state_approved_revision_required')
+    state_auth.key(StateBundleError, required=True)
+    with tempfile.TemporaryDirectory(prefix='kapa-verify-') as directory:
+        isolated = replace(settings, data_root=Path(directory) / 'restore')
+        result = pull(isolated, api=api)
+        try:
+            policy = json.loads((isolated.data_root / 'operator-policy.json').read_bytes())
+        except (OSError, ValueError):
+            raise StateBundleError('state_fixture_evidence_invalid') from None
+        evidence = policy.get('fixture_evidence') if isinstance(policy, dict) else None
+        if (not isinstance(evidence, dict) or evidence.get('passed') is not True
+                or evidence.get('github_revision') != approved):
+            raise StateBundleError('state_fixture_evidence_invalid')
+    return {'state': 'verified', 'warnings': result['warnings']}
+
+
 def pull(settings, *, api=None):
     with exclusive(settings):
         root = settings.data_root
