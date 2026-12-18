@@ -938,6 +938,8 @@ def publish_batch(
         staging = p._publisher(settings, api, staging=True)
         public = p._publisher(settings, api)
         staging.verification_session = public.verification_session
+        if not dry_run and public.verification_session is not None:
+            public.verification_session.bind_ledger(store)
         if finishing:
             sha = _verify_v2_final(settings, store, journal, final, staging, public)
             # _save precedes both local installs. Complete only what is missing;

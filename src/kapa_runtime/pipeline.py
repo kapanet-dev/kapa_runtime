@@ -1639,39 +1639,41 @@ def _public_restore_inventory(settings, store, publisher):
                     {"repo_id": publisher.repo_id, "commit_sha": revision}
                 ],
             )
+            payloads = {}
             candidate = publisher.verify(
                 revision,
                 manifest,
                 settings.cache_dir / "restore-current",
                 previous_files=retained,
                 evidence_store=store,
+                _capture_verified=payloads.__setitem__,
             )
             if candidate.passed:
                 report = candidate
                 break
         _require(report is not None, "public_restore_inventory_unverified")
-        for name, digest, _ in report.verified_inventory:
-            payload = publisher._download(
-                name,
-                revision,
-                settings.cache_dir / "restore-frozen",
-                digest,
-                unchanged=True,
-            )
-            _require(
-                hashlib.sha256(payload).hexdigest() == digest,
-                "public_restore_bytes_changed",
-            )
-            payloads[name] = payload
-    if ".gitattributes" in remote:
-        payload = download_bytes(
-            publisher.api,
-            publisher.repo_id,
-            ".gitattributes",
-            revision=revision,
-            cache_dir=settings.cache_dir / "restore-attributes",
-            token=publisher._read_token,
+        # Only the passing candidate owns the restore bytes. Recheck the
+        # complete inventory before freezing it, including repository attributes.
+        expected = {name: digest for name, digest, _ in report.verified_inventory}
+        _require(
+            payloads.keys() == expected.keys()
+            and all(
+                hashlib.sha256(payload).hexdigest() == expected[name]
+                for name, payload in payloads.items()
+            ),
+            "public_restore_bytes_changed",
         )
+    if ".gitattributes" in remote:
+        payload = payloads.get(".gitattributes")
+        if payload is None:
+            payload = download_bytes(
+                publisher.api,
+                publisher.repo_id,
+                ".gitattributes",
+                revision=revision,
+                cache_dir=settings.cache_dir / "restore-attributes",
+                token=publisher._read_token,
+            )
         from .releases.hf import scan_secret_payload
 
         scan_secret_payload(payload, ".gitattributes", publisher.secret_values())
