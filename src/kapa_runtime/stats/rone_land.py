@@ -354,6 +354,8 @@ def check_period(table, period, latest):
         if spec["axis"] == "CLS":
             require(len(national) == 1, "Ambiguous nationwide aggregate")
         else:
+            require(len({safe_id(row.get("GRP_ID")) for row in national}) == 1,
+                    "Multiple nationwide region IDs")
             classes = [safe_id(row.get("CLS_ID")) for row in national]
             require(len(classes) == len(set(classes)), "Ambiguous nationwide aggregate")
         # Older months may legitimately carry gaps; the requested latest month must be published.
@@ -590,6 +592,7 @@ def summarize(snapshot, curated=None):
     for table, spec in LAND_TABLES.items():
         rows = missing = filled = unresolved = inferred = 0
         groups, classes, nation_rows = set(), set(), 0
+        national_id = None
         for _, batch in iter_months(snapshot, table, curated):
             for row in batch:
                 rows += 1
@@ -598,6 +601,11 @@ def summarize(snapshot, curated=None):
                     filled += row[axis] == LABEL_FILLED
                     unresolved += row[axis] == LABEL_UNRESOLVED
                     inferred += row[axis] == LABEL_CURATED
+                axis = spec["axis"].lower()
+                region = row[f"{axis}_id"]
+                if all((row[f"{axis}_{field}"] or "").strip(" ") == NATIONWIDE for field in ("nm", "fullnm")):
+                    require(national_id in (None, region), "Nationwide region ID changed across months")
+                    national_id = region
                 groups.add(row["grp_id"])
                 classes.add(row["cls_id"])
                 if row["value"] is not None:
