@@ -275,13 +275,16 @@ def test_market_national_scope_matches_rone_inventory(revision):
     from kapa_runtime.stats.rone_tables import TABLE_SPECS
 
     args = market_golden_args()
-    current, national, regional = market.MARKET_CARD_EDITIONS[:3]
+    current, published, national, regional = market.MARKET_CARD_EDITIONS[:4]
     previous = market.readme_bytes(*args, revision, **national)
     assert sha256(previous).hexdigest() == (
         'd46953ea89cd4af4166ea4be13f5a3ce53913f9e5d5cff4b97f88555387129fb' if revision else
         'b030d47c0f90513a5c785e15099666032087baf2c7d760ec2def5b7027f251de'
     )
     card = market.readme(*args, revision, **current)
+    old = market.readme(*args, revision, **published)
+    assert '2025-11~2026-11' in old
+    assert card == old.replace('~', '–')
     assert '서울 아파트 시장의' not in card
     assert '서울 자치구만 수록' in card and '자동·예약 갱신은 없다' in card
     assert '해당 시점의 시도·하위 지역과 분류의 누락' in card
