@@ -279,7 +279,7 @@ def test_market_national_scope_matches_rone_inventory(revision):
     card = market.readme(*args, revision, **current)
     assert '서울 아파트 시장의' not in card
     assert '서울 자치구만 수록' in card and '자동·예약 갱신은 없다' in card
-    assert '17개 시도·하위 지역과 분류의 누락' in card
+    assert '해당 시점의 시도·하위 지역과 분류의 누락' in card
     assert '전국 월간 지가변동률' not in market.readme(*args, revision, **previous)
     prices = {key: spec for key, spec in TABLE_SPECS.items() if spec['name'].endswith('가격지수_아파트')}
     assert len(prices) == 3
