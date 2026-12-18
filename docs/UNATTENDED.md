@@ -253,6 +253,12 @@ and replay evidence, not disposable cache. Any narrower allowlist needs separate
 recovery tests (pending, built, published-not-active, rollback and historical owners)
 and operator-approved retention; streaming alone does not establish that safety.
 
+For supervised recovery, pass the last independently recorded state push
+`commit_sha` as `state pull --expected-head FULL_SHA --config recovery.json`.
+Any different head (including a newer commit) stops with `state_parent_changed`
+before downloading the index. Investigate before accepting another head.
+This optional check cannot recover unpushed work. Omitting it follows current HEAD.
+
 Pull requires an empty data root. An isolated temporary root verifies every index
 path/hash/size, duplicate keys, traversal and links, then SQLite integrity and
 ledger-bound manifest digests. Full reconstruction is limited to ACTIVE,
