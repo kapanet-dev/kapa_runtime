@@ -158,7 +158,13 @@ jobs:
           KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}
       - name: Save continuation including STOP after failure
         if: always() && steps.pull.outcome == 'success' && steps.evidence.outcome == 'success'
-        run: uv run --locked kapa-runtime state push --config "$RUNNER_TEMP/runtime.json"
+        run: |
+          receipt=$(uv run --locked kapa-runtime state push --config "$RUNNER_TEMP/runtime.json") || {
+            printf '%s\n' "$receipt" >&2
+            exit 1
+          }
+          printf '%s\n' "$receipt"
+          printf '%s\n' "$receipt" | python -I tools/checkpoint_summary.py >> "$GITHUB_STEP_SUMMARY"
         env:
           KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
           KAPA_STATE_AUTH_KEY: ${{ secrets.KAPA_STATE_AUTH_KEY }}
