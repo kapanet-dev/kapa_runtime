@@ -28,7 +28,7 @@ from kapa_runtime.stats import card_commit, cli as stats_cli, rone as b, rone_co
 from kapa_runtime.stats import rone_tables as rt
 
 from test_stats_rone import KEY, NOW, END as END_WEEK, FixtureTransport
-from test_stats_rone_land import FakeRone as LandFake, END as LAND_END
+from test_stats_rone_land import FakeRone as LandFake, END as LAND_END, envelope, number, tree
 
 ROOT = Path(__file__).resolve().parents[1]
 IDX, RATE, LVL = "A_TEST_00001", "T_TEST_RATE", "A_TEST_00003"
@@ -64,10 +64,6 @@ class Killed(BaseException):
     pass
 
 
-def tree(root: Path) -> dict[str, bytes]:
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
-
-
 @pytest.fixture
 def land_scope(monkeypatch):
     monkeypatch.setattr(land, "START_MONTH", "202511")  # the land test module's small window
@@ -78,21 +74,6 @@ def land_scope(monkeypatch):
 def small_tables(monkeypatch):
     monkeypatch.setattr(rt, "TABLE_SPECS", {t: dict(s) for t, s in SPECS.items()})
     monkeypatch.setattr(rt, "PAGE_SIZE", 4)  # Force multi-page units.
-
-
-def number(text):
-    return f"__NUM:{text}__"
-
-
-def envelope(service, rows, count=None, message="정상 처리되었습니다."):
-    text = json.dumps({service: [{"head": [{"list_total_count": len(rows) if count is None else count},
-                                           {"RESULT": {"CODE": "INFO-000", "MESSAGE": message}}]},
-                                 {"row": rows}]}, ensure_ascii=False)
-    while "__NUM:" in text:
-        head, rest = text.split('"__NUM:', 1)
-        token, tail = rest.split('__"', 1)
-        text = head + token + tail
-    return text
 
 
 def label(cycle, period):
