@@ -383,7 +383,9 @@ def _install_history(settings, api, pairs):
                 body = bodies.get(f["path"])
                 if body is None:
                     body = (
-                        settings.snapshots_dir / p["producer_release_id"] / f["path"]
+                        settings.snapshots_dir
+                        / producer["producer_release_id"]
+                        / f["path"]
                     ).read_bytes()
                 target = snapshot / f["path"]
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -427,6 +429,19 @@ def _install_history(settings, api, pairs):
             {**p, "origin_digest": p["origin_digest"] or digest} for p in selected
         ]
         previous = (rid, digest)
+
+
+def test_history_inherits_first_chunk(migration):
+    settings, api = migration
+    # The default small profile never crosses the 60-pair release boundary.
+    history = [("11110", f"{year}10") for year in range(1965, 2026)]
+    _install_history(settings, api, history)
+    first = settings.snapshots_dir / "A"
+    second = settings.snapshots_dir / "A01"
+    inherited = list((first / "data").rglob("*.parquet"))
+    assert inherited
+    for source in inherited:
+        assert (second / source.relative_to(first)).read_bytes() == source.read_bytes()
 
 
 def s_profile(migration, monkeypatch, *, sidos, years, delta_sidos):

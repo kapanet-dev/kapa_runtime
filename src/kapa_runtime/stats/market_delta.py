@@ -25,12 +25,12 @@ def _digest(obj):
 
 
 def _strict_reader():
-    # Reviewed at a95e965. Unknown readers still run in full without reuse.
+    # Reviewed at a95e965, AST matched aad66c0 after Ruff formatting. Unknown readers still run in full without reuse.
     return (
         _digest(m.load_selection)
-        == "0eeceea6e2d860a0e22de8a56615b421bb68a2cb83a67fc6c0ff65e638efb775"
+        == "0361bbe2069b3517f4206325badba66766673749c9ec441e3c7d7a6ff5ffe9f7"
         and _digest(m.partition_stats)
-        == "662d6e1906213fc342bd760f8d5132e162818954c7a51fe7d192e78f27bcc983"
+        == "b4ac506c5484279fba656bdb592351efe7ca1fd2ad692bd7f1145d17b9c3187d"
     )
 
 

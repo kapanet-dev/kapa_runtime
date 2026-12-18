@@ -149,7 +149,7 @@ uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider
 
 기존 CI의 Ubuntu 전체 작업과 같은 검사입니다. Ruff 0.14.10의 lint와 포맷 검사 모두 `--isolated --target-version py312`를 사용합니다. 수정할 때는 `uvx ruff@0.14.10 format --isolated --target-version py312 -- 경로`를 사용합니다. 미사용 import를 제거하기 전에 pytest fixture와 다른 모듈에서 가져가는 이름을 확인합니다.
 
-Git이 추적하는 모든 `.py`와 `.pyi`를 경로와 변경 여부에 관계없이 검사합니다. 현재 src, tests, tools의 Python은 직접 관리하는 코드이며 제외 파일은 없습니다. 생성 데이터, 동결 기준값, 외부 원문과 해시 목록은 Python 코드가 아니므로 포맷 대상에 들어가지 않습니다. 생성기와 무결성 검증 코드는 검사합니다.
+Git이 추적하는 모든 `.py`와 `.pyi`를 경로와 변경 여부에 관계없이 검사합니다. lint는 예외 없이 실행합니다. 포맷만 [T4 동결 절차](docs/T4-APARTMENT-BASELINE.md)에 따라 `tests/test_t4_baseline.py`를 제외합니다. 이 파일 전체의 SHA-256이 `tests/fixtures/t4/golden.json`에 봉인되어 있습니다. 생성 데이터, 동결 기준값, 외부 원문과 해시 목록은 Python 코드가 아니므로 포맷 대상에 들어가지 않습니다. 생성기와 무결성 검증 코드는 검사합니다.
 
 ## 라이선스
 

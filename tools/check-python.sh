@@ -6,9 +6,12 @@ export RAYON_NUM_THREADS=1
 ruff=(uvx ruff@0.14.10)
 for mode in check format; do
     args=("$mode" --isolated --target-version py312)
+    paths=('*.py' '*.pyi')
     if [[ $mode == format ]]; then
         args+=(--check)
+        # golden.json seals the exact harness bytes. Keep lint enabled.
+        paths+=(':(top,exclude,literal)tests/test_t4_baseline.py')
     fi
-    git ls-files -z -- '*.py' '*.pyi' |
+    git ls-files -z -- "${paths[@]}" |
         xargs -0 -r "${ruff[@]}" "${args[@]}" --
 done
