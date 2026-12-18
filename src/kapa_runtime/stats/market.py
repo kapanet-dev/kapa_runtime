@@ -29,7 +29,8 @@ from .common import (
     verify_tree,
 )
 
-MARKET_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
+_REGIONAL_EDITION = {**CARD_EDITIONS[0], "regional_scope": True}
+MARKET_CARD_EDITIONS = ({**_REGIONAL_EDITION, "nationwide": True}, _REGIONAL_EDITION, *CARD_EDITIONS)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
@@ -503,7 +504,7 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False):
+           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False, nationwide=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -612,7 +613,18 @@ language: [ko]
     if regional_scope:
         text = _once(text, "## 범위와 해석의 한계\n\n", "## 범위와 해석의 한계\n\n" + MARKET_REGIONAL_SCOPE)
         text = text.replace("서울 아파트 매매·전월세 월별 실거래 요약", "아파트 매매·전월세 월별 실거래 요약")
+    if nationwide:
+        text = _once(text, "서울 아파트 시장의 구·월 단위 흐름", "아파트 시장의 지역·월별 흐름")
+        scope = MARKET_REGIONAL_SCOPE.replace("17개 시도", "해당 시점의 시도")
+        text = _once(text, MARKET_REGIONAL_SCOPE, scope + NATIONAL_RONE_SCOPE)
     return text
+
+
+NATIONAL_RONE_SCOPE = """- **전국 아파트 매매·전세·월세 가격지수**는 R-ONE 월간 표(각각 `A_2024_00045`, `A_2024_00050`, `A_2024_00055`)에서 확인한다. 주간 매매·전세 표와 구분한다. 지역은 `cls_id`와 `cls_fullnm`으로 식별한다.
+- **전국 월간 지가변동률**은 지역별(`land_region`)에서 `cls_id`·`cls_fullnm`을, 용도지역별(`land_zoning`)과 이용상황별(`land_use`)에서 지역 `grp_id`·`grp_fullnm`과 세부 분류 `cls_id`·`cls_fullnm`을 함께 확인한다.
+- 이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고 월별(`period_raw`)로 전국 집계·해당 시점의 시도·하위 지역과 분류의 누락을 원표와 대조한다. 모든 시점의 전국 수록을 보장하지 않는다.
+
+"""
 
 
 def _once(text, old, new):
