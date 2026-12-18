@@ -138,6 +138,19 @@ Hugging Face(HF)·데이터 API 자격증명과 운영 데이터는 제공되지
 
 공개 코드와 데이터는 법적 정확성·완전성·최신성을 보장하지 않으며 법률 검증이나 공식 해석을 대신하지 않는다. 원자료 이용·재배포는 [공공데이터포털(data.go.kr)](https://www.data.go.kr/)의 해당 서비스 및 제공기관 이용조건을 따른다. 코드 라이선스가 원자료 이용조건을 대체하지 않는다. 취약점은 [SECURITY.md](SECURITY.md)의 비공개 신고 절차를 따른다.
 
+## Python 전체 검사
+
+저장소 루트에서 uv와 Bash(Windows에서는 Git Bash)로 실행합니다.
+
+```bash
+bash tools/check-python.sh
+uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider
+```
+
+기존 CI의 Ubuntu 전체 작업과 같은 검사입니다. Ruff 0.14.10의 lint와 포맷 검사 모두 `--isolated --target-version py312`를 사용합니다. 수정할 때는 `uvx ruff@0.14.10 format --isolated --target-version py312 -- 경로`를 사용합니다. 미사용 import를 제거하기 전에 pytest fixture와 다른 모듈에서 가져가는 이름을 확인합니다.
+
+Git이 추적하는 모든 `.py`와 `.pyi`를 경로와 변경 여부에 관계없이 검사합니다. 현재 src, tests, tools의 Python은 직접 관리하는 코드이며 제외 파일은 없습니다. 생성 데이터, 동결 기준값, 외부 원문과 해시 목록은 Python 코드가 아니므로 포맷 대상에 들어가지 않습니다. 생성기와 무결성 검증 코드는 검사합니다.
+
 ## 라이선스
 
 이 저장소의 자체 작성 코드와 문서에는 [AGPL-3.0-only](LICENSE)가 적용됩니다. 현재 MCP는 stdio 전용입니다. 수정본이 네트워크를 통해 사용자와 상호작용하도록 제공하는 경우, AGPL 제13조에 따라 그 사용자 모두에게 수정본의 대응 소스(Corresponding Source)를 네트워크로 무상으로 받을 수 있는 방법을 명확히 안내해야 합니다.

@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Invariants shared by the two standalone build contracts."""
+
 import contextlib
 from hashlib import file_digest
 import os
 from pathlib import Path
 import re
 import tempfile
-from kapa_runtime.dataset_card import CARD_TAGS, ISSUES_URL, LICENSE_SCOPE_KAPA, size_category  # noqa: F401 (re-exported)
+from kapa_runtime.dataset_card import (
+    CARD_TAGS,
+    ISSUES_URL as ISSUES_URL,
+    LICENSE_SCOPE_KAPA,
+    size_category,
+)
 from kapa_runtime.storage.metadata import read_metadata
 from kapa_runtime.storage.parquet import _safe_path
 
@@ -19,7 +25,10 @@ CARD_EDITIONS = (
     # related datasets and issue links; peer facts come only from build inputs.
     {"namespace": "kapanet-dev", "enriched": True},
     {"namespace": "kapanet-dev"},  # organization named KAPANET-DEV in the license scope
-    {"namespace": "kapanet-dev", "license_scope": LICENSE_SCOPE_KAPA},  # published before the KAPANET-DEV wording
+    {
+        "namespace": "kapanet-dev",
+        "license_scope": LICENSE_SCOPE_KAPA,
+    },  # published before the KAPANET-DEV wording
     {"namespace": "kapanet-dev", "legacy_license": True},
     {"namespace": "pacappkor", "legacy_license": True},
 )
@@ -49,28 +58,28 @@ def full_sha(value: str) -> str:
 def checked_path(path: Path) -> Path:
     """Check before resolving: a link or Windows junction cannot define a work root."""
     path = path.absolute()
-    if '..' in path.parts:
-        raise ValueError('Unexpected parent path component')
+    if ".." in path.parts:
+        raise ValueError("Unexpected parent path component")
     _safe_path(path)
     return path
 
 
 def verify_tree(expected: Path, actual: Path) -> None:
     def inventory(root):
-        return {checked_path(p).relative_to(root) for p in root.rglob('*')}
+        return {checked_path(p).relative_to(root) for p in root.rglob("*")}
 
     paths = inventory(expected)
     if paths != inventory(actual):
-        raise ValueError('Public file tree differs')
+        raise ValueError("Public file tree differs")
     for rel in paths:
         left, right = expected / rel, actual / rel
         if left.is_dir() and right.is_dir():
             continue
         if not left.is_file() or not right.is_file():
-            raise ValueError('Public file tree differs')
-        with left.open('rb') as a, right.open('rb') as b:
-            if file_digest(a, 'sha256').digest() != file_digest(b, 'sha256').digest():
-                raise ValueError('Public file digest/bytes differ')
+            raise ValueError("Public file tree differs")
+        with left.open("rb") as a, right.open("rb") as b:
+            if file_digest(a, "sha256").digest() != file_digest(b, "sha256").digest():
+                raise ValueError("Public file digest/bytes differ")
 
 
 def atomic_write(path: Path, data: bytes) -> None:

@@ -3,6 +3,7 @@
 
 No network access. The ZIP must contain exactly one member; no extraction occurs.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,10 @@ def generate(raw: bytes, download_date: str) -> tuple[dict, dict]:
     member = None
     if zipfile.is_zipfile(io.BytesIO(raw)):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            if len(archive.infolist()) != 1 or archive.infolist()[0].file_size > 20_000_000:
+            if (
+                len(archive.infolist()) != 1
+                or archive.infolist()[0].file_size > 20_000_000
+            ):
                 raise ValueError("expected one bounded full-data member")
             member = archive.infolist()[0].filename
             payload = archive.read(member)
@@ -52,7 +56,11 @@ def generate(raw: bytes, download_date: str) -> tuple[dict, dict]:
     grouped: dict[str, list[tuple[str, str]]] = {}
     for row in reader:
         code, name, state = (row[key].strip() for key in reader.fieldnames)
-        if not re.fullmatch(r"[0-9]{10}", code) or not name or state not in {"존재", "폐지"}:
+        if (
+            not re.fullmatch(r"[0-9]{10}", code)
+            or not name
+            or state not in {"존재", "폐지"}
+        ):
             raise ValueError("invalid MOIS full-data row")
         if state == "존재" and not code[:5].endswith("000"):
             grouped.setdefault(code[:5], []).append((code, name))
@@ -60,9 +68,17 @@ def generate(raw: bytes, download_date: str) -> tuple[dict, dict]:
         raise ValueError("empty MOIS full-data reference")
     codes = []
     for prefix, rows in sorted(grouped.items()):
-        name = min(rows, key=lambda item: (item[0] != prefix + "00000", len(item[1]), item[1]))[1]
-        codes.append({"code": prefix, "name": name, "sido": name.split()[0], "active": True})
-    table = {"license": "SPDX-License-Identifier: GPL-3.0-only", "schema": "kapa-runtime-lawd/1", "codes": codes}
+        name = min(
+            rows, key=lambda item: (item[0] != prefix + "00000", len(item[1]), item[1])
+        )[1]
+        codes.append(
+            {"code": prefix, "name": name, "sido": name.split()[0], "active": True}
+        )
+    table = {
+        "license": "SPDX-License-Identifier: GPL-3.0-only",
+        "schema": "kapa-runtime-lawd/1",
+        "codes": codes,
+    }
     provenance = {
         "license": "SPDX-License-Identifier: GPL-3.0-only",
         "source_name": "행정안전부 행정표준코드관리시스템 법정동코드 전체자료",
@@ -92,8 +108,13 @@ def main() -> None:
     args = parser.parse_args()
     table, provenance = generate(args.raw.read_bytes(), args.download_date)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    for name, value in (("lawd_codes.json", table), ("lawd_codes.provenance.json", provenance)):
-        (args.output_dir / name).write_text(serialize(value), encoding="utf-8", newline="\n")
+    for name, value in (
+        ("lawd_codes.json", table),
+        ("lawd_codes.provenance.json", provenance),
+    ):
+        (args.output_dir / name).write_text(
+            serialize(value), encoding="utf-8", newline="\n"
+        )
 
 
 if __name__ == "__main__":

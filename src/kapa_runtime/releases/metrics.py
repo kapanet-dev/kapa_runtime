@@ -14,6 +14,7 @@ E ``verify``           full pinned ``verify`` of a destination commit (``checked
 Work outside these stages (spool replay, tags, repair bookkeeping) is ``other``.
 Counts are attributed to the innermost active stage only.
 """
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -22,58 +23,83 @@ import os
 import threading
 import time
 
-STAGES = ('A_parent_baseline', 'B_preview_delta', 'C_commit', 'D_adopt', 'E_verify', 'other')
-_METADATA = frozenset({'get_paths_info', 'list_repo_files', 'list_repo_tree', 'repo_info',
-                       'list_repo_commits', 'list_repo_refs', 'get_hf_file_metadata'})
-_current = ContextVar('kapa_publish_meter', default=None)
+STAGES = (
+    "A_parent_baseline",
+    "B_preview_delta",
+    "C_commit",
+    "D_adopt",
+    "E_verify",
+    "other",
+)
+_METADATA = frozenset(
+    {
+        "get_paths_info",
+        "list_repo_files",
+        "list_repo_tree",
+        "repo_info",
+        "list_repo_commits",
+        "list_repo_refs",
+        "get_hf_file_metadata",
+    }
+)
+_current = ContextVar("kapa_publish_meter", default=None)
 
 
 def _empty():
-    return dict(calls=0, metadata_calls=0, downloads=0, download_bytes=0, commits=0,
-                logical_verifications=0, cpu_seconds=0.0)
+    return dict(
+        calls=0,
+        metadata_calls=0,
+        downloads=0,
+        download_bytes=0,
+        commits=0,
+        logical_verifications=0,
+        cpu_seconds=0.0,
+    )
 
 
 class Meter:
     def __init__(self):
         self.stages = {name: _empty() for name in STAGES}
-        self._stack = ['other']
+        self._stack = ["other"]
         self._mark = time.process_time()
         # Fetch-only download workers count transfers from other threads.
         self._lock = threading.Lock()
 
     def _charge(self):
         now = time.process_time()
-        self.stages[self._stack[-1]]['cpu_seconds'] += now - self._mark
+        self.stages[self._stack[-1]]["cpu_seconds"] += now - self._mark
         self._mark = now
 
     def call(self, name):
         with self._lock:
             counters = self.stages[self._stack[-1]]
-            counters['calls'] += 1
+            counters["calls"] += 1
             if name in _METADATA:
-                counters['metadata_calls'] += 1
-            elif name == 'create_commit':
-                counters['commits'] += 1
+                counters["metadata_calls"] += 1
+            elif name == "create_commit":
+                counters["commits"] += 1
 
     def downloaded(self, size):
         with self._lock:
             counters = self.stages[self._stack[-1]]
-            counters['downloads'] += 1
-            counters['download_bytes'] += size
+            counters["downloads"] += 1
+            counters["download_bytes"] += size
 
     def logical(self):
-        self.stages[self._stack[-1]]['logical_verifications'] += 1
+        self.stages[self._stack[-1]]["logical_verifications"] += 1
 
     def snapshot(self):
         self._charge()
-        result = {name: dict(values, cpu_seconds=round(values['cpu_seconds'], 6))
-                  for name, values in self.stages.items()}
+        result = {
+            name: dict(values, cpu_seconds=round(values["cpu_seconds"], 6))
+            for name, values in self.stages.items()
+        }
         total = _empty()
         for values in self.stages.values():
             for key in total:
                 total[key] += values[key]
-        total['cpu_seconds'] = round(total['cpu_seconds'], 6)
-        result['total'] = total
+        total["cpu_seconds"] = round(total["cpu_seconds"], 6)
+        result["total"] = total
         return result
 
 
@@ -106,7 +132,7 @@ def stage(name):
         yield
         return
     if name not in meter.stages:
-        raise ValueError('Unknown publication stage')
+        raise ValueError("Unknown publication stage")
     meter._charge()
     meter._stack.append(name)
     try:
@@ -120,24 +146,26 @@ class CountingApi:
     """Transparent Hub API proxy that counts calls while a meter is active."""
 
     def __init__(self, inner):
-        object.__setattr__(self, '_inner', inner)
+        object.__setattr__(self, "_inner", inner)
 
     def __getattr__(self, name):
         value = getattr(self._inner, name)
-        if name.startswith('_') or not callable(value):
+        if name.startswith("_") or not callable(value):
             return value
+
         def counted(*args, **kwargs):
             meter = _current.get()
             if meter is not None:
                 meter.call(name)
             result = value(*args, **kwargs)
-            if meter is not None and name == 'hf_hub_download':
+            if meter is not None and name == "hf_hub_download":
                 try:
                     size = os.stat(result).st_size
                 except (OSError, TypeError, ValueError):
                     size = 0
                 meter.downloaded(size)
             return result
+
         return counted
 
     def __setattr__(self, name, value):

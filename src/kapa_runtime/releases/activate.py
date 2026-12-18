@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Single-writer atomic manifest activation and one-step rollback."""
+
 from __future__ import annotations
 
 import os
@@ -31,17 +32,22 @@ def _atomic_write(path: Path, payload: bytes) -> None:
 
 def _selected_paths(manifest, root):
     from .snapshot import inventory
-    return {f['path'] for f in inventory(manifest, root)} | {
-        r['path'] for r in manifest.get('coverage_shards', [])}
+
+    return {f["path"] for f in inventory(manifest, root)} | {
+        r["path"] for r in manifest.get("coverage_shards", [])
+    }
 
 
 def _complete_report(manifest, verified, snapshot_root):
     from .hf import VerificationReport
 
-    if (not isinstance(verified, VerificationReport) or not verified.passed
-            or verified.manifest_sha256 != manifest_digest(manifest)):
+    if (
+        not isinstance(verified, VerificationReport)
+        or not verified.passed
+        or verified.manifest_sha256 != manifest_digest(manifest)
+    ):
         return False
-    refs = {(r['repo_id'], r['commit_sha']) for r in manifest['hugging_face_revisions']}
+    refs = {(r["repo_id"], r["commit_sha"]) for r in manifest["hugging_face_revisions"]}
     try:
         if set(verified.revisions) != refs:
             return False
@@ -52,7 +58,13 @@ def _complete_report(manifest, verified, snapshot_root):
     return checked == _selected_paths(manifest, snapshot_root)
 
 
-def activate(manifest_path: Path, active_path: Path, verified: VerificationReport, *, snapshot_root=None) -> None:
+def activate(
+    manifest_path: Path,
+    active_path: Path,
+    verified: VerificationReport,
+    *,
+    snapshot_root=None,
+) -> None:
     """Activate the exact verified published manifest, not a mutable candidate.
 
     The pointer filename denotes activation; preserve the verified manifest bytes
@@ -61,8 +73,12 @@ def activate(manifest_path: Path, active_path: Path, verified: VerificationRepor
     """
     manifest = load_manifest(manifest_path)
     root = snapshot_root or Path(manifest_path).parent.parent
-    if manifest["state"] != "published" or not _complete_report(manifest, verified, root):
-        raise ActivationError("Complete verification of this published manifest is required")
+    if manifest["state"] != "published" or not _complete_report(
+        manifest, verified, root
+    ):
+        raise ActivationError(
+            "Complete verification of this published manifest is required"
+        )
     active_path = Path(active_path)
     previous = active_path.with_name("previous.json")
     if active_path == previous:
@@ -79,14 +95,19 @@ def activate(manifest_path: Path, active_path: Path, verified: VerificationRepor
     _atomic_write(active_path, dumps_manifest(manifest).encode("utf-8"))
 
 
-def rollback(active_path: Path, verified: VerificationReport, *, snapshot_root=None) -> None:
+def rollback(
+    active_path: Path, verified: VerificationReport, *, snapshot_root=None
+) -> None:
     """Restore the prior reference; retain previous.json and every data file."""
     active_path = Path(active_path)
     previous = active_path.with_name("previous.json")
     if active_path == previous:
         raise ActivationError("Active and previous paths must differ")
     old = load_manifest(previous)
-    if (old["state"] not in ("published", "active")
-            or not _complete_report(old, verified, snapshot_root or previous.parent)):
-        raise ActivationError("Complete verification of the previous release is required")
+    if old["state"] not in ("published", "active") or not _complete_report(
+        old, verified, snapshot_root or previous.parent
+    ):
+        raise ActivationError(
+            "Complete verification of the previous release is required"
+        )
     _atomic_write(active_path, dumps_manifest(old).encode("utf-8"))

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The sole boundary permitted to read explicitly configured credential files."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -46,7 +47,10 @@ class Secret:
 
 def _parse(value: str) -> tuple[str | None, str | None]:
     value = value.removeprefix("﻿").rstrip("\r\n")
-    if any((c.isspace() and c not in "\r\n") or (not c.isprintable() and c not in "\r\n") for c in value):
+    if any(
+        (c.isspace() and c not in "\r\n") or (not c.isprintable() and c not in "\r\n")
+        for c in value
+    ):
         return None, "invalid_whitespace"
     lines = [line for line in value.splitlines() if line]
     if not lines:
@@ -69,6 +73,7 @@ def _read_file(path: Path) -> tuple[str | None, str | None]:
     try:
         absolute = Path(os.path.abspath(path))
         from ..path_safety import checked_path
+
         try:
             info = checked_path(absolute)
         except ValueError:
@@ -91,21 +96,31 @@ def _read_file(path: Path) -> tuple[str | None, str | None]:
 
 def _env_name(alias: str, settings: RuntimeSettings) -> str | None:
     # An explicit env map is a closed allowlist, including legacy HF fallback.
-    return (settings.credential_env.get(alias) if settings.credential_env
-            else ENV_NAMES.get(alias))
+    return (
+        settings.credential_env.get(alias)
+        if settings.credential_env
+        else ENV_NAMES.get(alias)
+    )
 
 
-def _effective_alias(alias: str, settings: RuntimeSettings, env: Mapping[str, str]) -> str:
+def _effective_alias(
+    alias: str, settings: RuntimeSettings, env: Mapping[str, str]
+) -> str:
     # Defined-but-empty role credentials must fail closed. Only legacy fallback
     # is allowed: a new write token must never become the default read token.
-    if (alias in ("hugging_face_write", "hugging_face_read")
-            and (not _env_name(alias, settings) or _env_name(alias, settings) not in env)
-            and alias not in settings.credential_env and alias not in settings.credential_files):
+    if (
+        alias in ("hugging_face_write", "hugging_face_read")
+        and (not _env_name(alias, settings) or _env_name(alias, settings) not in env)
+        and alias not in settings.credential_env
+        and alias not in settings.credential_files
+    ):
         return "hugging_face"
     return alias
 
 
-def load_secret(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.environ) -> Secret:
+def load_secret(
+    alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.environ
+) -> Secret:
     if alias not in ENV_NAMES:
         raise CredentialError("unknown_alias")
     alias = _effective_alias(alias, settings, env)
@@ -123,10 +138,18 @@ def load_secret(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = 
     return Secret(value)
 
 
-def diagnose(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.environ) -> dict:
+def diagnose(
+    alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.environ
+) -> dict:
     effective = _effective_alias(alias, settings, env)
     name = _env_name(effective, settings)
-    source = "env" if name is not None and name in env else "file" if effective in settings.credential_files else "missing"
+    source = (
+        "env"
+        if name is not None and name in env
+        else "file"
+        if effective in settings.credential_files
+        else "missing"
+    )
     code = None
     try:
         load_secret(alias, settings, env)
@@ -134,15 +157,28 @@ def diagnose(alias: str, settings: RuntimeSettings, env: Mapping[str, str] = os.
         code = error.error_code
     if code == "missing_file":
         source = "missing"
-    result = {"alias": alias, "source": source, "status": "error" if code else "ok", "error_code": code}
+    result = {
+        "alias": alias,
+        "source": source,
+        "status": "error" if code else "ok",
+        "error_code": code,
+    }
     if alias == "hugging_face":
         result["usage"] = ["secret_scan"] + [
-            role for role in ("hugging_face_write", "hugging_face_read")
+            role
+            for role in ("hugging_face_write", "hugging_face_read")
             if _effective_alias(role, settings, env) == alias
         ]
-    if alias in ("hugging_face_write", "hugging_face_read") and effective != alias and source != "missing":
-        result["warning"] = ("legacy_hugging_face_used_for_read" if alias == "hugging_face_read"
-                             else "legacy_hugging_face_used_for_write")
+    if (
+        alias in ("hugging_face_write", "hugging_face_read")
+        and effective != alias
+        and source != "missing"
+    ):
+        result["warning"] = (
+            "legacy_hugging_face_used_for_read"
+            if alias == "hugging_face_read"
+            else "legacy_hugging_face_used_for_write"
+        )
     return result
 
 
@@ -152,7 +188,9 @@ def redact(text: str, secrets: Iterable[Secret]) -> str:
     for secret in secrets:
         value = secret.reveal()
         if value:
-            forms.update((value, quote(value, safe=""), quote(value), quote_plus(value)))
+            forms.update(
+                (value, quote(value, safe=""), quote(value), quote_plus(value))
+            )
     forms.update(unquote(form) for form in tuple(forms))
     forms = {re.sub(r"%[0-9a-fA-F]{2}", lambda m: m[0].upper(), form) for form in forms}
     for form in sorted(forms, key=len, reverse=True):

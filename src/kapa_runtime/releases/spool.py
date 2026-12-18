@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Immutable local publication bytes; journal entries contain descriptors, not payloads."""
+
 from __future__ import annotations
 
 import hashlib
@@ -16,20 +17,26 @@ from .manifest import relative_path
 
 
 def inventory_digest(entries):
-    return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 class Spool:
     def __init__(self, root):
         self.root = Path(root).absolute()
         from ..path_safety import checked_path
+
         checked_path(self.root, allow_missing=True)
         self.root.mkdir(parents=True, exist_ok=True)
         _no_links(self.root)
 
     def put(self, payload):
-        if isinstance(payload, FilePayload) and payload.path == self.root / payload.sha256:
-            entry = {'sha256': payload.sha256, 'size': payload.size}
+        if (
+            isinstance(payload, FilePayload)
+            and payload.path == self.root / payload.sha256
+        ):
+            entry = {"sha256": payload.sha256, "size": payload.size}
             self.read(entry)
             return entry
         payload = read(payload)
@@ -57,13 +64,21 @@ class Spool:
 
     def read(self, entry):
         digest, size = entry.get("sha256"), entry.get("size")
-        if (not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
-                or type(size) is not int or not 0 <= size <= 256 * 1024 * 1024):
+        if (
+            not isinstance(digest, str)
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or type(size) is not int
+            or not 0 <= size <= 256 * 1024 * 1024
+        ):
             raise PublishError("Invalid spool descriptor")
         path = self.root / digest
         _no_links(path)
-        flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-                 | getattr(os, "O_BINARY", 0))
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
         with os.fdopen(os.open(path, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size != size:
@@ -75,8 +90,13 @@ class Spool:
 
     def put_document(self, document):
         """Freeze JSON evidence outside the URL-free ledger before recording intent."""
-        payload = json.dumps(document, sort_keys=True, separators=(",", ":"),
-                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+        payload = json.dumps(
+            document,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
         return self.put(payload)
 
     def read_document(self, descriptor):
@@ -84,21 +104,32 @@ class Spool:
         return json.loads(self.read(descriptor))
 
     def freeze(self, payloads, *, schemas=None):
-        return [{"path": relative_path(name), **self.put(payload),
-                 "schema": (schemas or {}).get(name, "kapa-runtime-data/2")}
-                for name, payload in sorted(payloads.items())]
+        return [
+            {
+                "path": relative_path(name),
+                **self.put(payload),
+                "schema": (schemas or {}).get(name, "kapa-runtime-data/2"),
+            }
+            for name, payload in sorted(payloads.items())
+        ]
 
     def replay(self, entries, digest, writer, *, file_backed=False):
         if inventory_digest(entries) != digest:
             raise PublishError("Spool inventory digest mismatch")
         payloads = {}
         for entry in entries:
-            if set(entry) != {"path", "sha256", "size", "schema"} or entry["path"] in payloads:
+            if (
+                set(entry) != {"path", "sha256", "size", "schema"}
+                or entry["path"] in payloads
+            ):
                 raise PublishError("Invalid spool inventory")
             name = entry["path"]
             writer._scan_path(name)
             payload = self.read(entry)
             writer._inspect(payload, name, schema_version=entry["schema"])
-            payloads[name] = (FilePayload(self.root / entry["sha256"], entry["size"], entry["sha256"])
-                              if file_backed else payload)
+            payloads[name] = (
+                FilePayload(self.root / entry["sha256"], entry["size"], entry["sha256"])
+                if file_backed
+                else payload
+            )
         return payloads
