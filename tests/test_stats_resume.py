@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from kapa_runtime.stats import market, rone_collect as c
+from kapa_runtime.storage.parquet import SCHEMAS
 
 from test_stats_rone import END, NOW, FixtureTransport
 
@@ -29,20 +30,11 @@ def tree(root: Path) -> dict[str, bytes]:
 
 # --- market stats build -------------------------------------------------------------------
 
-SCHEMA = pa.schema([
-    ("contract_date", pa.date32()), ("lawd_code", pa.string()), ("asset_type", pa.string()),
-    ("transaction_type", pa.string()), ("observation_id", pa.string()),
-    ("price_krw", pa.int64()), ("area_m2", pa.decimal128(12, 4)), ("area_type", pa.string()),
-    ("cancellation_status", pa.string()), ("cancellation_date", pa.date32()),
-    ("deposit_krw", pa.int64()), ("monthly_rent_krw", pa.int64()),
-])
-
-
-def parquet(kind, district, rows):
+def parquet(kind, district, observation_id, rows):
     base = dict(contract_date=date(2006, 1, 9), lawd_code=district, asset_type="apartment",
-                transaction_type=kind, observation_id="obs")
+                transaction_type=kind, observation_id=observation_id, source_price_unit="10k-KRW")
     buf = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist([base | row for row in rows], schema=SCHEMA), buf)
+    pq.write_table(pa.Table.from_pylist([base | row for row in rows], schema=SCHEMAS["kapa-runtime-data/2"]), buf)
     return buf.getvalue()
 
 
@@ -64,15 +56,16 @@ class FakeHub:
         self.blobs, cells, partitions = {}, [], []
         for kind, district, files in specs:
             cell = dict(deal_ymd="200601", lawd_code=district, service_id=f"molit-apartment-{kind}")
+            observation_id = f"obs-{district}-{kind}"
             refs = []
             for index, rows in enumerate(files, 1):
-                path = (f"data/observations/obs/asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
+                path = (f"data/observations/{observation_id}/asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
                         f"contract_year=2006/contract_month=01/part-{index:05d}.parquet")
-                body = parquet(kind, district, rows)
+                body = parquet(kind, district, observation_id, rows)
                 self.blobs[market.resolve_url(self.sha, path)] = body
                 refs.append(dict(path=path, rows=len(rows), sha256=hashlib.sha256(body).hexdigest()))
             cells.append(cell)
-            partitions.append(cell | dict(rows=sum(r["rows"] for r in refs), observation_id="obs",
+            partitions.append(cell | dict(rows=sum(r["rows"] for r in refs), observation_id=observation_id,
                                           status="success", schema="kapa-runtime-data/2", files=refs))
         root = dict(schema_version="kapa-runtime-release/2", data_schema_version="kapa-runtime-data/2",
                     release_id="fixture", coverage_shards=[], selected_partitions=partitions,
