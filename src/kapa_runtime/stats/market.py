@@ -32,6 +32,7 @@ from .common import (
 _REGIONAL_EDITION = {**CARD_EDITIONS[0], "regional_scope": True}
 _NATIONAL_EDITION = {**_REGIONAL_EDITION, "nationwide": True}
 MARKET_CARD_EDITIONS = (
+    {**_NATIONAL_EDITION, "publication_scope": True, "safe_ranges": True},
     {**_NATIONAL_EDITION, "publication_scope": True},
     _NATIONAL_EDITION, _REGIONAL_EDITION, *CARD_EDITIONS,
 )
@@ -516,7 +517,7 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
            license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False, nationwide=False,
-           publication_scope=False):
+           publication_scope=False, safe_ranges=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -638,7 +639,12 @@ language: [ko]
             "`manifests/release.json`의 `files[]`에 기록된 데이터 파일을 대조해 실제 공개 여부를 확인한다. "
             "판을 갱신할 때마다",
         )
-    return text
+    return render_month_ranges(text) if safe_ranges else text
+
+
+def render_month_ranges(text):
+    """Keep paired month separators from opening Markdown strikethrough on HF."""
+    return re.sub(r"(?<=[0-9]{4}-[0-9]{2})~(?=[0-9]{4}-[0-9]{2})", "–", text)
 
 
 NATIONAL_RONE_SCOPE = """- **전국 아파트 매매·전세·월세 가격지수**는 R-ONE 월간 표(각각 `A_2024_00045`, `A_2024_00050`, `A_2024_00055`)에서 확인한다. 주간 매매·전세 표와 구분한다. 지역은 `cls_id`와 `cls_fullnm`으로 식별한다.
