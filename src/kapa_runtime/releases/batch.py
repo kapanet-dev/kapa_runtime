@@ -7,6 +7,7 @@ import hashlib
 import json
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from uuid import uuid4
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -21,6 +22,19 @@ from ..storage.state import StateStore, REQUIRED_GUARDS, _dump
 from ..models import ReleaseState
 
 
+_checkpoint = ContextVar('publication_checkpoint', default=None)
+
+
+@contextmanager
+def durable_publication(settings, *, state_api=None):
+    """Opt in around synchronous daily S publication. No implicit production enablement."""
+    token = _checkpoint.set((settings, state_api))
+    try:
+        yield
+    finally:
+        _checkpoint.reset(token)
+
+
 def _save(store, job, data):
     # Manifests contain reviewed documentation URLs, not ledger-safe metadata.
     # Freeze the complete journal atomically before replacing its ledger pointer.
@@ -31,15 +45,19 @@ def _save(store, job, data):
 
 
 def _load(store, job):
+    data = _journal_pointer(store, job)
+    if data is not None and 'document_blob' in data:
+        return Spool(store.path.parent / 'publication-spool').read_document(data['document_blob'])
+    return data  # Pre-spool, URL-free journals remain resumable.
+
+
+def _journal_pointer(store, job):
     row = store._connection.execute('SELECT data,digest FROM batch_publications WHERE job_id=?', (job,)).fetchone()
     if row is None:
         return None
     if hashlib.sha256(row[0].encode()).hexdigest() != row[1]:
         raise PublishError('Publication journal corrupt')
-    data = json.loads(row[0])
-    if 'document_blob' in data:
-        return Spool(store.path.parent / 'publication-spool').read_document(data['document_blob'])
-    return data  # Pre-spool, URL-free journals remain resumable.
+    return json.loads(row[0])
 
 
 def _retry_after(exc):
@@ -216,6 +234,17 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
         def before_commit(uploads=None):
             guard()
             writer._require_head(parent)
+            checkpoint = _checkpoint.get()
+            if checkpoint is not None:
+                from ..state_bundle import _load_checkpoint, checkpoint_publication
+                if not is_s:
+                    raise PublishError('Durable publication requires layout S')
+                settings, state_api = checkpoint
+                # A landed index can only be adopted with the unchanged ledger and spool.
+                if _load_checkpoint(settings) is not None:
+                    checkpoint_publication(settings, store, job, journal, api=state_api)
+                    guard()
+                    writer._require_head(parent)
             if is_s:
                 previous = record.get('markers', [record['marker']] if record.get('marker') else [])
                 record.update(markers=[*previous, marker], marker=marker)
@@ -226,6 +255,9 @@ def _commit_body(store, job, journal, phase, writer, payloads, parent, cache, gu
                     record['uploads_unknown'] = True  # Unknown plan: adoption reads bytes.
             record['attempted'] = True
             _save(store, job, journal)
+            if checkpoint is not None:
+                checkpoint_publication(settings, store, job, journal, api=state_api)
+                guard()
         try:
             sha = writer._replace_files(payloads, expected_parent=parent, evidence_store=store,
                 cache_dir=cache, _promotion=intent, delta=True,
