@@ -268,3 +268,28 @@ def test_regional_monthly_example_uses_this_editions_inventory():
 ENRICHED_MARKET = '4554568d4ecb055287df8965ad3b15fd331a233d0dc8335092df2f51a795e921'
 ENRICHED_MARKET_PINNED = 'fb753e62fbb4c60d9d5040454c16ea39dab44e17c28d7c25cd5835388fb2418f'
 ENRICHED_RONE = 'ce61fb6c62615e52dd90ae9a4df1e0f7d9dced8bfa620f8311e57c3dfcc73be0'
+
+@pytest.mark.parametrize('revision', [None, 'b' * 40])
+def test_market_national_scope_matches_rone_inventory(revision):
+    from kapa_runtime.stats.rone_land import LAND_TABLES
+    from kapa_runtime.stats.rone_tables import TABLE_SPECS
+
+    args = market_golden_args()
+    current, previous = market.MARKET_CARD_EDITIONS[:2]
+    card = market.readme(*args, revision, **current)
+    assert '서울 아파트 시장의' not in card
+    assert '서울 자치구만 수록' in card and '자동·예약 갱신은 없다' in card
+    assert '17개 시도·하위 지역과 분류의 누락' in card
+    assert '전국 월간 지가변동률' not in market.readme(*args, revision, **previous)
+    prices = {key: spec for key, spec in TABLE_SPECS.items() if spec['name'].endswith('가격지수_아파트')}
+    assert len(prices) == 3
+    for key, spec in prices.items():
+        assert key in card and spec['grp_count'] == 0 and spec['cls_count'] > 17
+    assert '지역은 `cls_id`와 `cls_fullnm`' in card
+    for spec in LAND_TABLES.values():
+        section = card.split('**전국 월간 지가변동률**')[1].splitlines()[0]
+        clause = section.split(spec['config'])[1].split('을,')[0]
+        axis = spec['axis'].lower()
+        assert f'{axis}_id' in clause and f'{axis}_fullnm' in clause
+        if spec['class_axis']:
+            assert 'cls_id' in clause and 'cls_fullnm' in clause
