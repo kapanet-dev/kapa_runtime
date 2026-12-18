@@ -30,7 +30,11 @@ from .common import (
 )
 
 _REGIONAL_EDITION = {**CARD_EDITIONS[0], "regional_scope": True}
-MARKET_CARD_EDITIONS = ({**_REGIONAL_EDITION, "nationwide": True}, _REGIONAL_EDITION, *CARD_EDITIONS)
+_NATIONAL_EDITION = {**_REGIONAL_EDITION, "nationwide": True}
+MARKET_CARD_EDITIONS = (
+    {**_NATIONAL_EDITION, "publication_scope": True},
+    _NATIONAL_EDITION, _REGIONAL_EDITION, *CARD_EDITIONS,
+)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
@@ -504,7 +508,8 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False, nationwide=False):
+           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False, nationwide=False,
+           publication_scope=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -617,6 +622,15 @@ language: [ko]
         text = _once(text, "서울 아파트 시장의 구·월 단위 흐름", "아파트 시장의 지역·월별 흐름")
         scope = MARKET_REGIONAL_SCOPE.replace("17개 시도", "해당 시점의 시도")
         text = _once(text, MARKET_REGIONAL_SCOPE, scope + NATIONAL_RONE_SCOPE)
+    if publication_scope:
+        text = _once(
+            text,
+            "이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고",
+            "R-ONE 원천에 있는 월간 아파트 가격지수 3종과 지가변동률이 모두 Hugging Face에 공개되는 것은 아니다. "
+            "`rone-stats`에서 조회할 판의 같은 커밋에 있는 `metadata/tables.json`의 수록 표와 "
+            "`manifests/release.json`의 `files[]`에 기록된 데이터 파일을 대조해 실제 공개 여부를 확인한다. "
+            "판을 갱신할 때마다",
+        )
     return text
 
 
