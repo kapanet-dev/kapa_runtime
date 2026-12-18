@@ -2463,14 +2463,10 @@ class _HubWriter:
             )
         from .manifest_v2 import resolve_snapshot_inventory
 
-        # S selection files carry their trusted SHA-256 in the manifest. Bind the
-        # resolver read to that digest so the same exact-commit download receipt
-        # serves the later file check instead of a second transfer.
-        bound = (
-            {r["path"]: r["sha256"] for r in m.get("selection_files", [])}
-            if is_s
-            else {}
-        )
+        # Bind resolver reads to the manifest digest so the file check
+        # can reuse the exact-commit receipt for S selections and v2 shards.
+        references = m.get("selection_files" if is_s else "coverage_shards", [])
+        bound = {r["path"]: r["sha256"] for r in references}
         # A selection file whose every prior owner entry names the same digest may
         # use the pinned-LFS unchanged shortcut (ADR-0011 item 3, ADR-0015); the
         # file check below still enforces hash, rows and schema evidence.
@@ -2486,7 +2482,7 @@ class _HubWriter:
                     commit_sha,
                     cache_dir,
                     bound[name],
-                    unchanged=prior.get(name) == {bound[name]},
+                    unchanged=is_s and prior.get(name) == {bound[name]},
                 )
             return download_bytes(
                 self.api,

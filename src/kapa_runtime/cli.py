@@ -225,6 +225,12 @@ def main(argv=None) -> int:
         if name in ("collect-batch", "publish-batch"):
             command.add_argument("--job-id", required=True)
             command.add_argument("--dry-run", action="store_true")
+        if name == "publish-batch":
+            command.add_argument(
+                "--persist-v2-downloads",
+                action="store_true",
+                help="Persist verified download receipts for v2 retries (ignored in dry runs and Layout S).",
+            )
         if name in ("activate", "rollback"):
             command.add_argument("--cumulative", action="store_true")
         if name == "bootstrap-cumulative":

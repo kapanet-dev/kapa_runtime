@@ -8,7 +8,7 @@ from huggingface_hub import CommitOperationAdd
 
 from kapa_runtime import accumulation as a
 from kapa_runtime.credentials import Secret
-from kapa_runtime.releases.batch import publish_batch
+from kapa_runtime.releases.batch import _observation_index, publish_batch
 from kapa_runtime.releases.hf import _HubWriter, PublishError
 from kapa_runtime.releases.manifest import dump_manifest, manifest_digest
 from kapa_runtime.releases.spool import Spool, inventory_digest
@@ -899,3 +899,109 @@ def test_after_cutover_baselines_activation_publication_and_rollback(
     )
     assert a.p.rollback(settings, api=api, cumulative=True)["release_id"] == "B"
     assert settings.active_manifest.read_bytes() == before
+
+
+def test_observation_index_preserves_first_match_and_missing():
+    first = {"observation_id": "a", "value": 1}
+    last = {"observation_id": "b"}
+    index = _observation_index([first, dict(first, value=2), last])
+    assert index["a"] is first
+    assert index["b"] is last
+    assert index.get("missing") is None
+    assert _observation_index([]) == {}
+
+
+def test_observation_index_reads_each_id_once():
+    reads = []
+
+    class Partition(dict):
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    parts = [Partition(observation_id=str(i)) for i in range(1000)]
+    index = _observation_index(parts)
+    for i in reversed(range(len(parts))):
+        assert index[str(i)] is parts[i]
+    assert reads == ["observation_id"] * len(parts)
+
+
+def test_restore_captures_verified_bytes_without_cache(publication):
+    settings, api = publication
+    writer = a.p._publisher(settings, api)
+    writer.verification_session = None
+    api.downloads.clear()
+    with StateStore(settings.state_db) as store:
+        restored, revision = a.p._public_restore_inventory(settings, store, writer)
+    assert restored == api.history[(writer.repo_id, revision)]
+    assert sorted(api.downloads) == sorted(
+        (writer.repo_id, revision, name) for name in restored
+    )
+
+
+@pytest.mark.parametrize(
+    "persist,dry_run", [(True, False), (False, False), (True, True)]
+)
+def test_restore_resume_uses_pinned_receipts(
+    publication, monkeypatch, persist, dry_run
+):
+    from kapa_runtime.releases.verification import VerificationSession
+
+    settings, api = publication
+    factory = a.p._publisher
+    restore = a.p._public_restore_inventory
+    reads = []
+
+    def writer(*args, **kwargs):
+        result = factory(*args, **kwargs)
+        result.verification_session = VerificationSession(
+            settings.cache_dir / "verified"
+        )
+        return result
+
+    def interrupt(*args):
+        api.downloads.clear()
+        restore(*args)
+        reads.append(list(api.downloads))
+        raise RuntimeError("stop before journal")
+
+    monkeypatch.setattr(a.p, "_publisher", writer)
+    monkeypatch.setattr(a.p, "_public_restore_inventory", interrupt)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="stop before journal"):
+            publish_batch(
+                settings,
+                job_id="B",
+                api=api,
+                persist_v2_downloads=persist,
+                dry_run=dry_run,
+            )
+    assert reads[0]
+    if persist and not dry_run:
+        assert not reads[1]
+    else:
+        assert sorted(reads[1]) == sorted(reads[0])
+    assert len(api.commits) == 2
+
+
+def test_v2_shard_receipt_reused_even_when_other_files_missing(publication):
+    from kapa_runtime.releases.verification import VerificationSession
+    from test_manifest_v2 import sharded
+
+    settings, api = publication
+    writer = a.p._publisher(settings, api)
+    writer.verification_session = VerificationSession(settings.cache_dir / "verified")
+    manifest, payload = sharded()
+    path = manifest["coverage_shards"][0]["path"]
+    api.create_commit(
+        writer.repo_id,
+        operations=[CommitOperationAdd(path_in_repo=path, path_or_fileobj=payload)],
+    )
+    revision = api.repos[writer.repo_id]["sha"]
+    manifest["hugging_face_revisions"] = [
+        dict(repo_id=writer.repo_id, commit_sha=revision)
+    ]
+    report = writer.verify(revision, manifest, settings.cache_dir / "shard")
+    assert not report.passed
+    assert path in report.checked_files
+    assert api.downloads.count((writer.repo_id, revision, path)) == 1
