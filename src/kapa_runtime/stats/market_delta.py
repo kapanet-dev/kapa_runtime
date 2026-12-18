@@ -1,109 +1,106 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Pinned, offline-from-operations market candidate. No publication or activation."""
+"""Opt-in local market builds. Use a private, trusted cache outside the output.
+
+Only reviewed strict readers may populate or consume entries. Checksums detect
+corruption, not malicious writers. Never import published summaries as evidence.
+"""
 import argparse
 from collections import Counter
-import csv
 from hashlib import sha256
 import inspect
-import io
+import json
 from pathlib import Path
+import sys
+import warnings
 
-from . import market as m
-from .market import require
+import pyarrow
 
-BASE = "5c3df314449f7f5edfedba4917cc62747f35c951"
-OLD = "9b6d44d4b0ba0e9a83aea4e0f124f40baf8f3cb7"
-TARGET = "cd931282fe2edd40e9e7eb374f5614f3d996a554"
-DIGESTS = {
-    "monthly_gu_sale.csv": "71053e8fb5bee53b6f5f53ef9bb3125ceb14b3feeac0535917f424a9aac490a0",
-    "monthly_gu_rent.csv": "374742ef38c82afad62ec6c4e26632c1ae9991d99ea53387b4e9e036a4cc8bdb",
-    "coverage.csv": "1dae3659504fc7070dfcb942a08672f088da995709ba5d51a4c4a036670823b0",
-    "provenance.json": "9f691c9f34dfd5829c6fb61a43f172c9beedf750b5fac014dc88a777e4aa7016",
-}
+from . import common, market as m
+from ..storage import parquet
 
 
-def check_rules():
-    # Fail closed on edits to classification, money math or serialization.
-    functions = (m.partition_stats, m.is_cancelled, m.quantile, m.render_decimal, m.write_csv)
-    code = "".join(inspect.getsource(f) for f in functions)
-    # A matching input digest cannot prove a prior schema or unit check.
-    # Reuse requires the original selection and CSV contracts as well.
-    selection = ''.join(inspect.getsource(f) for f in (m.key, m.load_selection, m.display_key, m.coverage_rows))
-    layout = (m.ROW_COLS, m.SALE, m.RENT, m.COV_COLS, m.COVERAGE, sorted(m.DISTRICTS.items()))
-    require(sha256((selection + repr(layout)).encode()).hexdigest() ==
-            '3c90fda1c98faabf09c9e48469177d8b4db8564a6cddbbbb09ff0c426a8f5a56',
-            'Unreviewed selection or format change; full baseline verification required')
-    require(sha256(code.encode()).hexdigest() ==
-            "0f4fa52214fd44a69542d6d3ac365b10270167dc25c4c141987d01a9fa2905d2"
-            and str(m.KRW) == "10000" and str(m.SIX) == "0.000001", "Unreviewed aggregation rules; full baseline verification required")
+def _digest(obj):
+    return sha256(inspect.getsource(obj).encode()).hexdigest()
 
 
-def baseline(name):
-    url = f"https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/resolve/{BASE}/{name}"
-    return m.download(url, expected_hash=DIGESTS[name])
+def _strict_reader():
+    # Reviewed at a95e965. Unknown readers still run in full without reuse.
+    return (_digest(m.load_selection) == "0eeceea6e2d860a0e22de8a56615b421bb68a2cb83a67fc6c0ff65e638efb775"
+            and _digest(m.partition_stats) == "662d6e1906213fc342bd760f8d5132e162818954c7a51fe7d192e78f27bcc983")
 
 
-def table(data, header):
-    rows = csv.reader(io.StringIO(data.decode("utf-8"), newline=""), strict=True)
-    require(tuple(next(rows, ())) == header, "Unexpected CSV header")
-    for row in rows:
-        require(len(row) == len(header), "Unexpected CSV width")
-        yield tuple(row)
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                      separators=(",", ":")).encode()
 
 
-def validated_rows(old, cov, release):
-    report = m.metadata(baseline("provenance.json"))
-    require((report["source_revision"], report["source_release"]) == (OLD, release), "Wrong baseline")
-    coverage = list(table(baseline("coverage.csv"), m.COV_COLS))
-    require(coverage == list(m.coverage_rows(cov)), "Coverage mismatch")
-    audits = {a["path"]: a for a in report["files"]}
-    require(len(audits) == len(report["files"]), "Duplicate audit")
-    result = {}
-    for kind, header in (("sale", m.SALE), ("rent", m.RENT)):
-        rows = table(baseline(f"monthly_gu_{kind}.csv"), header)
-        for k, row in zip(sorted(k for k in old if k[2] == kind), rows, strict=True):
-            require(row[:3] == m.display_key(*k[:2]), "Wrong CSV key")
-            file, = old[k]["files"]
-            audit = audits.pop(file["path"])
-            require((audit["sha256"], audit.get("rows", 0)) == (file["sha256"], file["rows"]),
-                    "Audit mismatch")
-            counts = Counter({n: v for n, v in audit.items() if n not in ("path", "sha256")})
-            pair = ((counts["rows"] - counts["cancelled"], counts["cancelled"]) if kind == "sale"
-                    else (counts["jeonse"], counts["wolse"]))
-            require(row[3:5] == tuple(map(str, pair)) and sum(pair) == file["rows"], "Classification mismatch")
-            result[k] = (row[:3] + pair + row[5:], counts, [audit])
-    require(not audits and result.keys() == old.keys(), "Incomplete baseline")
-    return result
+def _rules():
+    schema = parquet.SCHEMAS["kapa-runtime-data/2"]
+    return sha256(_encode([
+        "local-market-v1", _digest(m), _digest(common), _digest(parquet),
+        _digest(sys.modules[__name__]), pyarrow.__version__, tuple(sys.version_info),
+        schema.serialize().to_pybytes().hex(), m.ROW_COLS, m.SALE, m.RENT, m.COV_COLS,
+        m.COVERAGE, m.DISTRICTS, str(m.KRW), str(m.SIX),
+        *map(_digest, (m.is_cancelled, m.quantile, m.render_decimal, m.write_csv)),
+    ])).hexdigest()
 
 
-def plan(old, new):
-    require(old.keys() <= new.keys(), "Removed partition")
-    require(all(len(p["files"]) == 1 for p in new.values()), "Unexpected partition layout")
-    changed = {k for k in new if k not in old or old[k]["files"] != new[k]["files"]}
-    require((len(old), len(new), len(changed), sum(new[k]["rows"] for k in changed))
-            == (832, 862, 60, 22307), "Unexpected delta budget")
-    return changed
+def _read(path, identity):
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            return None
+        entry = m.metadata(raw)
+        payload = entry["payload"]
+        if (payload["identity"] != identity or
+                entry["checksum"] != sha256(_encode(payload)).hexdigest()):
+            return None
+        row, counts, audit = payload["result"]
+        return tuple(row), Counter(counts), audit
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        return None
 
 
-def build(output):
-    check_rules()
-    release, old, cov = m.load_selection(OLD)
-    previous = validated_rows(old, cov, release)
+def _calculator(directory, rules):
+    def calculate(sha, key, partition, tmp, cache):
+        # Omit the release SHA so unchanged selections survive a new revision.
+        identity = sha256(_encode([rules, key, partition])).hexdigest()
+        path = common.checked_path(directory / (identity + ".json"))
+        hit = _read(path, identity)
+        if hit is not None:
+            return hit
+        result = m.partition_stats(sha, key, partition, tmp, cache)
+        payload = {"identity": identity, "result": result}
+        common.atomic_write(path, _encode({"payload": payload, "checksum": sha256(_encode(payload)).hexdigest()}))
+        return result
+
+    return calculate
+
+
+def build(revision, output, cache_dir, *, workers=1, card_data_revision=None):
+    """Always select the current manifest. No cache is passed to market.verify."""
+    output, directory = map(common.checked_path, (Path(output), Path(cache_dir)))
+    m.require(not output.is_relative_to(directory) and not directory.is_relative_to(output),
+              "Cache and output must be separate")
 
     def prepare(selected):
-        changed = plan(old, selected)
+        if not _strict_reader():
+            warnings.warn("Unrecognized market reader; full calculation without summary cache", stacklevel=2)
+            return m.partition_stats
+        directory.mkdir(parents=True, exist_ok=True)
+        return _calculator(directory, _rules())
 
-        def calculate(sha, k, partition, tmp, cache):
-            if k in changed:
-                return m.partition_stats(sha, k, partition, tmp, cache)
-            return previous[k]
-
-        return calculate
-
-    return m._build(TARGET, output, 1, None, prepare=prepare)
+    return m._build(revision, output, workers, card_data_revision, prepare=prepare)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", required=True)
     parser.add_argument("--output-dir", required=True, type=Path)
-    print(build(parser.parse_args().output_dir)["output_csv_rows"])
+    parser.add_argument("--cache-dir", required=True, type=Path)
+    parser.add_argument("--workers", type=int, choices=range(1, 9), default=1)
+    parser.add_argument("--card-data-revision")
+    args = parser.parse_args()
+    print(build(args.revision, args.output_dir, args.cache_dir, workers=args.workers,
+                card_data_revision=args.card_data_revision)["output_csv_rows"])
