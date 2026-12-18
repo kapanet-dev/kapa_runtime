@@ -106,6 +106,10 @@ def _daily_run(settings, *, fixture_revision=None, clock, can_start, checkpoint_
                 pending.unlink()
                 return {'state': 'empty', 'exit_code': 0}
             p._require(result.get('state') == 'validated', 'daily_collection_failed')
+            # A final pair or build can consume the remaining window. Zero
+            # checks time alone because every valid pair cap is positive.
+            if not already_published and not publishing and not can_start(0):
+                return {'state': 'paused', 'job_id': job, 'exit_code': 0}
             if checkpoint_publication:
                 from .releases.batch import durable_publication
                 with durable_publication(settings, state_api=state_api):
