@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Private restore rehearsal
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: accumulate
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'kapanet-dev/kapa_runtime' &&
+      github.ref_protected && github.ref == 'refs/heads/main' &&
+      vars.KAPA_ACCUMULATE_MODE == 'rehearse' &&
+      vars.KAPA_APPROVED_RUNTIME_SHA == github.sha
+    environment: collector
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - name: Require main workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          EXPECTED_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/rehearse.yml@refs/heads/main
+        run: test "$WORKFLOW_REF" = "$EXPECTED_WORKFLOW_REF"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: runtime
+          persist-credentials: false
+      - name: Verify checked-out runtime revision
+        env:
+          APPROVED_RUNTIME_SHA: ${{ vars.KAPA_APPROVED_RUNTIME_SHA }}
+        run: |
+          actual_sha=$(git rev-parse --verify HEAD)
+          if [[ ! "$APPROVED_RUNTIME_SHA" =~ ^[a-f0-9]{40}$ || "$actual_sha" != "$APPROVED_RUNTIME_SHA" ]]; then
+            echo '::error::Checked-out runtime does not match KAPA_APPROVED_RUNTIME_SHA'
+            exit 1
+          fi
+      - name: Read committed sibling pins
+        id: pins
+        run: |
+          python -I - <<'PY'
+          import json, os, re
+          with open("tools/collector-pins.json", encoding="utf-8") as source:
+              pins = json.load(source)
+          names = ("kapa_knowledge", "kapa_skills")
+          if (not isinstance(pins, dict) or not set(names) <= pins.keys()
+                  or any(not name.startswith("_") and name not in names for name in pins)
+                  or not all(isinstance(pins[name], str) and re.fullmatch(r"[0-9a-f]{40}", pins[name])
+                             for name in names)):
+              raise SystemExit("invalid_collector_pins")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for name in names:
+                  output.write(name + "=" + pins[name] + "\n")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/kapa_knowledge
+          ref: ${{ steps.pins.outputs.kapa_knowledge }}
+          path: kapa_knowledge
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/kapa_skills
+          ref: ${{ steps.pins.outputs.kapa_skills }}
+          path: kapa_skills
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.11.14'
+          enable-cache: false
+      - run: uv sync --locked
+      - name: Generate runner config
+        run: python -I tools/collector_config.py
+        env:
+          KAPA_STATE_REPO: ${{ vars.KAPA_STATE_REPO }}
+      - name: Verify authenticated restore in private scratch
+        env:
+          KAPA_DATA_GO_KR_KEY: ${{ secrets.KAPA_DATA_GO_KR_KEY }}
+          KAPA_HF_TOKEN: ${{ secrets.KAPA_HF_TOKEN }}
+          KAPA_STATE_AUTH_KEY: ${{ secrets.KAPA_STATE_AUTH_KEY }}
+          KAPA_APPROVED_RUNTIME_SHA: ${{ vars.KAPA_APPROVED_RUNTIME_SHA }}
+        run: |
+          set -euo pipefail
+          exec >/dev/null 2>&1
+          test -n "$KAPA_HF_TOKEN" && test -n "$KAPA_DATA_GO_KR_KEY" || exit 1
+          [[ "$KAPA_STATE_AUTH_KEY" =~ ^[0-9a-f]{64}$ ]]
+          umask 077
+          TMPDIR="$(mktemp -d "$RUNNER_TEMP/verify.XXXXXXXX")"
+          export TMPDIR
+          export HF_HOME="$TMPDIR/hub"
+          .venv/bin/kapa-runtime state verify --config "$RUNNER_TEMP/runtime.json"
