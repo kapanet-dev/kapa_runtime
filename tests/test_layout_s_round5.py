@@ -81,8 +81,10 @@ def test_daily_interrupt_during_snapshot_materialization_recovers(migration, mon
     assert (st.snapshots_dir / rid).is_dir()
 
 
-def test_cold_pull_older_index_loses_journal_after_stage_land(migration, monkeypatch):
+@pytest.mark.parametrize('durable', [False, True])
+def test_cold_pull_after_stage_land(migration, monkeypatch, durable):
     st, api = migration
+    options = {'checkpoint_publication': True, 'state_api': api} if durable else {}
     go(st, api)
     a.p.activate(st, release_id='to-s', cumulative=True, api=api)
     st = replace(st, hf_repos={**st.hf_repos, 'state': 'state'})
@@ -94,19 +96,30 @@ def test_cold_pull_older_index_loses_journal_after_stage_land(migration, monkeyp
     send = api.create_commit
     def interrupt(repo, **kw):
         response = send(repo, **kw)
+        if repo == 'owner/state':
+            return response
         assert repo == STAGE
         raise KeyboardInterrupt()
     with monkeypatch.context() as fault:
         fault.setattr(api, 'create_commit', interrupt)
         with pytest.raises(KeyboardInterrupt):
-            daily.daily_run(st, clock=lambda: NOW)
+            daily.daily_run(st, clock=lambda: NOW, **options)
     rid = (st.data_root/'daily'/'pending-job.txt').read_text(encoding='utf-8')
     with StateStore(st.state_db) as store:
-        assert _load(store, rid)['staging']['markers']
-    cold = replace(st, data_root=st.data_root.parent / 'cold-from-older-index')
+        markers = _load(store, rid)['staging']['markers']
+        assert markers
+    cold = replace(st, data_root=st.data_root.parent / 'cold-after-stage')
     assert bundle.pull(cold, api=api)['state'] == 'restored'
     with StateStore(cold.state_db) as store:
-        assert _load(store, rid) is None
+        if durable:
+            assert _load(store, rid)['staging']['markers'] == markers
+        else:
+            assert _load(store, rid) is None
+    if durable:
+        stage_head = api.repo_info(STAGE).sha
+        assert daily.daily_run(cold, clock=lambda: NOW, **options)['state'] == 'active'
+        assert api.repo_info(STAGE).sha == stage_head
+        return
     assert daily.daily_run(cold, clock=lambda: NOW)['state'] == 'failed'
     with pytest.raises(a.p.PipelineError, match='layout_s_baseline_unverified'):
         publish_batch(cold, api=api, job_id=rid)

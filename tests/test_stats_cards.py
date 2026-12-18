@@ -268,3 +268,38 @@ def test_regional_monthly_example_uses_this_editions_inventory():
 ENRICHED_MARKET = '4554568d4ecb055287df8965ad3b15fd331a233d0dc8335092df2f51a795e921'
 ENRICHED_MARKET_PINNED = 'fb753e62fbb4c60d9d5040454c16ea39dab44e17c28d7c25cd5835388fb2418f'
 ENRICHED_RONE = 'ce61fb6c62615e52dd90ae9a4df1e0f7d9dced8bfa620f8311e57c3dfcc73be0'
+
+@pytest.mark.parametrize('revision', [None, 'b' * 40])
+def test_market_national_scope_matches_rone_inventory(revision):
+    from kapa_runtime.stats.rone_land import LAND_TABLES
+    from kapa_runtime.stats.rone_tables import TABLE_SPECS
+
+    args = market_golden_args()
+    current, national, regional = market.MARKET_CARD_EDITIONS[:3]
+    previous = market.readme_bytes(*args, revision, **national)
+    assert sha256(previous).hexdigest() == (
+        'd46953ea89cd4af4166ea4be13f5a3ce53913f9e5d5cff4b97f88555387129fb' if revision else
+        'b030d47c0f90513a5c785e15099666032087baf2c7d760ec2def5b7027f251de'
+    )
+    card = market.readme(*args, revision, **current)
+    assert '서울 아파트 시장의' not in card
+    assert '서울 자치구만 수록' in card and '자동·예약 갱신은 없다' in card
+    assert '해당 시점의 시도·하위 지역과 분류의 누락' in card
+    assert '전국 월간 지가변동률' not in market.readme(*args, revision, **regional)
+    assert '이 통계들은 별도 데이터셋' not in card
+    guidance = next(line for line in card.splitlines() if 'R-ONE 원천에 있는' in line)
+    for phrase in ('월간 아파트 가격지수 3종', '모두 Hugging Face에 공개되는 것은 아니다',
+                   '같은 커밋', 'metadata/tables.json', 'manifests/release.json', 'files[]'):
+        assert phrase in guidance
+    prices = {key: spec for key, spec in TABLE_SPECS.items() if spec['name'].endswith('가격지수_아파트')}
+    assert len(prices) == 3
+    for key, spec in prices.items():
+        assert key in card and spec['grp_count'] == 0 and spec['cls_count'] > 17
+    assert '지역은 `cls_id`와 `cls_fullnm`' in card
+    for spec in LAND_TABLES.values():
+        section = card.split('**전국 월간 지가변동률**')[1].splitlines()[0]
+        clause = section.split(spec['config'])[1].split('을,')[0]
+        axis = spec['axis'].lower()
+        assert f'{axis}_id' in clause and f'{axis}_fullnm' in clause
+        if spec['class_axis']:
+            assert 'cls_id' in clause and 'cls_fullnm' in clause

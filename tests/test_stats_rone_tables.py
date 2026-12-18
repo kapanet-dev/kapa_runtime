@@ -28,7 +28,7 @@ from kapa_runtime.stats import card_commit, cli as stats_cli, rone as b, rone_co
 from kapa_runtime.stats import rone_tables as rt
 
 from test_stats_rone import KEY, NOW, END as END_WEEK, FixtureTransport
-from test_stats_rone_land import FakeRone as LandFake, END as LAND_END
+from test_stats_rone_land import FakeRone as LandFake, END as LAND_END, envelope, number, tree
 
 ROOT = Path(__file__).resolve().parents[1]
 IDX, RATE, LVL = "A_TEST_00001", "T_TEST_RATE", "A_TEST_00003"
@@ -64,10 +64,6 @@ class Killed(BaseException):
     pass
 
 
-def tree(root: Path) -> dict[str, bytes]:
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
-
-
 @pytest.fixture
 def land_scope(monkeypatch):
     monkeypatch.setattr(land, "START_MONTH", "202511")  # the land test module's small window
@@ -78,21 +74,6 @@ def land_scope(monkeypatch):
 def small_tables(monkeypatch):
     monkeypatch.setattr(rt, "TABLE_SPECS", {t: dict(s) for t, s in SPECS.items()})
     monkeypatch.setattr(rt, "PAGE_SIZE", 4)  # Force multi-page units.
-
-
-def number(text):
-    return f"__NUM:{text}__"
-
-
-def envelope(service, rows, count=None, message="정상 처리되었습니다."):
-    text = json.dumps({service: [{"head": [{"list_total_count": len(rows) if count is None else count},
-                                           {"RESULT": {"CODE": "INFO-000", "MESSAGE": message}}]},
-                                 {"row": rows}]}, ensure_ascii=False)
-    while "__NUM:" in text:
-        head, rest = text.split('"__NUM:', 1)
-        token, tail = rest.split('__"', 1)
-        text = head + token + tail
-    return text
 
 
 def label(cycle, period):
@@ -967,3 +948,22 @@ def test_schema_3_without_land_changes_only_card_and_digest(tmp_path, monkeypatc
     assert {path for path in after if after[path] != before[path]} == {"README.md", "manifests/release.json"}
     b.build(weekly_raw, old, verify=True, tables_raw=tmp_path / "tables")
     assert "curated_inference" not in (new / "README.md").read_text(encoding="utf-8")
+
+
+def test_replay_rejects_wrong_period_and_missing_item_unit():
+    rows = FakeRone().period_rows(IDX, "MM", "202510")
+    check = rt.check_unit(IDX, "MM", ["202510"], False)
+    check(rows)
+    for change, message in [({"WRTTIME_DESC": label("MM", "202511")}, "period label"),
+                            ({"ITM_NM": None, "UI_NM": None}, "Item or unit")]:
+        with pytest.raises(ValueError, match=message):
+            check([rows[0] | change, *rows[1:]])
+
+
+def test_split_national_group():
+    table = next(t for t, spec in land.LAND_TABLES.items() if spec["axis"] == "GRP")
+    rows = LandFake().rows(table, LAND_END)
+    national = [r for r in rows if land.nationwide(r, table)]
+    national[0]["GRP_ID"] = 99999
+    with pytest.raises(ValueError, match="Multiple nationwide"):
+        land.check_period(table, LAND_END, False)(rows)

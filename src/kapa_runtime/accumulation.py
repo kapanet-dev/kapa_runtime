@@ -468,7 +468,7 @@ def _require_s_layout_for_new_job(parent):
     p._require(parent['schema_version'] == 'kapa-runtime-release/3', 'layout_s_migration_required')
 
 
-def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
+def collect_batch(settings, *, job_id=None, dry_run=False, client=None, can_start_pair=None,
                   clock=lambda: datetime.now(ZoneInfo("Asia/Seoul"))):
     if dry_run:
         return plan(settings, clock=clock)
@@ -577,6 +577,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                 limits[service] = min(9000, configured, registry.get(service).quota["daily_limit"])
             p._require(digest(data["plan"]) == data["plan_digest"], "verification_failed")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
+            started_pairs = 0
             for item in (() if data.get('s_inputs') else data['plan']['items']):
                 code, month = item["lawd_code"], item["deal_ymd"]
                 completed = _completed(store, job, code, month)
@@ -586,6 +587,10 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
                     con.execute("UPDATE work_items SET state='complete' WHERE job_id=? AND lawd_code=? AND deal_ymd=?",
                                 (job, code, month))
                     continue
+                # Replayed evidence costs no slice. Yield before reserving the next pair.
+                if can_start_pair is not None and not can_start_pair(started_pairs):
+                    raise p.PipelineError("pair_slice_pause")
+                started_pairs += 1
                 days = {}
                 def reserve():
                     # Both remaining services before either request, also on
@@ -642,7 +647,7 @@ def collect_batch(settings, *, job_id=None, dry_run=False, client=None,
             if con.execute('SELECT state FROM collection_jobs WHERE job_id=?', (job,)).fetchone()[0] == 'preparing':
                 raise  # Durable admitted intent; same-ID retry installs its exact bytes.
             code = exc.error_code if isinstance(exc, p.PipelineError) else "verification_failed"
-            pause = code in ("quota_pause", "provider_pause")
+            pause = code in ("quota_pause", "provider_pause", "pair_slice_pause")
             con.execute("UPDATE attempts SET state='interrupted' WHERE job_id=? AND state='running'", (job,))
             data["stop_code"] = code
             con.execute("UPDATE collection_jobs SET state=?,data=? WHERE job_id=?",
@@ -730,7 +735,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
     for month, regions in sorted(months.items()):
         paired = sum(services == labels.keys() for services in regions.values())
         lines.append(f'| {month[:4]}-{month[4:]} | {len(regions):,} | {paired:,} / {len(regions):,} |')
-    lines += ['', '빠진 구·월은 0건이 아닙니다. 정상 응답으로 0건이 확인된 서비스만 '
+    lines += ['', ('빠진 지역·월·서비스는 ' if edition == 2 else '빠진 구·월은 ') + '0건이 아닙니다. 정상 응답으로 0건이 확인된 서비스만 '
               '`status: zero`로 기록되며 관측 범위에 포함됩니다. '
               '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.',
               *(['', '정확한 지역·월·서비스 조합은 루트와 `coverage_shards`의 `selected_partitions`에서 '
@@ -774,7 +779,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
               '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '',
               *market_integrity_lines(market_repo_id, V2_HASH_FIELDS, V2_WANT),
               *market_citation_lines(market_repo_id, title, snapshot['release_id']),
-              *market_related_lines(), *MARKET_CONTACT]
+              *market_related_lines(edition=edition), *MARKET_CONTACT]
     return '\n'.join(lines)
 
 

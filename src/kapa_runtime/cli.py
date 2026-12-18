@@ -134,8 +134,9 @@ def main(argv=None) -> int:
             command.add_argument("--release-id")
             command.add_argument("--restart", action="store_true")
         if name == "state":
-            command.add_argument("state_action", choices=("pull", "push", "gc"))
+            command.add_argument("state_action", choices=("pull", "push", "gc", "verify"))
             command.add_argument("--initial", action="store_true")
+            command.add_argument("--expected-head", help="Require this exact remote commit on state pull")
             command.add_argument("--repack", action="store_true")
         if name == "daily-run":
             command.add_argument("--fixture-revision")
@@ -194,6 +195,9 @@ def main(argv=None) -> int:
             if name == "state":
                 from . import state_bundle
                 action = args.pop("state_action")
+                expected = args.pop("expected_head")
+                if expected is not None and action != "pull":
+                    raise pipeline.PipelineError("expected_head_only_on_pull")
                 initial = args.pop("initial")
                 repack = args.pop("repack")
                 if action != "push" and initial:
@@ -202,6 +206,7 @@ def main(argv=None) -> int:
                     raise pipeline.PipelineError("repack_only_on_push")
                 with redirect_stdout(sys.stderr):
                     output = (state_bundle.push(settings, initial=initial, repack=repack) if action == "push"
+                              else state_bundle.pull(settings, expected_head=expected) if expected is not None
                               else getattr(state_bundle, action)(settings))
             elif name in ("daily-run", "clear-stop"):
                 from . import daily

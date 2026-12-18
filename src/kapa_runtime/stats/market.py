@@ -29,7 +29,12 @@ from .common import (
     verify_tree,
 )
 
-MARKET_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
+_REGIONAL_EDITION = {**CARD_EDITIONS[0], "regional_scope": True}
+_NATIONAL_EDITION = {**_REGIONAL_EDITION, "nationwide": True}
+MARKET_CARD_EDITIONS = (
+    {**_NATIONAL_EDITION, "publication_scope": True},
+    _NATIONAL_EDITION, _REGIONAL_EDITION, *CARD_EDITIONS,
+)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(zip(
@@ -185,7 +190,7 @@ def load_selection(sha):
     require(root.get("data_schema_version") == "kapa-runtime-data/2", "Unsupported data schema")
     require(isinstance(root.get("release_id"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", root["release_id"]),
             "Invalid source release ID")
-    selected, seen_paths = {}, set()
+    selected, seen_paths, observations = {}, set(), set()
     global_cov = {name: set() for name in COVERAGE}
     owned_pairs = set()
 
@@ -209,6 +214,8 @@ def load_selection(sha):
             require(type(rows) is int and rows >= 0 and part["status"] == ("success" if rows else "zero")
                     and part["schema"] == "kapa-runtime-data/2", f"Invalid partition metadata: {k}")
             require(k not in local, f"Duplicate current partition: {k}")
+            require(observation not in observations, "Observation reused across partitions")
+            observations.add(observation)
             suffix = (f"asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
                       f"contract_year={month[:4]}/contract_month={month[4:]}/part-[0-9]{{5}}\\.parquet")
             for file in part["files"]:
@@ -267,7 +274,9 @@ def partition_stats(sha, k, partition, tmp, cache=None):
     is_sale = kind == "sale"
     metrics = (("price_krw", "area_m2", "area_type", "cancellation_status", "cancellation_date")
                if is_sale else ("deposit_krw", "monthly_rent_krw"))
-    cols = ROW_COLS + metrics
+    from ..storage.parquet import SCHEMAS
+
+    cols = ROW_COLS + ("source_price_unit",) + metrics
     primary, secondary, tertiary = [], [], []
     counts, audit = Counter(), []
     with localcontext() as ctx:
@@ -282,9 +291,11 @@ def partition_stats(sha, k, partition, tmp, cache=None):
             file_counts = Counter()
             with pq.ParquetFile(source) as parquet:
                 require(parquet.metadata.num_rows == file["rows"], f"Parquet footer row mismatch: {path}")
-                require(set(cols) <= set(parquet.schema_arrow.names), f"Missing source columns: {path}")
+                require(parquet.schema_arrow.equals(SCHEMAS["kapa-runtime-data/2"], check_metadata=True),
+                        f"Unexpected v2 source schema: {path}")
                 for batch in parquet.iter_batches(batch_size=4096, columns=cols, use_threads=False):
                     for row in batch.to_pylist():
+                        require(row["source_price_unit"] == "10k-KRW", f"Unexpected source price unit: {path}")
                         date = row["contract_date"]
                         require(date is not None and (date.year * 100 + date.month) == int(month)
                                 and row["lawd_code"] == district and row["transaction_type"] == kind
@@ -369,13 +380,14 @@ def build(sha, output, workers, card_data_revision=None, cache=None, *, regional
     return _build(sha, output, workers, card_data_revision, cache=cache, regional_scope=regional_scope)
 
 
-def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True):
+def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True, prepare=None):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
     require(not output.exists(), "Expected a new output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     release, selected, cov = load_selection(sha)
+    calculate = partition_stats if prepare is None else prepare(selected)
     # New output only: validate all data before promoting a same-volume staging directory.
     with tempfile.TemporaryDirectory(prefix=".hf-stats-", dir=output.parent) as work:
         stage = Path(work)
@@ -390,7 +402,7 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for offset in range(0, len(keys), workers):
                 block = keys[offset:offset + workers]
-                tasks = [pool.submit(partition_stats, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
+                tasks = [pool.submit(calculate, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
                          for i, k in enumerate(block)]
                 for k, task in zip(block, tasks, strict=True):
                     summary, count, audit = task.result()
@@ -503,7 +515,8 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 
 def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
            card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False):
+           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False, nationwide=False,
+           publication_scope=False):
     revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
@@ -612,7 +625,27 @@ language: [ko]
     if regional_scope:
         text = _once(text, "## 범위와 해석의 한계\n\n", "## 범위와 해석의 한계\n\n" + MARKET_REGIONAL_SCOPE)
         text = text.replace("서울 아파트 매매·전월세 월별 실거래 요약", "아파트 매매·전월세 월별 실거래 요약")
+    if nationwide:
+        text = _once(text, "서울 아파트 시장의 구·월 단위 흐름", "아파트 시장의 지역·월별 흐름")
+        scope = MARKET_REGIONAL_SCOPE.replace("17개 시도", "해당 시점의 시도")
+        text = _once(text, MARKET_REGIONAL_SCOPE, scope + NATIONAL_RONE_SCOPE)
+    if publication_scope:
+        text = _once(
+            text,
+            "이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고",
+            "R-ONE 원천에 있는 월간 아파트 가격지수 3종과 지가변동률이 모두 Hugging Face에 공개되는 것은 아니다. "
+            "`rone-stats`에서 조회할 판의 같은 커밋에 있는 `metadata/tables.json`의 수록 표와 "
+            "`manifests/release.json`의 `files[]`에 기록된 데이터 파일을 대조해 실제 공개 여부를 확인한다. "
+            "판을 갱신할 때마다",
+        )
     return text
+
+
+NATIONAL_RONE_SCOPE = """- **전국 아파트 매매·전세·월세 가격지수**는 R-ONE 월간 표(각각 `A_2024_00045`, `A_2024_00050`, `A_2024_00055`)에서 확인한다. 주간 매매·전세 표와 구분한다. 지역은 `cls_id`와 `cls_fullnm`으로 식별한다.
+- **전국 월간 지가변동률**은 지역별(`land_region`)에서 `cls_id`·`cls_fullnm`을, 용도지역별(`land_zoning`)과 이용상황별(`land_use`)에서 지역 `grp_id`·`grp_fullnm`과 세부 분류 `cls_id`·`cls_fullnm`을 함께 확인한다.
+- 이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고 월별(`period_raw`)로 전국 집계·해당 시점의 시도·하위 지역과 분류의 누락을 원표와 대조한다. 모든 시점의 전국 수록을 보장하지 않는다.
+
+"""
 
 
 def _once(text, old, new):

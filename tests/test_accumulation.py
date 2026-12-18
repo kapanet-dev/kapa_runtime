@@ -10,7 +10,7 @@ from huggingface_hub import DatasetCard
 import httpx
 import pytest
 
-from kapa_runtime import accumulation as a
+from kapa_runtime import accumulation as a, daily
 from kapa_runtime.config import RuntimeSettings
 from kapa_runtime.credentials import Secret
 from kapa_runtime.planning import Budget, plan_day, ServiceRange
@@ -193,6 +193,9 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
         assert forbidden not in card
 
     enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
+    assert '아파트 지역별·월별 요약' in enhanced
+    assert '서울 아파트 구·월 요약' not in enhanced
+    assert '빠진 지역·월·서비스는 0건이 아닙니다' in enhanced
     assert DatasetCard(enhanced).data.to_dict()['configs'] == parsed.data.to_dict()['configs']
     for token in ('요청 계약월은 **2025-10 ~ 2025-11**', '서로 다른 시군구 코드(`lawd_code`)는 **2개**',
                   '거래 행 샘플', 'data.take(3)', '## 파일 구성', '일일 수집 계획', '`coverage.not_collected`'):
@@ -368,6 +371,36 @@ def test_crash_resume_reuses_sibling(setup):
     assert len(resumed) == 3
     with StateStore(setup.state_db) as store:
         assert store._connection.execute("SELECT count(*) FROM attempts WHERE state='interrupted'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('cap, ticks', [(None, [0, 9, 10]), (1, [0, 1, 2])])
+def test_pair_slice_resumes_before_next_reservation(setup, cap, ticks):
+    calls = []
+    def respond(request):
+        calls.append(request.url.params['LAWD_CD'])
+        return httpx.Response(200, content=ZERO)
+    with client(respond) as http:
+        def run(gate):
+            return a.collect_batch(setup, job_id='slice', client=http, clock=lambda: NOW,
+                                   can_start_pair=gate)
+        gate = daily._pair_gate(10, cap, iter(ticks).__next__)
+        assert run(gate) == {'state': 'paused', 'error_code': 'pair_slice_pause', 'completed_pairs': 1}
+        with StateStore(setup.state_db) as store:
+            assert all(store.reserved_requests(s, '2026-11-12') == 3 for s in a.SERVICES)
+        assert len(calls) == 2
+        assert run(daily._pair_gate(10, cap, lambda: 20))['state'] == 'validated'
+        assert len(calls) == 4
+        assert calls[0] != calls[2]
+
+
+def test_multiple_pairs_within_window(setup):
+    with client() as http:
+        gate = daily._pair_gate(10, None, iter([5, 6, 14]).__next__)
+        result = a.collect_batch(setup, job_id='window', client=http, clock=lambda: NOW,
+                                 can_start_pair=gate)
+    assert result['state'] == 'validated'
+    with StateStore(setup.state_db) as store:
+        assert all(store.reserved_requests(s, '2026-11-12') == 6 for s in a.SERVICES)
 
 
 def test_quota_mid_job(setup):

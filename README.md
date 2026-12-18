@@ -10,9 +10,9 @@
 [![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_runtime/traffic/.traffic/badge-views.json)](https://github.com/kapanet-dev/kapa_runtime)
 [![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_runtime/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_runtime)
 
-KAPA 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런타임. 코드는 공개하며 운영 데이터와 자격증명은 저장소 밖에 둔다.
+KAPANET-DEV 공공데이터 수집·정규화·데이터 릴리스·업무 상태 런타임. 코드는 공개하며 운영 데이터와 자격증명은 저장소 밖에 둔다.
 
-역할별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고른다. 기출·법령을 AI 클라이언트에 연결하는 기본 `kapa` MCP의 설치와 문제 해결은 [kapa_mcp 안내](https://kapanet-dev.github.io/kapa_mcp/)이며, 이 저장소는 **선택 기능인 아파트 거래 조회 MCP `kapa-data`** 와 운영자용 수집을 담당한다.
+역할별 시작 경로와 공지는 [KAPANET-DEV 허브](https://kapanet-dev.github.io/)에서 고른다. 기출·법령을 AI 클라이언트에 연결하는 기본 `kapa` MCP의 설치와 문제 해결은 [kapa_mcp 안내](https://kapanet-dev.github.io/kapa_mcp/)이며, 이 저장소는 **선택 기능인 아파트 거래 조회 MCP `kapa-data`** 와 운영자용 수집을 담당한다.
 
 ## 무엇을 하려는가?
 

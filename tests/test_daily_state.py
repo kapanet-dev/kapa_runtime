@@ -50,6 +50,7 @@ def test_pull_daily_push_roundtrip_and_stop(state, monkeypatch):
     monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: {})
     ids = []
     def collect(*args, job_id, **kwargs):
+        assert kwargs['can_start_pair'](255)
         ids.append(job_id)
         return {'state': 'paused'}
     monkeypatch.setattr(daily.accumulation, 'collect_batch', collect)
@@ -68,6 +69,29 @@ def test_pull_daily_push_roundtrip_and_stop(state, monkeypatch):
     daily.clear_stop(later)
     assert (later.data_root / 'daily/pending-job.txt').exists()
     assert not (later.data_root / 'daily/STOP').exists()
+
+
+def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
+    settings, _ = state
+    job = 'daily-20261112-120000'
+    pending = settings.data_root / 'daily/pending-job.txt'
+    plans, published = [], []
+    monkeypatch.setattr(daily.accumulation, 'plan', lambda *a, **k: plans.append(True))
+    monkeypatch.setattr(daily.accumulation, 'collect_batch', lambda *a, **k: {'state': 'validated'})
+
+    def publish(settings, *, job_id):
+        published.append(job_id)
+        return {'state': 'published'}
+
+    monkeypatch.setattr(daily, 'publish_batch', publish)
+    monkeypatch.setattr(daily.p, 'activate', lambda *a, **k: {'state': 'active'})
+    monkeypatch.setattr(daily.p, 'query', lambda *a, **k: {'snapshot_id': job})
+    result = daily.daily_run(settings, clock=lambda: NOW, budget_seconds=10,
+                             timer=iter([5, 15]).__next__, checkpoint_publication=True)
+    assert result == {'state': 'paused', 'job_id': job, 'exit_code': 0}
+    assert pending.read_text() == job and not published
+    assert daily.daily_run(settings, timer=lambda: 20, pair_cap=1)['state'] == 'active'
+    assert plans == [True] and published == [job] and not pending.exists()
 
 
 def test_daily_success_and_query_mismatch(state, monkeypatch):
@@ -660,3 +684,34 @@ def test_state_namespace_cutover_requires_auth_key(renamed_signed_state, monkeyp
     for method, config in ((b.pull, target), (b.push, settings), (b.gc, settings)):
         with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
             method(config, api=object())
+
+@pytest.mark.parametrize('passed', [True, False, 1])
+def test_isolated_verify(state, monkeypatch, passed):
+    import secrets
+    settings, api = state
+    monkeypatch.setenv('KAPA_APPROVED_RUNTIME_SHA', 'a' * 40)
+    monkeypatch.setenv('KAPA_STATE_AUTH_KEY', secrets.token_hex(32))
+    policy = settings.data_root / 'operator-policy.json'
+    policy.write_text(json.dumps({'fixture_evidence': {'passed': passed, 'github_revision': 'a' * 40}}))
+    b.push(settings, initial=True, api=api)
+    monkeypatch.setattr(api, 'create_commit', lambda **kw: pytest.fail('unexpected write'))
+    policy.write_text('{}')
+    roots = []
+    original = b.pull
+
+    def track(target, **kwargs):
+        roots.append(target.data_root)
+        return original(target, **kwargs)
+
+    monkeypatch.setattr(b, 'pull', track)
+    if passed is True:
+        assert b.verify(settings, api=api) == {'state': 'verified', 'warnings': []}
+    else:
+        with pytest.raises(b.StateBundleError, match='state_fixture_evidence_invalid'):
+            b.verify(settings, api=api)
+    assert policy.read_text() == '{}'
+    assert len(roots) == 1 and not roots[0].parent.exists()
+    monkeypatch.delenv('KAPA_STATE_AUTH_KEY')
+    with pytest.raises(b.StateBundleError, match='state_auth_key_required'):
+        b.verify(settings, api=api)
+    assert len(roots) == 1

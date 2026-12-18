@@ -3,24 +3,24 @@
 
 ## 현재 상태
 
-사용자는 API 연결과 키 파일 저장을 완료했다고 알렸다. `data_gov_key.txt`, `hf_token.txt`, `rone_key.txt`, `vworld_key.txt`의 존재를 확인했으며 내용을 읽지 않았다. R-ONE·브이월드 키는 후속 사용자 요청으로 참조 대상에 추가했다. 실제 승인 서비스·키 표현형·토큰 범위·계정·유효기간은 미확인이다. 아래는 향후 구현 요구사항이며 이번 실행 결과가 아니다.
+설계 당시 사용자는 API 연결과 키 저장을 완료했다고 알렸다. 아래 네 서비스의 자격증명 파일은 존재만 확인했고 값을 읽거나 연결을 시험하지 않았다. 실제 승인 서비스·키 표현형·토큰 범위·계정·유효기간은 미확인이다. 아래 내용은 당시의 구현 요구사항이다.
 
 ## 로컬 자격증명 계약
 
-| 연결 | 우선 환경변수 | 명시적 로컬 fallback |
-|---|---|---|
-| 공공데이터 | DATA_GO_KR_SERVICE_KEY | <workspace>\data_gov_key.txt |
-| HF 조회/업로드 | 전용 실행 단계의 HF_TOKEN | <workspace>\hf_token.txt |
-| R-ONE | RONE_API_KEY | <workspace>\rone_key.txt |
-| 브이월드 | VWORLD_API_KEY | <workspace>\vworld_key.txt |
+| 연결 | 우선 환경변수 |
+|---|---|
+| 공공데이터 | DATA_GO_KR_SERVICE_KEY |
+| HF 조회/업로드 | 전용 실행 단계의 HF_TOKEN |
+| R-ONE | RONE_API_KEY |
+| 브이월드 | VWORLD_API_KEY |
 
-환경변수가 정의되어 있으면 그것만 사용하고 비어 있거나 잘못됐을 때 파일로 조용히 fallback하지 않는다. 환경변수가 없고 설정에 허용된 정확한 파일 경로가 있을 때만 전용 credential loader가 읽는다. 부모 폴더를 검색하거나 다른 token txt를 후보로 읽지 않는다. 위 네 파일만 이번 설계의 명시적 로컬 참조 대상이다. 다른 키 파일을 탐색·사용하지 않는다.
+환경변수가 정의되어 있으면 그것만 사용한다. 값이 비어 있거나 잘못된 경우 파일로 대체하지 않는다. 환경변수가 없을 때만 전용 credential loader가 위 서비스별로 로컬 설정에서 명시적으로 허용한 경로의 파일을 읽는다. 부모 폴더나 다른 키 파일을 탐색하지 않는다.
 
 구현 시 UTF-8 BOM과 끝 개행을 처리하고 키 1개만 허용한다. 여러 비어 있지 않은 줄이 있거나 라벨과 키가 섞인 형식이면 값을 출력하지 않고 설정 오류를 반환한다. 파일 경로의 링크·reparse point·ACL은 구현 시 확인한다. 이번에는 파일을 이동·복사·암호화·권한 변경하지 않았다.
 
-credential loader 외에는 txt를 읽지 않는다. 키를 프롬프트·도구 인자·문서·manifest·URL 로그·HF 파일에 넣지 않는다. HTTP 디버그와 DuckDB SQL trace에도 키가 들어가지 않게 한다. 장기 운영은 OS/서버 비밀 저장소로 이전하고 경로 설정은 로컬 전용으로 유지한다.
+credential loader 외에는 자격증명 파일을 읽지 않는다. 키를 프롬프트·도구 인자·문서·manifest·URL 로그·HF 파일에 넣지 않는다. HTTP 디버그와 DuckDB SQL trace에도 키가 들어가지 않게 한다. 장기 운영은 OS/서버 비밀 저장소로 이전하고 경로 설정은 로컬 전용으로 유지한다.
 
-공공데이터 키는 decoded 값을 내부 표준으로 권장한다. 현 txt가 encoding 키인지 추정하지 않는다. 명시적인 key_format 설정과 진단으로 확인하고 decoded 키를 HTTP 라이브러리가 한 번 인코딩하도록 한다. 값 자체에 대한 임의 반복 URL decode는 금지한다.
+공공데이터 키는 decoded 값을 내부 표준으로 권장한다. 입력 키의 인코딩 여부를 추정하지 않는다. 명시적인 key_format 설정과 진단으로 확인하고 decoded 키를 HTTP 라이브러리가 한 번 인코딩하도록 한다. 값 자체에 대한 임의 반복 URL decode는 금지한다.
 
 ## 공공데이터 서비스 registry
 
@@ -57,8 +57,8 @@ dataset ID는 신청·카탈로그 식별자이며 API URL의 path가 아니다.
 
 ## HF 연결
 
-1. 사용자가 의도한 계정·조직 namespace와 토큰 접근 범위를 확인한다. GitHub pacappkor와 자동 동일시하지 않는다.
-2. 조회·업로드 역할을 분리한다. 현재 hf_token.txt 하나를 양 역할에 써도 된다고 가정하지 않는다.
+1. Hugging Face(HF)의 대상 계정·조직 네임스페이스와 토큰의 접근 범위를 확인한다. GitHub 저장소 소유자 이름으로 HF 네임스페이스를 추정하지 않는다.
+2. 조회와 업로드는 별도 권한으로 구분하고 각 작업에 필요한 최소 권한만 부여한다.
 3. 대상 repo_type=dataset, private=true를 확인한다. public으로 전환하거나 권한을 넓히는 자동 복구를 하지 않는다.
 4. 전용 staging의 명시적 파일 목록만 업로드한다. KAPA_edu 전체·design 전체·코드 레포 전체 업로드를 금지한다.
 5. 파일 목록·비밀 제거·허용 필드·라이선스·품질을 검사한 뒤 SDK로 commit한다. upload ignore 설정만을 비밀 방지 수단으로 삼지 않는다.

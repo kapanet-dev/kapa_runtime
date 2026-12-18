@@ -428,10 +428,12 @@ def check_unit(table, cycle, periods, last):
         items = {}
         for row in rows:
             name, unit = row.get("ITM_NM"), row.get("UI_NM")
-            require(frozen.get(name) == unit, "Item or unit outside the frozen item list")
+            require(name in frozen and frozen[name] == unit, "Item or unit outside the frozen item list")
             require(items.setdefault(safe_id(row.get("ITM_ID")), name) == name, "Item ID maps to different items")
         require(len(set(items.values())) == len(items), "Item name maps to different IDs")
         codes = [frozen_period(cycle, row["WRTTIME_IDTFR_ID"]) for row in rows]
+        require(all(label_matches(cycle, row.get("WRTTIME_DESC"), code)
+                    for row, code in zip(rows, codes)), "Invalid or mismatched source period label")
         require(set(codes) == set(periods), "A requested period is missing from the unit")
         # Older periods may carry gaps; the table's last frozen period must have published values.
         require(not last or any(published(row.get("DTA_VAL")) for row, code in zip(rows, codes) if code == periods[-1]),
