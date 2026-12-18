@@ -380,13 +380,14 @@ def build(sha, output, workers, card_data_revision=None, cache=None, *, regional
     return _build(sha, output, workers, card_data_revision, cache=cache, regional_scope=regional_scope)
 
 
-def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True):
+def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True, prepare=None):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
     require(not output.exists(), "Expected a new output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     release, selected, cov = load_selection(sha)
+    calculate = partition_stats if prepare is None else prepare(selected)
     # New output only: validate all data before promoting a same-volume staging directory.
     with tempfile.TemporaryDirectory(prefix=".hf-stats-", dir=output.parent) as work:
         stage = Path(work)
@@ -401,7 +402,7 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for offset in range(0, len(keys), workers):
                 block = keys[offset:offset + workers]
-                tasks = [pool.submit(partition_stats, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
+                tasks = [pool.submit(calculate, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
                          for i, k in enumerate(block)]
                 for k, task in zip(block, tasks, strict=True):
                     summary, count, audit = task.result()
