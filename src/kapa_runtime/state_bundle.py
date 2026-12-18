@@ -2,7 +2,7 @@
 """Private, bounded content-addressed continuation state; no snapshot backups."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 import hashlib
 import json
@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import threading
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
@@ -120,6 +121,9 @@ def allowed(name):
     return name
 
 
+_transfer_owner = threading.local()
+
+
 @contextmanager
 def exclusive(settings):
     root = settings.data_root
@@ -128,9 +132,12 @@ def exclusive(settings):
     lock = root.with_name(root.name + '.transfer.lock')
     _safe_path(lock)
     fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    previous = getattr(_transfer_owner, 'root', None)
     try:
+        _transfer_owner.root = root
         yield
     finally:
+        _transfer_owner.root = previous
         os.close(fd)
         lock.unlink()
 
@@ -620,6 +627,26 @@ def _reconstruct(settings, api):
                     shutil.rmtree(cache)
 
 
+def verify(settings, *, api=None):
+    """Authenticate and rehearse restore without installing continuation state."""
+    approved = os.environ.get('KAPA_APPROVED_RUNTIME_SHA', '')
+    if not re.fullmatch('[0-9a-f]{40}', approved):
+        raise StateBundleError('state_approved_revision_required')
+    state_auth.key(StateBundleError, required=True)
+    with tempfile.TemporaryDirectory(prefix='kapa-verify-') as directory:
+        isolated = replace(settings, data_root=Path(directory) / 'restore')
+        result = pull(isolated, api=api)
+        try:
+            policy = json.loads((isolated.data_root / 'operator-policy.json').read_bytes())
+        except (OSError, ValueError):
+            raise StateBundleError('state_fixture_evidence_invalid') from None
+        evidence = policy.get('fixture_evidence') if isinstance(policy, dict) else None
+        if (not isinstance(evidence, dict) or evidence.get('passed') is not True
+                or evidence.get('github_revision') != approved):
+            raise StateBundleError('state_fixture_evidence_invalid')
+    return {'state': 'verified', 'warnings': result['warnings']}
+
+
 def pull(settings, *, api=None):
     with exclusive(settings):
         root = settings.data_root
@@ -739,7 +766,7 @@ def _checkpoint(settings, writer, head, mode):
     _atomic_write(path, encoded(value))
 
 
-def _write_head(settings, writer, mode, *, auth=None):
+def _write_head(settings, writer, mode, *, auth=None, locked=None):
     # Configuration may omit the market roles. Historical repo evidence and
     # the pinned remote tree are independent fences, including on initial push.
     market = settings.hf_repos.get('market')
@@ -756,7 +783,7 @@ def _write_head(settings, writer, mode, *, auth=None):
     _safe_path(settings.state_db)
     if not settings.state_db.is_file():
         raise StateBundleError('state_local_ledger_required')
-    with StateStore(settings.state_db) as store:
+    with (nullcontext(locked) if locked is not None else StateStore(settings.state_db)) as store:
         if store.s_bound(writer.repo_id) or store._connection.execute(
                 'SELECT 1 FROM repository_evidence WHERE repo_id IN (?,?)',
                 (writer.repo_id, historical_hf_repo_alias(writer.repo_id))).fetchone():
@@ -1037,10 +1064,10 @@ def _verify_reused_ranges(writer, settings, head, index, sources, uploads, *, tr
                               compare=packed)
 
 
-def _snapshot_sources(settings, directory, secrets):
+def _snapshot_sources(settings, directory, secrets, *, locked=None):
     """Freeze a coherent on-disk snapshot under the ledger lock, never all bytes."""
     files, sources, total = {}, {}, 0
-    with StateStore(settings.state_db) as store:
+    with (nullcontext(locked) if locked is not None else StateStore(settings.state_db)) as store:
         backup = directory / 'ledger.sqlite3'
         destination = sqlite3.connect(backup)
         try:
@@ -1088,13 +1115,35 @@ def _snapshot_sources(settings, directory, secrets):
 
 
 def push(settings, *, initial=False, repack=False, api=None):
-    with exclusive(settings):
+    return _push(settings, initial=initial, repack=repack, api=api)
+
+
+def checkpoint_publication(settings, store, job, journal, *, api=None):
+    """Persist the attempted journal under the existing publication writer lock."""
+    from .releases.batch import _journal_pointer, _load
+    if (store.path != settings.state_db or store._connection.in_transaction
+            or _load(store, job) != journal):
+        raise StateBundleError('publication_intent_mismatch')
+    digest = _journal_pointer(store, job)['document_blob']['sha256']
+    ledger = store.path.relative_to(settings.data_root)
+    required = {
+        ledger.as_posix(): None,
+        (ledger.parent / 'publication-spool' / digest).as_posix(): digest,
+        'daily/pending-job.txt': hashlib.sha256(p._id(job).encode()).hexdigest(),
+    }
+    return _push(settings, locked=store, required=required, api=api)
+
+
+def _push(settings, *, initial=False, repack=False, api=None, locked=None, required=None):
+    # Only a synchronous publication checkpoint may borrow daily_run's lock.
+    borrowed = locked is not None and getattr(_transfer_owner, 'root', None) == settings.data_root
+    with (nullcontext() if borrowed else exclusive(settings)):
         auth = state_auth.key(StateBundleError, required=settings.hf_namespace == 'kapanet-dev')
         writer = _writer(settings, api)
         if initial and repack:
             raise StateBundleError('state_initial_repack_refused')
         mode = 'initial' if initial else 'repack' if repack else 'push'
-        head, tree, pending = _write_head(settings, writer, mode, auth=auth)
+        head, tree, pending = _write_head(settings, writer, mode, auth=auth, locked=locked)
         previous, resign = None, False
         if INDEX in tree:
             body, resign = state_auth.verify_migrating(_read(writer, settings, head, INDEX),
@@ -1108,7 +1157,10 @@ def push(settings, *, initial=False, repack=False, api=None):
         transfer.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='push-', dir=transfer) as temporary:
             directory = Path(temporary)
-            files, sources = _snapshot_sources(settings, directory, secrets)
+            files, sources = _snapshot_sources(settings, directory, secrets, locked=locked)
+            for name, digest in (required or {}).items():
+                if name not in files or (digest and files[name]['sha256'] != digest):
+                    raise StateBundleError('publication_intent_incomplete')
             index, uploads = _pack_index(files, sources, None if repack else previous, directory=directory)
             encoded_index = state_auth.sign(encode_index(index), auth, writer.repo_id)
             if len(encoded_index) > MAX_INDEX:

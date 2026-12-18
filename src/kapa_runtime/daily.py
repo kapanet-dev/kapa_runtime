@@ -2,6 +2,7 @@
 """Fail-closed daily wrapper. A quota pause preserves the same frozen job."""
 from datetime import datetime
 import os
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 from . import accumulation, pipeline as p
@@ -19,16 +20,33 @@ def clear_stop(settings):
     return {'state': 'cleared', 'warning': 'pending_job_and_ledger_blocks_unchanged'}
 
 
-def daily_run(settings, *, fixture_revision=None, clock=lambda: datetime.now(ZoneInfo('Asia/Seoul'))):
+def _pair_gate(seconds, pair_cap, timer):
+    """Only admit new pairs within this invocation's collection window."""
+    if type(seconds) is not int or seconds <= 0:
+        raise ValueError('invalid collection budget')
+    if pair_cap is not None and (type(pair_cap) is not int or pair_cap <= 0):
+        raise ValueError('invalid pair cap')
+    deadline = timer() + seconds
+
+    def can_start(started):
+        return (pair_cap is None or started < pair_cap) and timer() < deadline
+
+    return can_start
+
+
+# Allow nominal headroom in the 90-minute job for restore and state transfer.
+def daily_run(settings, *, fixture_revision=None, clock=lambda: datetime.now(ZoneInfo('Asia/Seoul')),
+              budget_seconds=3600, pair_cap=None, timer=monotonic):
     from .state_bundle import exclusive
+    can_start = _pair_gate(budget_seconds, pair_cap, timer)
     try:
         with exclusive(settings):
-            return _daily_run(settings, fixture_revision=fixture_revision, clock=clock)
+            return _daily_run(settings, fixture_revision=fixture_revision, clock=clock, can_start=can_start)
     except FileExistsError:
         return {'state': 'locked', 'exit_code': 4}
 
 
-def _daily_run(settings, *, fixture_revision=None, clock):
+def _daily_run(settings, *, fixture_revision=None, clock, can_start):
     root = settings.data_root / 'daily'
     _safe_path(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -75,7 +93,7 @@ def _daily_run(settings, *, fixture_revision=None, clock):
                     'SELECT 1 FROM batch_publications WHERE job_id=?', (job,)).fetchone()
             already_published = release and release['state'] in ('published', 'active')
             result = ({'state': 'validated'} if already_published or publishing else
-                      accumulation.collect_batch(settings, job_id=job, clock=clock))
+                      accumulation.collect_batch(settings, job_id=job, clock=clock, can_start_pair=can_start))
             if result.get('error_code') == 'layout_s_single_pair_budget_exceeded':
                 _atomic_write(stop, b'layout_s_single_pair_budget_exceeded; operator investigation required\n')
                 return {'state': 'failed', 'error_code': result['error_code'], 'exit_code': 1}

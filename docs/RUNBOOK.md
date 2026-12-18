@@ -1352,3 +1352,24 @@ might land. If a stale intent already landed or its receipts are uncertain, keep
 all writers stopped. Reconciliation from its verified marked heads requires a
 separately reviewed forward plan; this command does not roll back the old packs
 or automatically supersede a landed stale journal.
+
+## Private restore rehearsal (#26)
+
+From an independently checked approved checkout, run
+`uv run --locked kapa-runtime state verify --config <config>` with a private
+scratch directory for temporary files, Hub read access, the existing
+state authentication key and KAPA_APPROVED_RUNTIME_SHA set to the reviewed
+40-character revision. The command checks restored fixture evidence against
+that revision. It does not attest the checkout itself. It uses the normal
+private pull checks in disposable storage and removes the restore on exit.
+After forced termination inspect private scratch space for leftover files.
+Success does not authorize collection, state upload, publication or cutover.
+
+The manual rehearse.yml job requires protected main, repository mode
+`KAPA_ACCUMULATE_MODE=rehearse` and `KAPA_APPROVED_RUNTIME_SHA` matching
+the event and checkout. Restrict the collector environment to protected
+main and require reviewer approval before dispatch. Check the shared
+accumulate queue first. The final step reuses KAPA_HF_TOKEN (which may
+permit writes), KAPA_STATE_AUTH_KEY and KAPA_DATA_GO_KR_KEY (required by
+shared credential checks). It runs only state verify with output suppressed.
+No additional token is required. Empty state cannot pass.
