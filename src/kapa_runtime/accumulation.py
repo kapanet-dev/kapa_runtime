@@ -735,7 +735,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
     for month, regions in sorted(months.items()):
         paired = sum(services == labels.keys() for services in regions.values())
         lines.append(f'| {month[:4]}-{month[4:]} | {len(regions):,} | {paired:,} / {len(regions):,} |')
-    lines += ['', '빠진 구·월은 0건이 아닙니다. 정상 응답으로 0건이 확인된 서비스만 '
+    lines += ['', ('빠진 지역·월·서비스는 ' if edition == 2 else '빠진 구·월은 ') + '0건이 아닙니다. 정상 응답으로 0건이 확인된 서비스만 '
               '`status: zero`로 기록되며 관측 범위에 포함됩니다. '
               '`coverage.complete=true`는 선언한 범위 안의 수집 완료를 뜻하며 전체 지역·기간을 보장하지 않습니다.',
               *(['', '정확한 지역·월·서비스 조합은 루트와 `coverage_shards`의 `selected_partitions`에서 '
@@ -779,7 +779,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
               '- `quality/summary.json`이 남아 있다면 이전 단건 게시의 파일이며, 이 누적 릴리스의 현행 검증 근거가 아닙니다.', '',
               *market_integrity_lines(market_repo_id, V2_HASH_FIELDS, V2_WANT),
               *market_citation_lines(market_repo_id, title, snapshot['release_id']),
-              *market_related_lines(), *MARKET_CONTACT]
+              *market_related_lines(edition=edition), *MARKET_CONTACT]
     return '\n'.join(lines)
 
 

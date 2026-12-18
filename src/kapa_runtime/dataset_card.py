@@ -225,11 +225,12 @@ def market_citation_lines(repo_id, title, release_id):
             '- 개별 거래를 인용할 때는 지역 코드(`lawd_code`)·계약일·금액 단위(원)와 해제 여부, 수집시각(`fetched_at`)을 함께 적습니다.', '']
 
 
-def market_related_lines():
+def market_related_lines(*, edition=1):
+    scope = '아파트 지역별·월별' if edition == 2 else '서울 아파트 구·월'
     ns = RELATED_NAMESPACE
     return ['## 관련 데이터셋', '',
             f'- [{ns}/kapa-market-stats](https://huggingface.co/datasets/{ns}/kapa-market-stats): '
-            '이 데이터셋의 고정된 리비전에서 만든 서울 아파트 구·월 요약(건수·중위가). 사용한 원본 리비전은 그 카드와 '
+            f'이 데이터셋의 고정된 리비전에서 만든 {scope} 요약(건수·중위가). 사용한 원본 리비전은 그 카드와 '
             '`provenance.json`에서 확인하세요.',
             f'- [{ns}/rone-stats](https://huggingface.co/datasets/{ns}/rone-stats): 한국부동산원 공표 통계(주간 아파트 '
             '가격지수, 월간 지가변동률 등). 토지 시점수정에는 지가변동률을 쓰며, 아파트 지수나 이 데이터셋의 거래 금액으로 '

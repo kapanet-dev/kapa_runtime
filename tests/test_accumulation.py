@@ -193,6 +193,9 @@ def test_dataset_card_uses_resolved_manifest_and_registry(monkeypatch, sharded, 
         assert forbidden not in card
 
     enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
+    assert '아파트 지역별·월별 요약' in enhanced
+    assert '서울 아파트 구·월 요약' not in enhanced
+    assert '빠진 지역·월·서비스는 0건이 아닙니다' in enhanced
     assert DatasetCard(enhanced).data.to_dict()['configs'] == parsed.data.to_dict()['configs']
     for token in ('요청 계약월은 **2025-10 ~ 2025-11**', '서로 다른 시군구 코드(`lawd_code`)는 **2개**',
                   '거래 행 샘플', 'data.take(3)', '## 파일 구성', '일일 수집 계획', '`coverage.not_collected`'):

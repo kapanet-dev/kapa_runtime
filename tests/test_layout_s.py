@@ -214,6 +214,8 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
 
     enhanced = s.card(m, selection.__getitem__, market_repo_id='kapanet-dev/kapa-market-data',
                       edition=2).decode('utf-8')
+    assert '아파트 지역별·월별 요약' in enhanced
+    assert '서울 아파트 구·월 요약' not in enhanced
     assert DatasetCard(enhanced).data.to_dict()['configs'] == card.data.to_dict()['configs']
     for token in ('전국의 아파트 거래 수집이 목표', '요청 계약월은 **2025-10 ~ 2025-11**',
                   '서로 다른 시군구 코드(`lawd_code`)는 **2개**', '거래 행 샘플', 'data.take(3)', '## 파일 구성',
