@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Emit only the confirmed state head for supervised recovery."""
+
 import json
 import re
 import sys

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Packaged service allowlist, not an arbitrary endpoint registry."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -37,12 +38,16 @@ class ServiceRegistry:
 
     @classmethod
     def load(cls) -> ServiceRegistry:
-        raw = json.loads(files(__package__).joinpath("services.json").read_text(encoding="utf-8"))
+        raw = json.loads(
+            files(__package__).joinpath("services.json").read_text(encoding="utf-8")
+        )
         services = []
         for item in raw["services"]:
             item = dict(item)
             item["required_params"] = tuple(item.get("required_params", ()))
-            item["normalized_extra_fields"] = tuple(item.get("normalized_extra_fields", ()))
+            item["normalized_extra_fields"] = tuple(
+                item.get("normalized_extra_fields", ())
+            )
             services.append(ServiceSpec(**item))
         return cls(services)
 

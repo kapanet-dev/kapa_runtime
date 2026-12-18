@@ -17,21 +17,50 @@ from kapa_runtime.storage.parquet import SCHEMAS
 def source(tmp_path, monkeypatch):
     parts, files, calls = [], {}, []
     for kind in ("sale", "rent"):
-        key = dict(deal_ymd="200601", lawd_code="11110", service_id="molit-apartment-" + kind)
-        row = dict(contract_date=date(2006, 1, 9), lawd_code="11110", asset_type="apartment",
-                   transaction_type=kind, observation_id=kind, source_price_unit="10k-KRW",
-                   price_krw=10000, monthly_rent_krw=0, deposit_krw=50000)
-        path = (f"data/observations/{kind}/asset_type=apartment/transaction_type={kind}/"
-                "lawd_code=11110/contract_year=2006/contract_month=01/part-00001.parquet")
+        key = dict(
+            deal_ymd="200601", lawd_code="11110", service_id="molit-apartment-" + kind
+        )
+        row = dict(
+            contract_date=date(2006, 1, 9),
+            lawd_code="11110",
+            asset_type="apartment",
+            transaction_type=kind,
+            observation_id=kind,
+            source_price_unit="10k-KRW",
+            price_krw=10000,
+            monthly_rent_krw=0,
+            deposit_krw=50000,
+        )
+        path = (
+            f"data/observations/{kind}/asset_type=apartment/transaction_type={kind}/"
+            "lawd_code=11110/contract_year=2006/contract_month=01/part-00001.parquet"
+        )
         buf = pa.BufferOutputStream()
-        pq.write_table(pa.Table.from_pylist([row], schema=SCHEMAS["kapa-runtime-data/2"]), buf)
+        pq.write_table(
+            pa.Table.from_pylist([row], schema=SCHEMAS["kapa-runtime-data/2"]), buf
+        )
         files[kind] = buf.getvalue().to_pybytes()
-        parts.append(key | dict(rows=1, observation_id=kind, status="success", schema="kapa-runtime-data/2",
-                                files=[dict(path=path, rows=1, sha256=sha256(files[kind]).hexdigest())]))
+        parts.append(
+            key
+            | dict(
+                rows=1,
+                observation_id=kind,
+                status="success",
+                schema="kapa-runtime-data/2",
+                files=[dict(path=path, rows=1, sha256=sha256(files[kind]).hexdigest())],
+            )
+        )
     keys = [{k: p[k] for k in ("deal_ymd", "lawd_code", "service_id")} for p in parts]
-    root = dict(schema_version="kapa-runtime-release/2", data_schema_version="kapa-runtime-data/2",
-                release_id="test", coverage_shards=[], selected_partitions=parts,
-                coverage=dict(declared=keys, observed=keys, zero=[], not_collected=[], complete=True))
+    root = dict(
+        schema_version="kapa-runtime-release/2",
+        data_schema_version="kapa-runtime-data/2",
+        release_id="test",
+        coverage_shards=[],
+        selected_partitions=parts,
+        coverage=dict(
+            declared=keys, observed=keys, zero=[], not_collected=[], complete=True
+        ),
+    )
 
     def download(url, target=None, expected_hash=None):
         if target is None:
@@ -48,7 +77,9 @@ def source(tmp_path, monkeypatch):
 
 
 def test_reader_contract():
-    assert d._strict_reader() == ("source_price_unit" in inspect.getsource(m.partition_stats))
+    assert d._strict_reader() == (
+        "source_price_unit" in inspect.getsource(m.partition_stats)
+    )
 
 
 def test_full_fallback(source, tmp_path, monkeypatch):
@@ -116,7 +147,9 @@ def test_repeated_build_and_verify(source, tmp_path, monkeypatch):
     assert calls == ["manifest", "rent", "sale"]
     calls.clear()
     parts[0]["observation_id"] = "rent"
-    parts[0]["files"][0]["path"] = parts[0]["files"][0]["path"].replace("/sale/", "/rent/")
+    parts[0]["files"][0]["path"] = parts[0]["files"][0]["path"].replace(
+        "/sale/", "/rent/"
+    )
     with pytest.raises(ValueError, match="Observation reused"):
         d.build("f" * 40, tmp_path / "duplicate", cache)
     assert calls == ["manifest"]

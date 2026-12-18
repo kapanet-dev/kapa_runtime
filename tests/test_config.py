@@ -10,8 +10,16 @@ from kapa_runtime.config import ConfigurationError, RuntimeSettings
 
 def test_relative_paths_and_derived(tmp_path):
     config = tmp_path / "runtime.json"
-    config.write_text(json.dumps({"workspace": "work", "credential_files": {"rone": "fake.txt"},
-                                 "hf_namespace": "example-org", "hf_repos": {"market": "kapa-market-data"}}))
+    config.write_text(
+        json.dumps(
+            {
+                "workspace": "work",
+                "credential_files": {"rone": "fake.txt"},
+                "hf_namespace": "example-org",
+                "hf_repos": {"market": "kapa-market-data"},
+            }
+        )
+    )
     settings = RuntimeSettings.load(config)
     assert settings.market_card_edition == 1
     assert settings.hf_namespace == "example-org"
@@ -37,10 +45,21 @@ def test_env_path_and_explicit_override(tmp_path, monkeypatch):
     assert RuntimeSettings.load(good).workspace == tmp_path
 
 
-@pytest.mark.parametrize("body", ['{}', '{', '[]', '{"workspace":".","workspace":"bad"}',
-    '{"workspace":".","data_root":NaN}', '{"workspace":".","credential_files":{"unknown":"x"}}',
-    '{"workspace":".","hf_repos":{"market":null}}', '{"workspace":42}',
-    '{"workspace":".","market_card_edition":true}', '{"workspace":".","market_card_edition":3}'])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{}",
+        "{",
+        "[]",
+        '{"workspace":".","workspace":"bad"}',
+        '{"workspace":".","data_root":NaN}',
+        '{"workspace":".","credential_files":{"unknown":"x"}}',
+        '{"workspace":".","hf_repos":{"market":null}}',
+        '{"workspace":42}',
+        '{"workspace":".","market_card_edition":true}',
+        '{"workspace":".","market_card_edition":3}',
+    ],
+)
 def test_bad_configs_are_sanitized(tmp_path, body):
     config = tmp_path / "bad.json"
     config.write_text(body)
@@ -66,9 +85,19 @@ def test_missing_config(monkeypatch, tmp_path):
 
 def test_design_shape(tmp_path):
     config = tmp_path / "design.json"
-    config.write_text(json.dumps({"workspace_root": "..", "paths": {"data_root": "data"},
-        "credentials": {"rone": {"fallback_file": "fake.txt"}},
-        "hugging_face": {"namespace": "example-org", "repositories": {"market": "kapa-market-data"}}}))
+    config.write_text(
+        json.dumps(
+            {
+                "workspace_root": "..",
+                "paths": {"data_root": "data"},
+                "credentials": {"rone": {"fallback_file": "fake.txt"}},
+                "hugging_face": {
+                    "namespace": "example-org",
+                    "repositories": {"market": "kapa-market-data"},
+                },
+            }
+        )
+    )
     settings = RuntimeSettings.load(config)
     assert settings.hf_namespace == "example-org"
     assert settings.credential_files["rone"] == tmp_path / "fake.txt"

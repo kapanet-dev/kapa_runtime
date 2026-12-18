@@ -5,6 +5,7 @@ A coverage entry means both services were completely observed (including zero).
 Dates passed as dates are already Asia/Seoul calendar dates; aware datetimes are
 converted. Service starts are provisional, not assertions about API availability.
 """
+
 from __future__ import annotations
 
 import calendar
@@ -65,7 +66,9 @@ class Budget:
             raise ValueError("pair reservation must be 3..150 in page units of three")
         for amount in (self.sale_requests_per_pair, self.rent_requests_per_pair):
             if amount and (not 3 <= amount <= 150 or amount % 3):
-                raise ValueError("pair reservation must be 3..150 in page units of three")
+                raise ValueError(
+                    "pair reservation must be 3..150 in page units of three"
+                )
         if self.batch_cap > 60:
             raise ValueError("batch cap cannot exceed 60")
         if self.audit_percent > 100:
@@ -73,13 +76,24 @@ class Budget:
 
     @property
     def pair_capacity(self) -> int:
-        return min(self.batch_cap, self.sale_requests // (self.sale_requests_per_pair or self.requests_per_pair),
-                   self.rent_requests // (self.rent_requests_per_pair or self.requests_per_pair))
+        return min(
+            self.batch_cap,
+            self.sale_requests
+            // (self.sale_requests_per_pair or self.requests_per_pair),
+            self.rent_requests
+            // (self.rent_requests_per_pair or self.requests_per_pair),
+        )
 
     def lane_capacity(self, percent: int) -> int:
-        return min(self.pair_capacity,
-                   self.sale_requests * percent // (100 * (self.sale_requests_per_pair or self.requests_per_pair)),
-                   self.rent_requests * percent // (100 * (self.rent_requests_per_pair or self.requests_per_pair)))
+        return min(
+            self.pair_capacity,
+            self.sale_requests
+            * percent
+            // (100 * (self.sale_requests_per_pair or self.requests_per_pair)),
+            self.rent_requests
+            * percent
+            // (100 * (self.rent_requests_per_pair or self.requests_per_pair)),
+        )
 
 
 @dataclass(frozen=True)
@@ -107,8 +121,9 @@ class DailyPlan:
     deferred_pairs: tuple[PlannedPair, ...] = ()
 
 
-def refresh_due_on(ym: str, observed_at: date | datetime | None,
-                   today: date | datetime) -> date | None:
+def refresh_due_on(
+    ym: str, observed_at: date | datetime | None, today: date | datetime
+) -> date | None:
     """Current month daily; prior 1..3 months weekly; prior 4..12 monthly.
 
     Monthly means the next calendar-month anniversary, clamped to month end.
@@ -131,16 +146,23 @@ def refresh_due_on(ym: str, observed_at: date | datetime | None,
         return observed + timedelta(days=7)
     month = _month(observed.strftime("%Y%m")) + 1
     year, zero_month = divmod(month, 12)
-    return date(year, zero_month + 1,
-                min(observed.day, calendar.monthrange(year, zero_month + 1)[1]))
+    return date(
+        year,
+        zero_month + 1,
+        min(observed.day, calendar.monthrange(year, zero_month + 1)[1]),
+    )
 
 
-def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
-             coverage: Mapping[Pair, date | datetime],
-             sale: ServiceRange = ServiceRange("200601"),
-             rent: ServiceRange = ServiceRange("201101"),
-             budget: Budget = Budget(),
-             legacy_fixed_month: bool = False) -> DailyPlan:
+def plan_day(
+    lawd_codes: Iterable[str | Mapping],
+    *,
+    today: date | datetime,
+    coverage: Mapping[Pair, date | datetime],
+    sale: ServiceRange = ServiceRange("200601"),
+    rent: ServiceRange = ServiceRange("201101"),
+    budget: Budget = Budget(),
+    legacy_fixed_month: bool = False,
+) -> DailyPlan:
     """Return an ordered, duplicate-free plan independent of input iteration order.
 
     A plan contains either current-month first observations and due refreshes,
@@ -168,7 +190,11 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
             if not item["active"]:
                 continue
             code = item["code"]
-        if not isinstance(code, str) or not re.fullmatch(r"[0-9]{5}", code) or code.endswith("000"):
+        if (
+            not isinstance(code, str)
+            or not re.fullmatch(r"[0-9]{5}", code)
+            or code.endswith("000")
+        ):
             raise ValueError("expected non-sido five-digit LAWD code")
         codes.add(code)
     ordered_codes = sorted(codes, key=lambda code: (not code.startswith("11"), code))
@@ -180,13 +206,17 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
             raise ValueError("future observation")
         observed[(code, ym)] = stamp
     start = max(_month(sale.start), _month(rent.start))
-    end = min(current, _month(sale.end) if sale.end else current,
-              _month(rent.end) if rent.end else current)
+    end = min(
+        current,
+        _month(sale.end) if sale.end else current,
+        _month(rent.end) if rent.end else current,
+    )
     capacity = budget.pair_capacity
     if start > end:
         return DailyPlan(day, (), capacity, 0, capacity, 0, 0, None, None)
-    legacy = (legacy_fixed_month and capacity > 0
-              and current - 12 <= start == end < current)
+    legacy = (
+        legacy_fixed_month and capacity > 0 and current - 12 <= start == end < current
+    )
     share = budget.lane_capacity(20) if legacy else capacity
     refresh = []
     for month in range(max(start, current - 12), end + 1):
@@ -203,16 +233,35 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
     if legacy:
         ym = _ym(start)
         selected = {item.lawd_code for item in items}
-        missing = [code for code in ordered_codes if code not in selected and (code, ym) not in observed]
-        items.extend(PlannedPair(code, ym, "backfill") for code in missing[:capacity - len(items)])
+        missing = [
+            code
+            for code in ordered_codes
+            if code not in selected and (code, ym) not in observed
+        ]
+        items.extend(
+            PlannedPair(code, ym, "backfill")
+            for code in missing[: capacity - len(items)]
+        )
     elif not refresh and capacity:
-        audit = sorted((pair for pair, stamp in observed.items()
-                        if pair[0] in codes and start <= _month(pair[1]) <= min(end, current - 13)
-                        and stamp < day),
-                       key=lambda pair: (observed[pair], -_month(pair[1]),
-                                         not pair[0].startswith("11"), pair[0]))
-        items = [PlannedPair(*pair, "audit")
-                 for pair in audit[:budget.lane_capacity(budget.audit_percent)]]
+        audit = sorted(
+            (
+                pair
+                for pair, stamp in observed.items()
+                if pair[0] in codes
+                and start <= _month(pair[1]) <= min(end, current - 13)
+                and stamp < day
+            ),
+            key=lambda pair: (
+                observed[pair],
+                -_month(pair[1]),
+                not pair[0].startswith("11"),
+                pair[0],
+            ),
+        )
+        items = [
+            PlannedPair(*pair, "audit")
+            for pair in audit[: budget.lane_capacity(budget.audit_percent)]
+        ]
         for month in range(min(end, current - 1), start - 1, -1):
             if len(items) == capacity:
                 break
@@ -222,6 +271,14 @@ def plan_day(lawd_codes: Iterable[str | Mapping], *, today: date | datetime,
                     break
                 if (code, ym) not in observed:
                     items.append(PlannedPair(code, ym, "backfill"))
-    return DailyPlan(day, tuple(items), capacity, len(refresh), share,
-                     max(0, len(refresh) - share), len(items) * budget.requests_per_pair,
-                     _ym(start), _ym(end))
+    return DailyPlan(
+        day,
+        tuple(items),
+        capacity,
+        len(refresh),
+        share,
+        max(0, len(refresh) - share),
+        len(items) * budget.requests_per_pair,
+        _ym(start),
+        _ym(end),
+    )

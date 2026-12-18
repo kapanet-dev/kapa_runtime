@@ -10,10 +10,28 @@ from test_parquet import record, write
 
 @pytest.fixture
 def snapshot(tmp_path):
-    write([record("3", cancellation_status="O"), record("2", price_krw=200000000),
-           record("1"), record("4", contract_date=None, area_m2=None, price_krw=None)], tmp_path)
-    write([record("rent", transaction_type="rent", price_krw=None, deposit_krw=50000000,
-                  monthly_rent_krw=700000)], tmp_path, "rent")
+    write(
+        [
+            record("3", cancellation_status="O"),
+            record("2", price_krw=200000000),
+            record("1"),
+            record("4", contract_date=None, area_m2=None, price_krw=None),
+        ],
+        tmp_path,
+    )
+    write(
+        [
+            record(
+                "rent",
+                transaction_type="rent",
+                price_krw=None,
+                deposit_krw=50000000,
+                monthly_rent_krw=700000,
+            )
+        ],
+        tmp_path,
+        "rent",
+    )
     return tmp_path
 
 
@@ -30,9 +48,20 @@ def test_default_cancelled_and_coverage(snapshot):
 def test_filters_and_literal_contains(snapshot):
     query = TransactionQuery(snapshot)
     assert query.search({"price_krw_min": 150000000})["total"] == 1
-    assert query.search({"area_m2_min": Decimal("84.1234"), "area_m2_max": "85"})["total"] == 3
-    assert query.search({"contract_date_from": "2026-10-01", "contract_date_to": date(2026, 10, 2)})["total"] == 3
-    assert query.search({"transaction_type": "rent"})["rows"][0]["monthly_rent_krw"] == 700000
+    assert (
+        query.search({"area_m2_min": Decimal("84.1234"), "area_m2_max": "85"})["total"]
+        == 3
+    )
+    assert (
+        query.search(
+            {"contract_date_from": "2026-10-01", "contract_date_to": date(2026, 10, 2)}
+        )["total"]
+        == 3
+    )
+    assert (
+        query.search({"transaction_type": "rent"})["rows"][0]["monthly_rent_krw"]
+        == 700000
+    )
     assert query.search({"building_name_contains": "' OR TRUE --"})["total"] == 0
     assert query.search({"building_name_contains": "%"})["total"] == 0
     assert query.search({"lawd_code": "11110' OR TRUE --"})["total"] == 0
@@ -59,8 +88,15 @@ def test_pagination_binding_and_tampering(snapshot):
         query.search({}, cursor=cursor)
 
 
-@pytest.mark.parametrize("filters", [{"include_cancelled": "yes"}, {"price_krw_min": True},
-                                     {"area_m2_min": "NaN"}, {"contract_date_from": "bad"}])
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"include_cancelled": "yes"},
+        {"price_krw_min": True},
+        {"area_m2_min": "NaN"},
+        {"contract_date_from": "bad"},
+    ],
+)
 def test_invalid_filters(snapshot, filters):
     with pytest.raises(ValueError):
         TransactionQuery(snapshot).search(filters)
