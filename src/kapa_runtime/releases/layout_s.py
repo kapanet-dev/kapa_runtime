@@ -962,5 +962,5 @@ def card(m, loader, *, market_repo_id=None, edition=1):
               '- 이전 단건 게시의 `quality/summary.json`은 레이아웃 S에서 퇴역했습니다.', '',
               *market_integrity_lines(market_repo_id, S_HASH_FIELDS, S_WANT),
               *market_citation_lines(market_repo_id, title, snapshot['release_id']),
-              *market_related_lines(), *MARKET_CONTACT]
+              *market_related_lines(edition=edition), *MARKET_CONTACT]
     return '\n'.join(lines).encode('utf-8')
