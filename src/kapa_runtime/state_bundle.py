@@ -647,7 +647,7 @@ def verify(settings, *, api=None):
     return {'state': 'verified', 'warnings': result['warnings']}
 
 
-def pull(settings, *, api=None):
+def pull(settings, *, api=None, expected_head=None):
     with exclusive(settings):
         root = settings.data_root
         # Never overwrite a working ledger or allow a partial restore to be saved.
@@ -657,6 +657,8 @@ def pull(settings, *, api=None):
         writer = _writer(settings, api)
         writer._private()
         head, tree = writer._head_tree()
+        if expected_head is not None and expected_head != head:
+            raise StateBundleError('state_parent_changed')
         if INDEX not in tree:
             raise StateBundleError('state_not_initialized')
         root.parent.mkdir(parents=True, exist_ok=True)

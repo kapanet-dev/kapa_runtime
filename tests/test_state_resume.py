@@ -147,3 +147,16 @@ def test_kill_after_gc_delete_commit_resumes(state, monkeypatch):
     assert len(api.commits) == count
     assert not stale & set(api.repos['owner/state']['files'])
     assert b.pull(copy_settings(settings, 'collected'), api=api)['state'] == 'restored'
+
+
+def test_recovery_requires_exact_recorded_head(state, monkeypatch):
+    settings, api = state
+    head = b.push(settings, initial=True, api=api)['commit_sha']
+    target = copy_settings(settings, 'recovery')
+    with monkeypatch.context() as patch:
+        patch.setattr(b, '_read', lambda *args: pytest.fail('unexpected index read'))
+        for wrong in ('', head[:-1], 'f' * len(head)):
+            with pytest.raises(b.StateBundleError, match='state_parent_changed'):
+                b.pull(target, api=api, expected_head=wrong)
+            assert not target.data_root.exists()
+    assert b.pull(target, api=api, expected_head=head)['commit_sha'] == head
