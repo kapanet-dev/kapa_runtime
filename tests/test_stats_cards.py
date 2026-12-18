@@ -275,12 +275,22 @@ def test_market_national_scope_matches_rone_inventory(revision):
     from kapa_runtime.stats.rone_tables import TABLE_SPECS
 
     args = market_golden_args()
-    current, previous = market.MARKET_CARD_EDITIONS[:2]
+    current, national, regional = market.MARKET_CARD_EDITIONS[:3]
+    previous = market.readme_bytes(*args, revision, **national)
+    assert sha256(previous).hexdigest() == (
+        'd46953ea89cd4af4166ea4be13f5a3ce53913f9e5d5cff4b97f88555387129fb' if revision else
+        'b030d47c0f90513a5c785e15099666032087baf2c7d760ec2def5b7027f251de'
+    )
     card = market.readme(*args, revision, **current)
     assert '서울 아파트 시장의' not in card
     assert '서울 자치구만 수록' in card and '자동·예약 갱신은 없다' in card
     assert '해당 시점의 시도·하위 지역과 분류의 누락' in card
-    assert '전국 월간 지가변동률' not in market.readme(*args, revision, **previous)
+    assert '전국 월간 지가변동률' not in market.readme(*args, revision, **regional)
+    assert '이 통계들은 별도 데이터셋' not in card
+    guidance = next(line for line in card.splitlines() if 'R-ONE 원천에 있는' in line)
+    for phrase in ('월간 아파트 가격지수 3종', '모두 Hugging Face에 공개되는 것은 아니다',
+                   '같은 커밋', 'metadata/tables.json', 'manifests/release.json', 'files[]'):
+        assert phrase in guidance
     prices = {key: spec for key, spec in TABLE_SPECS.items() if spec['name'].endswith('가격지수_아파트')}
     assert len(prices) == 3
     for key, spec in prices.items():
