@@ -939,7 +939,12 @@ def test_restore_captures_verified_bytes_without_cache(publication):
     )
 
 
-def test_restore_resume_uses_pinned_receipts(publication, monkeypatch):
+@pytest.mark.parametrize(
+    "persist,dry_run", [(True, False), (False, False), (True, True)]
+)
+def test_restore_resume_uses_pinned_receipts(
+    publication, monkeypatch, persist, dry_run
+):
     from kapa_runtime.releases.verification import VerificationSession
 
     settings, api = publication
@@ -964,9 +969,18 @@ def test_restore_resume_uses_pinned_receipts(publication, monkeypatch):
     monkeypatch.setattr(a.p, "_public_restore_inventory", interrupt)
     for _ in range(2):
         with pytest.raises(RuntimeError, match="stop before journal"):
-            publish_batch(settings, job_id="B", api=api)
+            publish_batch(
+                settings,
+                job_id="B",
+                api=api,
+                persist_v2_downloads=persist,
+                dry_run=dry_run,
+            )
     assert reads[0]
-    assert not reads[1]
+    if persist and not dry_run:
+        assert not reads[1]
+    else:
+        assert sorted(reads[1]) == sorted(reads[0])
     assert len(api.commits) == 2
 
 
