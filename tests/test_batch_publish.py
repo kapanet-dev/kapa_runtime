@@ -1005,3 +1005,57 @@ def test_v2_shard_receipt_reused_even_when_other_files_missing(publication):
     assert not report.passed
     assert path in report.checked_files
     assert api.downloads.count((writer.repo_id, revision, path)) == 1
+
+
+def test_snapshot_payloads_reuse_only_current_verified_shard(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from kapa_runtime.releases.batch import _snapshot_payloads
+    from kapa_runtime.releases.manifest import ManifestError
+    from test_manifest_v2 import sharded
+
+    manifest, payload = sharded()
+    name = manifest["coverage_shards"][0]["path"]
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
+    reads = []
+    original = Path.read_bytes
+
+    def read(file):
+        if file == path:
+            reads.append(file)
+            return original(file)
+        return b"data"
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    assert _snapshot_payloads(manifest, tmp_path)[name] == payload
+    assert reads == [path]
+    path.write_bytes(payload + b" ")
+    with pytest.raises(ManifestError, match="Shard digest mismatch"):
+        _snapshot_payloads(manifest, tmp_path)
+
+
+def test_snapshot_shard_budget_falls_back_to_checked_load(tmp_path, monkeypatch):
+    from kapa_runtime.releases import batch, manifest_v2
+
+    manifest = {"coverage_shards": [{"path": "one"}, {"path": "two"}]}
+    reads = []
+
+    def load(root, name):
+        reads.append(name)
+        return name.encode()
+
+    def resolve(m, loader):
+        for ref in m["coverage_shards"]:
+            loader(ref["path"])
+        return []
+
+    monkeypatch.setattr(manifest_v2, "MAX_METADATA_BYTES", 3)
+    monkeypatch.setattr(batch, "resolve_snapshot_inventory", resolve)
+    monkeypatch.setattr(a, "_load", load)
+    assert batch._snapshot_payloads(manifest, tmp_path) == {
+        "one": b"one",
+        "two": b"two",
+    }
+    assert reads == ["one", "two", "two"]
