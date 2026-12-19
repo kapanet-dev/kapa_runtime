@@ -110,12 +110,21 @@ heads are verified and reused, never moved. See RUNBOOK for tag receipt semantic
    For an offline fixture check, set it to `dry-run` and dispatch on **main**.
    Checkout and dependency installation may use the network; the tests use
    fixtures, with no collector environment, production secrets or state transfer.
+   For the intended main SHA in **Daily accumulation**, confirm `dry-run`,
+   `test: success` and `collect: skipped` together. A green disarmed run with
+   skipped tests does not count. In `publish` mode, a skipped collector leaves
+   collection unverified. Record private restore, live publication and ACTIVE
+   query results separately.
 2. **Do not set `publish` until both operational gates are implemented and
    verified:** durable pre-write publication intent, including recovery markers,
    must survive loss of the runner **before any market commit**, and resumable
    time-slicing must checkpoint useful progress within the Actions time budget
    rather than depend on a runner reaching a post-failure state push. A successful
    fixture run or supervised cutover does not satisfy these gates.
+   After validation, daily-run checks the collection deadline again before
+   starting a new publication. At expiry it returns paused with the same
+   pending ID so the next run can revalidate the built batch. This does
+   not bound publication recovery, in-flight work or state transfer.
 3. While disarmed, review and test the exact **main** revision. Set the repository
    variable `KAPA_APPROVED_RUNTIME_SHA` to its full lowercase commit SHA. Ensure
    the restored operator policy already has reviewed `fixture_evidence` with
@@ -248,6 +257,19 @@ paths may need candidate bytes. **`state/publication-spool/`** is durable journa
 and replay evidence, not disposable cache. Any narrower allowlist needs separate
 recovery tests (pending, built, published-not-active, rollback and historical owners)
 and operator-approved retention; streaming alone does not establish that safety.
+
+The accumulation job copies the confirmed saved state SHA to its GitHub
+run summary, independently of the state store. This public entry identifies
+the state commit, not the workflow revision or a successful daily run.
+Keep the run URL, attempt and SHA in the operator record before run expiry.
+If the runner stops after push or summary delivery fails, the remote may
+have advanced without a record. Reconcile it before retrying.
+
+For supervised recovery, pass the last independently recorded state push
+`commit_sha` as `state pull --expected-head FULL_SHA --config recovery.json`.
+Any different head (including a newer commit) stops with `state_parent_changed`
+before downloading the index. Investigate before accepting another head.
+This optional check cannot recover unpushed work. Omitting it follows current HEAD.
 
 Pull requires an empty data root. An isolated temporary root verifies every index
 path/hash/size, duplicate keys, traversal and links, then SQLite integrity and

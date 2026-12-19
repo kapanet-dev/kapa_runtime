@@ -696,6 +696,17 @@ uv run --locked kapa-runtime activate --config runtime.json --release-id batch-i
 uv run --locked kapa-runtime rollback --config runtime.json --cumulative
 ```
 
+기존 v2 작업에서 중단 후 다운로드를 재사용하려면 최초 실게시와 같은 `--job-id`의
+재시도 모두에 `publish-batch --persist-v2-downloads`를 지정한다. 기본값은 꺼짐이며
+`--dry-run`과 Layout S에는 적용되지 않는다. 재시도 때만 켜면 최초 실행에서
+저장하지 않은 영수증은 재사용할 수 없다.
+
+복구 시 상태 DB의 `verified_downloads` 기록으로 체크포인트가 달라질 수 있다.
+옵션 사용 여부와 기준 판본을 대조하고, 불일치 원인을 확인할 때까지 복구를 중단한다.
+영수증만으로 검증을 생략하지 않는다. 같은 저장소·고정 커밋·경로·해시에 대해
+로컬 파일 크기와 SHA-256을 다시 확인하며 캐시가 없으면 다시 내려받는다.
+강제 표본 검사는 그대로 수행한다.
+
 Dry-run은 수집/commit/ACTIVE 변경 없이 기존 HF 대상의 전체 inventory를 읽고 검증한다.
 자격증명이 필요하며 staging/public 각각 `bytes`(변경 bytes), `ops`(Add+Delete),
 `files`(전체 결과 파일 수), 그리고 `pairs`를 보고한다. 대상이 없으면 먼저 운영자가

@@ -83,6 +83,9 @@ jobs:
       - name: Install locked package and test dependencies
         if: env.WINDOWS_SMOKE != 'true' || matrix.shard == 'core'
         run: uv sync --locked --extra test --managed-python --python 3.12.13
+      - name: Check all tracked Python sources
+        if: matrix.shard == 'all'
+        run: bash tools/check-python.sh
       # The all and full core shards include tests/test_t4_baseline.py.
       - name: Run synthetic fixture tests
         if: env.WINDOWS_SMOKE != 'true'

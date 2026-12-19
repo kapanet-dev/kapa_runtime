@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Checked single-file payloads for publication without retaining archive bytes."""
+
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
@@ -16,16 +17,16 @@ class FilePayload:
     @classmethod
     def checked(cls, path, expected=None):
         with checked_source(path) as (stream, size):
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if expected is not None and digest != expected:
-            raise ValueError('Publication source hash mismatch')
+            raise ValueError("Publication source hash mismatch")
         return cls(path.absolute(), size, digest)
 
     def read(self):
         with checked_source(self.path, maximum=self.size) as (stream, size):
             body = stream.read(size + 1)
         if identity(body) != (self.size, self.sha256):
-            raise ValueError('Publication source changed')
+            raise ValueError("Publication source changed")
         return body
 
 
@@ -44,7 +45,9 @@ def hashes(payloads):
 
 
 def equal(left, right):
-    return left is right or (left is not None and right is not None and identity(left) == identity(right))
+    return left is right or (
+        left is not None and right is not None and identity(left) == identity(right)
+    )
 
 
 def upload(body):

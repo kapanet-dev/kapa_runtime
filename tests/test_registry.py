@@ -13,8 +13,12 @@ def test_all_services_and_unverified_boundaries():
     for spec in registry.services.values():
         assert not spec.storage_and_redistribution_reviewed
         if spec.credential_alias == "data_go_kr":
-            assert spec.quota == {"daily_limit": 10000, "scope": "per-service",
-                                  "timezone": "Asia/Seoul", "quota_source": "user-reported-2026-11-10"}
+            assert spec.quota == {
+                "daily_limit": 10000,
+                "scope": "per-service",
+                "timezone": "Asia/Seoul",
+                "quota_source": "user-reported-2026-11-10",
+            }
         else:
             assert spec.quota is None
         if spec.priority != "P0":
@@ -27,7 +31,10 @@ def test_all_services_and_unverified_boundaries():
         registry.get("https://arbitrary.invalid")
 
 
-@pytest.mark.parametrize("kind,service,dataset", [("sale", "AptTrade", "15126469"), ("rent", "AptRent", "15126474")])
+@pytest.mark.parametrize(
+    "kind,service,dataset",
+    [("sale", "AptTrade", "15126469"), ("rent", "AptRent", "15126474")],
+)
 def test_verified_endpoints(kind, service, dataset):
     spec = ServiceRegistry.load().get(f"molit-apartment-{kind}")
     assert spec.dataset_id == dataset

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Build Seoul apartment monthly summaries from an anonymous, pinned HF snapshot."""
+
 from __future__ import annotations
 
 from collections import Counter
@@ -23,28 +24,68 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import pyarrow.parquet as pq
 
-from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, MOLIT_TERMS, UNOFFICIAL_EN, UNOFFICIAL_KO
+from ..dataset_card import (
+    LICENSE_METADATA,
+    LICENSE_SCOPE,
+    MOLIT_TERMS,
+    UNOFFICIAL_EN,
+    UNOFFICIAL_KO,
+)
 from .common import (
-    CARD_EDITIONS, ISSUES_URL, UnsupportedReleaseSchema, card_front_matter, checked_path, full_sha, read_existing_card,
+    CARD_EDITIONS,
+    ISSUES_URL,
+    UnsupportedReleaseSchema,
+    card_front_matter,
+    checked_path,
+    full_sha,
+    read_existing_card,
     verify_tree,
 )
 
-MARKET_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
+_REGIONAL_EDITION = {**CARD_EDITIONS[0], "regional_scope": True}
+_NATIONAL_EDITION = {**_REGIONAL_EDITION, "nationwide": True}
+MARKET_CARD_EDITIONS = (
+    {**_NATIONAL_EDITION, "publication_scope": True, "safe_ranges": True},
+    {**_NATIONAL_EDITION, "publication_scope": True},
+    _NATIONAL_EDITION,
+    _REGIONAL_EDITION,
+    *CARD_EDITIONS,
+)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
-DISTRICTS = dict(zip(
-    "11110 11140 11170 11200 11215 11230 11260 11290 11305 11320 11350 11380 11410 11440 11470 11500 11530 11545 11560 11590 11620 11650 11680 11710 11740".split(),
-    "종로구 중구 용산구 성동구 광진구 동대문구 중랑구 성북구 강북구 도봉구 노원구 은평구 서대문구 마포구 양천구 강서구 구로구 금천구 영등포구 동작구 관악구 서초구 강남구 송파구 강동구".split(),
-    strict=True,
-))
+DISTRICTS = dict(
+    zip(
+        "11110 11140 11170 11200 11215 11230 11260 11290 11305 11320 11350 11380 11410 11440 11470 11500 11530 11545 11560 11590 11620 11650 11680 11710 11740".split(),
+        "종로구 중구 용산구 성동구 광진구 동대문구 중랑구 성북구 강북구 도봉구 노원구 은평구 서대문구 마포구 양천구 강서구 구로구 금천구 영등포구 동작구 관악구 서초구 강남구 송파구 강동구".split(),
+        strict=True,
+    )
+)
 COVERAGE = ("declared", "observed", "zero", "not_collected")
 COMMON = ("year_month", "lawd_code", "gu_name")
-SALE = COMMON + ("sale_count", "cancelled_count", "price_q1_manwon", "price_median_manwon",
-                 "price_q3_manwon", "price_mean_manwon", "price_per_m2_median_manwon")
-RENT = COMMON + ("jeonse_count", "wolse_count", "jeonse_deposit_median_manwon",
-                 "wolse_deposit_median_manwon", "wolse_monthly_rent_median_manwon")
+SALE = COMMON + (
+    "sale_count",
+    "cancelled_count",
+    "price_q1_manwon",
+    "price_median_manwon",
+    "price_q3_manwon",
+    "price_mean_manwon",
+    "price_per_m2_median_manwon",
+)
+RENT = COMMON + (
+    "jeonse_count",
+    "wolse_count",
+    "jeonse_deposit_median_manwon",
+    "wolse_deposit_median_manwon",
+    "wolse_monthly_rent_median_manwon",
+)
 COV_COLS = COMMON + ("sale_status", "rent_status")
-ROW_COLS = ("contract_date", "lawd_code", "asset_type", "transaction_type", "observation_id")
+ROW_COLS = (
+    "contract_date",
+    "lawd_code",
+    "asset_type",
+    "transaction_type",
+    "observation_id",
+)
 KRW = Decimal(10_000)
 SIX = Decimal("0.000001")
 
@@ -58,10 +99,17 @@ class PublicRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         dest = urlsplit(newurl)
         host = dest.hostname or ""
-        require(dest.scheme == "https" and dest.username is None and dest.password is None
-                and dest.port in (None, 443) and (host == "huggingface.co" or host.endswith((
-                    ".cdn.hf.co", ".huggingface.co", ".xethub.hf.co"))),
-                "Unexpected HF download redirect")
+        require(
+            dest.scheme == "https"
+            and dest.username is None
+            and dest.password is None
+            and dest.port in (None, 443)
+            and (
+                host == "huggingface.co"
+                or host.endswith((".cdn.hf.co", ".huggingface.co", ".xethub.hf.co"))
+            ),
+            "Unexpected HF download redirect",
+        )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -69,12 +117,17 @@ def download(url, target=None, expected_hash=None):
     """GET only; no HF client, local token, netrc, cookies, or ambient proxy."""
     for attempt in range(5):
         try:
-            with build_opener(ProxyHandler({}), PublicRedirects()).open(url, timeout=45) as response:
+            with build_opener(ProxyHandler({}), PublicRedirects()).open(
+                url, timeout=45
+            ) as response:
                 if target is None:
                     data = response.read(32 * 1024 * 1024 + 1)
                     require(len(data) <= 32 * 1024 * 1024, "Oversized HF metadata")
                     if expected_hash is not None:
-                        require(hashlib.sha256(data).hexdigest() == expected_hash, "Metadata SHA-256 mismatch")
+                        require(
+                            hashlib.sha256(data).hexdigest() == expected_hash,
+                            "Metadata SHA-256 mismatch",
+                        )
                     return data
                 digest = hashlib.sha256()
                 with target.open("wb") as out:
@@ -89,11 +142,15 @@ def download(url, target=None, expected_hash=None):
             exc.close()
             if status not in {408, 429, 500, 502, 503, 504} or attempt == 4:
                 raise ValueError(f"HF GET failed: HTTP {status} ({url})") from None
-            pause = min(60, int(retry_after)) if retry_after.isascii() and retry_after.isdigit() else 2 ** attempt
+            pause = (
+                min(60, int(retry_after))
+                if retry_after.isascii() and retry_after.isdigit()
+                else 2**attempt
+            )
         except (URLError, TimeoutError, ConnectionError):
             if attempt == 4:
                 raise ValueError(f"HF GET failed after retries ({url})") from None
-            pause = 2 ** attempt
+            pause = 2**attempt
         time.sleep(pause)
     raise RuntimeError("Unreachable retry state")
 
@@ -118,14 +175,19 @@ class DownloadCache:
     @classmethod
     def under(cls, cache_dir):
         """The runtime's ``<data_root>/cache`` convention: one subtree per source repository."""
-        return cls(Path(cache_dir) / "stats-market" / "--".join(REPO.rsplit("/", 2)[1:]))
+        return cls(
+            Path(cache_dir) / "stats-market" / "--".join(REPO.rsplit("/", 2)[1:])
+        )
 
     def _lock(self, expected):
         with self._guard:
             return self._locks.setdefault(expected, threading.Lock())
 
     def path(self, expected):
-        require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected), "Invalid cache digest")
+        require(
+            isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected),
+            "Invalid cache digest",
+        )
         return checked_path(self.root / "sha256" / expected[:2] / f"{expected}.parquet")
 
     def get(self, sha, path, expected):
@@ -140,7 +202,9 @@ class DownloadCache:
             for stale in target.parent.glob(f".{expected}.*.partial"):
                 with contextlib.suppress(OSError):
                     stale.unlink()  # Left by a killed download of the same digest.
-            fd, temp = tempfile.mkstemp(prefix=f".{expected}.", suffix=".partial", dir=target.parent)
+            fd, temp = tempfile.mkstemp(
+                prefix=f".{expected}.", suffix=".partial", dir=target.parent
+            )
             os.close(fd)
             temp = Path(temp)
             try:
@@ -161,6 +225,7 @@ def metadata(payload):
         result = dict(values)
         require(len(result) == len(values), "Duplicate JSON key")
         return result
+
     return json.loads(payload, object_pairs_hook=pairs)
 
 
@@ -169,11 +234,23 @@ def resolve_url(sha, path):
 
 
 def key(record):
-    month, district, service = record["deal_ymd"], record["lawd_code"], record["service_id"]
-    require(isinstance(month, str) and re.fullmatch(r"[0-9]{6}", month) and
-            2006 <= int(month[:4]) <= 9999 and 1 <= int(month[4:]) <= 12, "Invalid coverage month")
+    month, district, service = (
+        record["deal_ymd"],
+        record["lawd_code"],
+        record["service_id"],
+    )
+    require(
+        isinstance(month, str)
+        and re.fullmatch(r"[0-9]{6}", month)
+        and 2006 <= int(month[:4]) <= 9999
+        and 1 <= int(month[4:]) <= 12,
+        "Invalid coverage month",
+    )
     require(district in DISTRICTS, "Unexpected district outside Seoul's 25 districts")
-    require(service in ("molit-apartment-sale", "molit-apartment-rent"), "Unexpected service")
+    require(
+        service in ("molit-apartment-sale", "molit-apartment-rent"),
+        "Unexpected service",
+    )
     return month, district, service.rsplit("-", 1)[1]
 
 
@@ -182,20 +259,32 @@ def load_selection(sha):
     root = metadata(download(resolve_url(sha, "manifests/release.json")))
     if root.get("schema_version") != "kapa-runtime-release/2":
         raise UnsupportedReleaseSchema("unsupported_release_schema")
-    require(root.get("data_schema_version") == "kapa-runtime-data/2", "Unsupported data schema")
-    require(isinstance(root.get("release_id"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", root["release_id"]),
-            "Invalid source release ID")
-    selected, seen_paths = {}, set()
+    require(
+        root.get("data_schema_version") == "kapa-runtime-data/2",
+        "Unsupported data schema",
+    )
+    require(
+        isinstance(root.get("release_id"), str)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", root["release_id"]),
+        "Invalid source release ID",
+    )
+    selected, seen_paths, observations = {}, set(), set()
     global_cov = {name: set() for name in COVERAGE}
     owned_pairs = set()
 
     def block(manifest):
         coverage = manifest["coverage"]
         cov = {name: {key(raw) for raw in coverage[name]} for name in COVERAGE}
-        require(all(len(cov[name]) == len(coverage[name]) for name in COVERAGE), "Duplicate coverage key")
-        require(cov["zero"] <= cov["observed"] <= cov["declared"] and
-                cov["not_collected"] == cov["declared"] - cov["observed"] and
-                coverage["complete"] is (not cov["not_collected"]), "Coverage sets disagree")
+        require(
+            all(len(cov[name]) == len(coverage[name]) for name in COVERAGE),
+            "Duplicate coverage key",
+        )
+        require(
+            cov["zero"] <= cov["observed"] <= cov["declared"]
+            and cov["not_collected"] == cov["declared"] - cov["observed"]
+            and coverage["complete"] is (not cov["not_collected"]),
+            "Coverage sets disagree",
+        )
         pairs = {k[:2] for k in cov["declared"]}
         require(owned_pairs.isdisjoint(pairs), "Coverage blocks overlap")
         owned_pairs.update(pairs)
@@ -204,25 +293,54 @@ def load_selection(sha):
             k = key(part)
             month, district, kind = k
             rows, observation = part["rows"], part["observation_id"]
-            require(isinstance(observation, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", observation),
-                    "Invalid observation ID")
-            require(type(rows) is int and rows >= 0 and part["status"] == ("success" if rows else "zero")
-                    and part["schema"] == "kapa-runtime-data/2", f"Invalid partition metadata: {k}")
+            require(
+                isinstance(observation, str)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", observation),
+                "Invalid observation ID",
+            )
+            require(
+                type(rows) is int
+                and rows >= 0
+                and part["status"] == ("success" if rows else "zero")
+                and part["schema"] == "kapa-runtime-data/2",
+                f"Invalid partition metadata: {k}",
+            )
             require(k not in local, f"Duplicate current partition: {k}")
-            suffix = (f"asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
-                      f"contract_year={month[:4]}/contract_month={month[4:]}/part-[0-9]{{5}}\\.parquet")
+            require(
+                observation not in observations, "Observation reused across partitions"
+            )
+            observations.add(observation)
+            suffix = (
+                f"asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
+                f"contract_year={month[:4]}/contract_month={month[4:]}/part-[0-9]{{5}}\\.parquet"
+            )
             for file in part["files"]:
                 path = file["path"]
-                require(re.fullmatch(f"data/(?:observations/{re.escape(observation)}/)?{suffix}", path)
-                        and path not in seen_paths, f"Unexpected or duplicate selected path: {k}")
-                require(type(file["rows"]) is int and file["rows"] >= 0 and
-                        re.fullmatch(r"[0-9a-f]{64}", file["sha256"]), f"Invalid file metadata: {path}")
+                require(
+                    re.fullmatch(
+                        f"data/(?:observations/{re.escape(observation)}/)?{suffix}",
+                        path,
+                    )
+                    and path not in seen_paths,
+                    f"Unexpected or duplicate selected path: {k}",
+                )
+                require(
+                    type(file["rows"]) is int
+                    and file["rows"] >= 0
+                    and re.fullmatch(r"[0-9a-f]{64}", file["sha256"]),
+                    f"Invalid file metadata: {path}",
+                )
                 seen_paths.add(path)
-            require(part["files"] and sum(f["rows"] for f in part["files"]) == rows,
-                    f"Partition/file row counts disagree: {k}")
+            require(
+                part["files"] and sum(f["rows"] for f in part["files"]) == rows,
+                f"Partition/file row counts disagree: {k}",
+            )
             local[k] = part
-        require(local.keys() == cov["observed"] and cov["zero"] == {k for k, p in local.items() if not p["rows"]},
-                "Selected partitions disagree with observed/zero coverage")
+        require(
+            local.keys() == cov["observed"]
+            and cov["zero"] == {k for k, p in local.items() if not p["rows"]},
+            "Selected partitions disagree with observed/zero coverage",
+        )
         selected.update(local)
         for name in COVERAGE:
             global_cov[name].update(cov[name])
@@ -231,10 +349,16 @@ def load_selection(sha):
     block(root)
     for ref in root["coverage_shards"]:
         digest = ref["sha256"]
-        require(re.fullmatch(r"[0-9a-f]{64}", digest) and ref["path"] == f"manifests/coverage/{digest}.json",
-                "Invalid coverage shard reference")
+        require(
+            re.fullmatch(r"[0-9a-f]{64}", digest)
+            and ref["path"] == f"manifests/coverage/{digest}.json",
+            "Invalid coverage shard reference",
+        )
         shard = metadata(download(resolve_url(sha, ref["path"]), expected_hash=digest))
-        require(shard["schema_version"] == "kapa-runtime-coverage/1", "Unsupported coverage shard")
+        require(
+            shard["schema_version"] == "kapa-runtime-coverage/1",
+            "Unsupported coverage shard",
+        )
         require(block(shard) == ref["entries"], "Coverage shard count mismatch")
     require(global_cov["declared"], "Release has no declared coverage")
     return root["release_id"], selected, global_cov
@@ -245,7 +369,9 @@ def display_key(month, district):
 
 
 def is_cancelled(status, date):
-    return date is not None or (status is not None and status.strip().upper() not in {"", "N", "0"})
+    return date is not None or (
+        status is not None and status.strip().upper() not in {"", "N", "0"}
+    )
 
 
 def quantile(values, quartile):
@@ -259,15 +385,30 @@ def quantile(values, quartile):
 
 
 def render_decimal(value):
-    return "" if value is None else format(value.quantize(SIX, rounding=ROUND_HALF_EVEN), "f")
+    return (
+        ""
+        if value is None
+        else format(value.quantize(SIX, rounding=ROUND_HALF_EVEN), "f")
+    )
 
 
 def partition_stats(sha, k, partition, tmp, cache=None):
     month, district, kind = k
     is_sale = kind == "sale"
-    metrics = (("price_krw", "area_m2", "area_type", "cancellation_status", "cancellation_date")
-               if is_sale else ("deposit_krw", "monthly_rent_krw"))
-    cols = ROW_COLS + metrics
+    metrics = (
+        (
+            "price_krw",
+            "area_m2",
+            "area_type",
+            "cancellation_status",
+            "cancellation_date",
+        )
+        if is_sale
+        else ("deposit_krw", "monthly_rent_krw")
+    )
+    from ..storage.parquet import SCHEMAS
+
+    cols = ROW_COLS + ("source_price_unit",) + metrics
     primary, secondary, tertiary = [], [], []
     counts, audit = Counter(), []
     with localcontext() as ctx:
@@ -281,61 +422,121 @@ def partition_stats(sha, k, partition, tmp, cache=None):
                 source = cache.get(sha, path, file["sha256"])
             file_counts = Counter()
             with pq.ParquetFile(source) as parquet:
-                require(parquet.metadata.num_rows == file["rows"], f"Parquet footer row mismatch: {path}")
-                require(set(cols) <= set(parquet.schema_arrow.names), f"Missing source columns: {path}")
-                for batch in parquet.iter_batches(batch_size=4096, columns=cols, use_threads=False):
+                require(
+                    parquet.metadata.num_rows == file["rows"],
+                    f"Parquet footer row mismatch: {path}",
+                )
+                require(
+                    parquet.schema_arrow.equals(
+                        SCHEMAS["kapa-runtime-data/2"], check_metadata=True
+                    ),
+                    f"Unexpected v2 source schema: {path}",
+                )
+                for batch in parquet.iter_batches(
+                    batch_size=4096, columns=cols, use_threads=False
+                ):
                     for row in batch.to_pylist():
+                        require(
+                            row["source_price_unit"] == "10k-KRW",
+                            f"Unexpected source price unit: {path}",
+                        )
                         date = row["contract_date"]
-                        require(date is not None and (date.year * 100 + date.month) == int(month)
-                                and row["lawd_code"] == district and row["transaction_type"] == kind
-                                and row["asset_type"] == "apartment" and
-                                row["observation_id"] == partition["observation_id"], f"Row key mismatch: {path}")
+                        require(
+                            date is not None
+                            and (date.year * 100 + date.month) == int(month)
+                            and row["lawd_code"] == district
+                            and row["transaction_type"] == kind
+                            and row["asset_type"] == "apartment"
+                            and row["observation_id"] == partition["observation_id"],
+                            f"Row key mismatch: {path}",
+                        )
                         file_counts["rows"] += 1
                         if is_sale:
-                            if is_cancelled(row["cancellation_status"], row["cancellation_date"]):
+                            if is_cancelled(
+                                row["cancellation_status"], row["cancellation_date"]
+                            ):
                                 file_counts["cancelled"] += 1
                                 continue
                             price, area = row["price_krw"], row["area_m2"]
                             if price is not None and price > 0:
                                 primary.append(Decimal(price) / KRW)
-                                if area is not None and area.is_finite() and area > 0 and row["area_type"] == "exclusive":
+                                if (
+                                    area is not None
+                                    and area.is_finite()
+                                    and area > 0
+                                    and row["area_type"] == "exclusive"
+                                ):
                                     secondary.append(primary[-1] / area)
                                 else:
                                     file_counts["invalid_unit_price_area"] += 1
                             else:
                                 file_counts["invalid_sale_price"] += 1
                         else:
-                            monthly, deposit = row["monthly_rent_krw"], row["deposit_krw"]
-                            require(type(monthly) is int and monthly >= 0,
-                                    f"Missing/negative monthly rent; cannot classify: {path}")
+                            monthly, deposit = (
+                                row["monthly_rent_krw"],
+                                row["deposit_krw"],
+                            )
+                            require(
+                                type(monthly) is int and monthly >= 0,
+                                f"Missing/negative monthly rent; cannot classify: {path}",
+                            )
                             file_counts["wolse" if monthly else "jeonse"] += 1
                             if monthly:
                                 tertiary.append(Decimal(monthly) / KRW)
                             if deposit is not None and deposit >= 0:
-                                (secondary if monthly else primary).append(Decimal(deposit) / KRW)
+                                (secondary if monthly else primary).append(
+                                    Decimal(deposit) / KRW
+                                )
                             else:
                                 file_counts["invalid_deposit"] += 1
             if cache is None:
                 tmp.unlink()
-            require(file_counts["rows"] == file["rows"], f"Decoded file row mismatch: {path}")
+            require(
+                file_counts["rows"] == file["rows"],
+                f"Decoded file row mismatch: {path}",
+            )
             counts.update(file_counts)
             audit.append({"path": path, "sha256": file["sha256"], **dict(file_counts)})
-        require(counts["rows"] == partition["rows"], f"Decoded partition row mismatch: {k}")
+        require(
+            counts["rows"] == partition["rows"], f"Decoded partition row mismatch: {k}"
+        )
         primary.sort()
         secondary.sort()
         if is_sale:
             count = counts["rows"] - counts["cancelled"]
-            require(len(primary) + counts["invalid_sale_price"] == count and
-                    len(secondary) + counts["invalid_unit_price_area"] == len(primary), f"Sale sample accounting: {k}")
-            stats = (count, counts["cancelled"], quantile(primary, 1), quantile(primary, 2),
-                     quantile(primary, 3), sum(primary) / len(primary) if primary else None, quantile(secondary, 2))
+            require(
+                len(primary) + counts["invalid_sale_price"] == count
+                and len(secondary) + counts["invalid_unit_price_area"] == len(primary),
+                f"Sale sample accounting: {k}",
+            )
+            stats = (
+                count,
+                counts["cancelled"],
+                quantile(primary, 1),
+                quantile(primary, 2),
+                quantile(primary, 3),
+                sum(primary) / len(primary) if primary else None,
+                quantile(secondary, 2),
+            )
         else:
             tertiary.sort()
-            require(counts["jeonse"] + counts["wolse"] == counts["rows"] and
-                    len(tertiary) == counts["wolse"] and len(primary) + len(secondary) + counts["invalid_deposit"] == counts["rows"],
-                    f"Rent sample accounting: {k}")
-            stats = (counts["jeonse"], counts["wolse"], quantile(primary, 2), quantile(secondary, 2), quantile(tertiary, 2))
-        summary = display_key(month, district) + tuple(v if isinstance(v, int) else render_decimal(v) for v in stats)
+            require(
+                counts["jeonse"] + counts["wolse"] == counts["rows"]
+                and len(tertiary) == counts["wolse"]
+                and len(primary) + len(secondary) + counts["invalid_deposit"]
+                == counts["rows"],
+                f"Rent sample accounting: {k}",
+            )
+            stats = (
+                counts["jeonse"],
+                counts["wolse"],
+                quantile(primary, 2),
+                quantile(secondary, 2),
+                quantile(tertiary, 2),
+            )
+        summary = display_key(month, district) + tuple(
+            v if isinstance(v, int) else render_decimal(v) for v in stats
+        )
     return summary, counts, audit
 
 
@@ -349,8 +550,16 @@ def coverage_rows(cov):
             statuses = []
             for kind in ("sale", "rent"):
                 k = (month, district, kind)
-                statuses.append(next((n for n in ("zero", "observed", "not_collected") if k in cov[n]),
-                                     "not_in_manifest"))
+                statuses.append(
+                    next(
+                        (
+                            n
+                            for n in ("zero", "observed", "not_collected")
+                            if k in cov[n]
+                        ),
+                        "not_in_manifest",
+                    )
+                )
             yield (*display_key(month, district), *statuses)
 
 
@@ -365,33 +574,65 @@ def write_csv(path, header, rows):
     return count
 
 
-def build(sha, output, workers, card_data_revision=None, cache=None, *, regional_scope=True):
-    return _build(sha, output, workers, card_data_revision, cache=cache, regional_scope=regional_scope)
+def build(
+    sha, output, workers, card_data_revision=None, cache=None, *, regional_scope=True
+):
+    return _build(
+        sha,
+        output,
+        workers,
+        card_data_revision,
+        cache=cache,
+        regional_scope=regional_scope,
+    )
 
 
-def _build(sha, output, workers, card_data_revision, *, original_card=None, cache=None, regional_scope=True):
+def _build(
+    sha,
+    output,
+    workers,
+    card_data_revision,
+    *,
+    original_card=None,
+    cache=None,
+    regional_scope=True,
+    prepare=None,
+):
     sha = full_sha(sha)
     require(type(workers) is int and 1 <= workers <= 8, "Expected 1..8 workers")
     output = checked_path(output)
     require(not output.exists(), "Expected a new output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     release, selected, cov = load_selection(sha)
+    calculate = partition_stats if prepare is None else prepare(selected)
     # New output only: validate all data before promoting a same-volume staging directory.
     with tempfile.TemporaryDirectory(prefix=".hf-stats-", dir=output.parent) as work:
         stage = Path(work)
         ready = stage / "result"
         ready.mkdir()
         keys = sorted(selected)
-        summaries, totals = {"sale": [], "rent": []}, {"sale": Counter(), "rent": Counter()}
+        summaries, totals = (
+            {"sale": [], "rent": []},
+            {"sale": Counter(), "rent": Counter()},
+        )
         audits = []
         downloads = [stage / f"download-{i}" for i in range(workers)]
         for directory in downloads:
             directory.mkdir()
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for offset in range(0, len(keys), workers):
-                block = keys[offset:offset + workers]
-                tasks = [pool.submit(partition_stats, sha, k, selected[k], downloads[i] / "raw.parquet", cache)
-                         for i, k in enumerate(block)]
+                block = keys[offset : offset + workers]
+                tasks = [
+                    pool.submit(
+                        calculate,
+                        sha,
+                        k,
+                        selected[k],
+                        downloads[i] / "raw.parquet",
+                        cache,
+                    )
+                    for i, k in enumerate(block)
+                ]
                 for k, task in zip(block, tasks, strict=True):
                     summary, count, audit = task.result()
                     kind = k[2]
@@ -400,13 +641,25 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
                     audits.extend(audit)
         s, r = totals["sale"], totals["rent"]
         sale_rows, rent_rows = summaries["sale"], summaries["rent"]
-        require(sum(row[3] for row in sale_rows) == s["rows"] - s["cancelled"] and
-                sum(row[4] for row in sale_rows) == s["cancelled"], "Aggregated sale counts do not reconcile")
-        require(sum(row[3] + row[4] for row in rent_rows) == r["rows"], "Aggregated rent counts do not reconcile")
+        require(
+            sum(row[3] for row in sale_rows) == s["rows"] - s["cancelled"]
+            and sum(row[4] for row in sale_rows) == s["cancelled"],
+            "Aggregated sale counts do not reconcile",
+        )
+        require(
+            sum(row[3] + row[4] for row in rent_rows) == r["rows"],
+            "Aggregated rent counts do not reconcile",
+        )
         table_counts = {
-            "monthly_gu_sale.csv": write_csv(ready / "monthly_gu_sale.csv", SALE, sale_rows),
-            "monthly_gu_rent.csv": write_csv(ready / "monthly_gu_rent.csv", RENT, rent_rows),
-            "coverage.csv": write_csv(ready / "coverage.csv", COV_COLS, coverage_rows(cov)),
+            "monthly_gu_sale.csv": write_csv(
+                ready / "monthly_gu_sale.csv", SALE, sale_rows
+            ),
+            "monthly_gu_rent.csv": write_csv(
+                ready / "monthly_gu_rent.csv", RENT, rent_rows
+            ),
+            "coverage.csv": write_csv(
+                ready / "coverage.csv", COV_COLS, coverage_rows(cov)
+            ),
         }
         last = max(m for m, d, k in cov["declared"])
         args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
@@ -419,17 +672,34 @@ def _build(sha, output, workers, card_data_revision, *, original_card=None, cach
                     card = candidate
                     break
         (ready / "README.md").write_bytes(card)
-        report = {"source_revision": sha, "source_release": release, "output_csv_rows": table_counts,
-                  "coverage_service_cells": {**{n: len(cov[n]) for n in COVERAGE},
-                      "not_in_manifest": table_counts["coverage.csv"] * 2 - len(cov["declared"])},
-                  "source_sale": {**dict(s), "non_cancelled": s["rows"] - s["cancelled"],
-                                  "cancelled": s["cancelled"]},
-                  "source_rent": {**dict(r), "jeonse": r["jeonse"], "wolse": r["wolse"]},
-                  "checks_passed": ["manifest coverage and unique selection", "all input SHA-256 values",
-                                     "manifest/footer/decoded row counts", "source row partition keys",
-                                     "sale and rent sample accounting", "output transaction count reconciliation"],
-                  "files": sorted(audits, key=lambda f: f["path"])}
-        with (ready / "provenance.json").open("w", encoding="utf-8", newline="\n") as out:
+        report = {
+            "source_revision": sha,
+            "source_release": release,
+            "output_csv_rows": table_counts,
+            "coverage_service_cells": {
+                **{n: len(cov[n]) for n in COVERAGE},
+                "not_in_manifest": table_counts["coverage.csv"] * 2
+                - len(cov["declared"]),
+            },
+            "source_sale": {
+                **dict(s),
+                "non_cancelled": s["rows"] - s["cancelled"],
+                "cancelled": s["cancelled"],
+            },
+            "source_rent": {**dict(r), "jeonse": r["jeonse"], "wolse": r["wolse"]},
+            "checks_passed": [
+                "manifest coverage and unique selection",
+                "all input SHA-256 values",
+                "manifest/footer/decoded row counts",
+                "source row partition keys",
+                "sale and rent sample accounting",
+                "output transaction count reconciliation",
+            ],
+            "files": sorted(audits, key=lambda f: f["path"]),
+        }
+        with (ready / "provenance.json").open(
+            "w", encoding="utf-8", newline="\n"
+        ) as out:
             json.dump(report, out, ensure_ascii=False, sort_keys=True, indent=2)
             out.write("\n")
         ready.rename(output)
@@ -460,18 +730,25 @@ def month_ranges(pairs):
 def scope_text(pairs):
     runs = month_ranges(pairs)
     scope = "과 ".join(f"{period}({n}개 구)" for period, n in runs)
-    comparison = ", ".join(f"**{period}은 {n}개 구만**" if n < len(DISTRICTS)
-                           else f"{period}은 {n}개 구" for period, n in runs)
+    comparison = ", ".join(
+        f"**{period}은 {n}개 구만**" if n < len(DISTRICTS) else f"{period}은 {n}개 구"
+        for period, n in runs
+    )
     return scope or "관측 없음", comparison or "관측 없음"
 
 
 def market_example(sha, revision, citation, selected, sale_rows, *, namespace):
     # Prefer a non-provisional month and Gangnam if there is a usable median.
     latest = max((k[0] for k in selected), default=None)
-    candidates = [r for r in sale_rows if r[SALE.index("price_median_manwon")] not in (None, "")]
+    candidates = [
+        r for r in sale_rows if r[SALE.index("price_median_manwon")] not in (None, "")
+    ]
     if not candidates:
         return "매매 중위가를 인용할 수 있는 관측 표본이 없다.\n\n## 실무에서 인용할 때\n\n> 수치 예시 없음.\n"
-    row = max(candidates, key=lambda r: (r[0].replace("-", "") != latest, r[1] == "11680", r[0], r[1]))
+    row = max(
+        candidates,
+        key=lambda r: (r[0].replace("-", "") != latest, r[1] == "11680", r[0], r[1]),
+    )
     ym, district, gu = row[:3]
     fetched = selected[ym.replace("-", ""), district, "sale"].get("fetched_at")
     collection, collection_zone = "미상", ""
@@ -501,30 +778,60 @@ print(rows.loc[(rows.year_month == "{ym}") & (rows.lawd_code == "{district}"),
 """
 
 
-def readme(sha, release, selected, sale_rows, table_counts, coverage_end,
-           card_data_revision=None, *, namespace="kapanet-dev", legacy_license=False,
-           license_scope=LICENSE_SCOPE, enriched=False, regional_scope=False):
-    revision = full_sha(card_data_revision) if card_data_revision is not None else "main"
+def readme(
+    sha,
+    release,
+    selected,
+    sale_rows,
+    table_counts,
+    coverage_end,
+    card_data_revision=None,
+    *,
+    namespace="kapanet-dev",
+    legacy_license=False,
+    license_scope=LICENSE_SCOPE,
+    enriched=False,
+    regional_scope=False,
+    nationwide=False,
+    publication_scope=False,
+    safe_ranges=False,
+):
+    revision = (
+        full_sha(card_data_revision) if card_data_revision is not None else "main"
+    )
     hint = "인용할 때 HF 커밋 SHA를 함께 기록한다."
     link_label = "같은 판의" if card_data_revision else "최신판"
-    citation_hint = "수치를 인용할 때는 고정 링크를 사용한다." if card_data_revision else hint
+    citation_hint = (
+        "수치를 인용할 때는 고정 링크를 사용한다." if card_data_revision else hint
+    )
     citation = f"@ `{revision}`" if card_data_revision else f"({hint})"
-    sale_pairs, rent_pairs = ({(m, d) for m, d, k in selected if k == kind} for kind in ("sale", "rent"))
+    sale_pairs, rent_pairs = (
+        {(m, d) for m, d, k in selected if k == kind} for kind in ("sale", "rent")
+    )
     if sale_pairs == rent_pairs:
         scope, comparison = scope_text(sale_pairs)
         first = min((m for m, d in sale_pairs), default=None)
-        limit_note = (f"{first[:4]}-{first[4:]}의 {sum(m == first for m, d in sale_pairs)}개 구는"
-                      if first else "표에 표시한 관측 범위는")
+        limit_note = (
+            f"{first[:4]}-{first[4:]}의 {sum(m == first for m, d in sale_pairs)}개 구는"
+            if first
+            else "표에 표시한 관측 범위는"
+        )
     else:
         sale, rent = scope_text(sale_pairs), scope_text(rent_pairs)
         scope, comparison = (f"매매: {a}; 전월세: {b}" for a, b in zip(sale, rent))
         limit_note = "서비스별 관측 구는"
-    sale_count, rent_count, coverage_count = (table_counts[f] for f in
-        ("monthly_gu_sale.csv", "monthly_gu_rent.csv", "coverage.csv"))
-    example = market_example(sha, revision, citation, selected, sale_rows, namespace=namespace)
+    sale_count, rent_count, coverage_count = (
+        table_counts[f]
+        for f in ("monthly_gu_sale.csv", "monthly_gu_rent.csv", "coverage.csv")
+    )
+    example = market_example(
+        sha, revision, citation, selected, sale_rows, namespace=namespace
+    )
     license_field = "" if legacy_license else f"{LICENSE_METADATA}\n"
     notice = "" if legacy_license else f"{UNOFFICIAL_KO}\n\n{UNOFFICIAL_EN}\n\n"
-    license_section = "" if legacy_license else f"## 라이선스\n\n{license_scope}\n{MOLIT_TERMS}\n\n"
+    license_section = (
+        "" if legacy_license else f"## 라이선스\n\n{license_scope}\n{MOLIT_TERMS}\n\n"
+    )
     if enriched and legacy_license:
         raise ValueError("The enriched card needs the current license text")
     text = f"""---
@@ -607,12 +914,56 @@ language: [ko]
 아직 누적 중인 데이터다. 이 파일을 서울 전체 기간의 전수 통계로 해석하지 않는다. 구·월마다 수집 시점이 다를 수 있고, 최신 월은 신고·해제 반영에 따라 바뀔 수 있다.
 """
     if enriched:
-        text = enrich_card(text, sha, release, selected, table_counts, coverage_end, revision, comparison,
-                           card_data_revision is not None, namespace)
+        text = enrich_card(
+            text,
+            sha,
+            release,
+            selected,
+            table_counts,
+            coverage_end,
+            revision,
+            comparison,
+            card_data_revision is not None,
+            namespace,
+        )
     if regional_scope:
-        text = _once(text, "## 범위와 해석의 한계\n\n", "## 범위와 해석의 한계\n\n" + MARKET_REGIONAL_SCOPE)
-        text = text.replace("서울 아파트 매매·전월세 월별 실거래 요약", "아파트 매매·전월세 월별 실거래 요약")
-    return text
+        text = _once(
+            text,
+            "## 범위와 해석의 한계\n\n",
+            "## 범위와 해석의 한계\n\n" + MARKET_REGIONAL_SCOPE,
+        )
+        text = text.replace(
+            "서울 아파트 매매·전월세 월별 실거래 요약",
+            "아파트 매매·전월세 월별 실거래 요약",
+        )
+    if nationwide:
+        text = _once(
+            text, "서울 아파트 시장의 구·월 단위 흐름", "아파트 시장의 지역·월별 흐름"
+        )
+        scope = MARKET_REGIONAL_SCOPE.replace("17개 시도", "해당 시점의 시도")
+        text = _once(text, MARKET_REGIONAL_SCOPE, scope + NATIONAL_RONE_SCOPE)
+    if publication_scope:
+        text = _once(
+            text,
+            "이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고",
+            "R-ONE 원천에 있는 월간 아파트 가격지수 3종과 지가변동률이 모두 Hugging Face에 공개되는 것은 아니다. "
+            "`rone-stats`에서 조회할 판의 같은 커밋에 있는 `metadata/tables.json`의 수록 표와 "
+            "`manifests/release.json`의 `files[]`에 기록된 데이터 파일을 대조해 실제 공개 여부를 확인한다. "
+            "판을 갱신할 때마다",
+        )
+    return render_month_ranges(text) if safe_ranges else text
+
+
+def render_month_ranges(text):
+    """Keep paired month separators from opening Markdown strikethrough on HF."""
+    return re.sub(r"(?<=[0-9]{4}-[0-9]{2})~(?=[0-9]{4}-[0-9]{2})", "–", text)
+
+
+NATIONAL_RONE_SCOPE = """- **전국 아파트 매매·전세·월세 가격지수**는 R-ONE 월간 표(각각 `A_2024_00045`, `A_2024_00050`, `A_2024_00055`)에서 확인한다. 주간 매매·전세 표와 구분한다. 지역은 `cls_id`와 `cls_fullnm`으로 식별한다.
+- **전국 월간 지가변동률**은 지역별(`land_region`)에서 `cls_id`·`cls_fullnm`을, 용도지역별(`land_zoning`)과 이용상황별(`land_use`)에서 지역 `grp_id`·`grp_fullnm`과 세부 분류 `cls_id`·`cls_fullnm`을 함께 확인한다.
+- 이 통계들은 별도 데이터셋 `rone-stats`에서 제공하는 항목이다. 판을 갱신할 때마다 `metadata/tables.json`에서 수록 표를 확인하고 월별(`period_raw`)로 전국 집계·해당 시점의 시도·하위 지역과 분류의 누락을 원표와 대조한다. 모든 시점의 전국 수록을 보장하지 않는다.
+
+"""
 
 
 def _once(text, old, new):
@@ -622,7 +973,10 @@ def _once(text, old, new):
 
 def _block(text, start, end, new):
     """Replace ``start`` up to (not including) ``end``; both anchors must be unique."""
-    require(text.count(start) == 1 and text.count(end) == 1, "Card template anchor missing or repeated")
+    require(
+        text.count(start) == 1 and text.count(end) == 1,
+        "Card template anchor missing or repeated",
+    )
     a, b = text.index(start), text.index(end)
     require(a < b, "Card template anchors out of order")
     return text[:a] + new + text[b:]
@@ -654,10 +1008,12 @@ MARKET_AUDIENCE = """## 대상과 용도
 
 """
 
-MARKET_INDEX_BULLET = ("- **주간 아파트 가격지수는 토지 지가변동률이 아니다.** `rone-stats`의 `sale`·`jeonse`는 기준시점을 100으로 둔 "
-                       "지수 수준이지, 가격(원)이나 주간 변동률(%)이 아니다. 토지의 시점수정에 이 지수나 이 요약의 중위가 변화를 "
-                       "대신 쓰지 않는다. 거래 한 건, 구·월 중위가 또는 지역 지수를 개별 물건의 시가로 전용하지 않는다. "
-                       "이 자료는 법적 정확성이나 가격 판단의 타당성을 보증하지 않는다.")
+MARKET_INDEX_BULLET = (
+    "- **주간 아파트 가격지수는 토지 지가변동률이 아니다.** `rone-stats`의 `sale`·`jeonse`는 기준시점을 100으로 둔 "
+    "지수 수준이지, 가격(원)이나 주간 변동률(%)이 아니다. 토지의 시점수정에 이 지수나 이 요약의 중위가 변화를 "
+    "대신 쓰지 않는다. 거래 한 건, 구·월 중위가 또는 지역 지수를 개별 물건의 시가로 전용하지 않는다. "
+    "이 자료는 법적 정확성이나 가격 판단의 타당성을 보증하지 않는다."
+)
 
 MARKET_REGIONAL_SCOPE = """- **전국 수집 목표**는 지역별로 공표되는 모든 대상 데이터셋에서 각 시점의 원천이 공표하는 전국 전 지역과 세부 분류다. 전국 집계, 17개 시도, 원천에 있는 시군구·하위 지역을 포함한다. 첫 수집 지역은 서울이었다.
 - **이 판의 실거래 요약**은 서울 자치구만 수록한다. 전국 집계나 부산 등 다른 지역의 매매·전월세 요약은 이 판에서 조회할 수 없다. 자치구와 계약월별 관측 여부는 `coverage.csv`에서 확인한다.
@@ -746,31 +1102,94 @@ print("ok:", len(want), "source files")
 """
 
 
-def enrich_card(text, sha, release, selected, table_counts, coverage_end, revision, comparison, pinned, namespace):
+def enrich_card(
+    text,
+    sha,
+    release,
+    selected,
+    table_counts,
+    coverage_end,
+    revision,
+    comparison,
+    pinned,
+    namespace,
+):
     """The enriched edition: peer facts only from this build's inputs (the pinned source manifest)."""
     pairs = {(m, d) for m, d, _ in selected}
     source_scope = scope_text(pairs)[0]
     rev_hint = revision if pinned else "<커밋 SHA>"
-    rev_note = (f"이 카드의 링크는 데이터 커밋 `{revision}`에 고정돼 있다(카드만 고친 다음 커밋도 같은 데이터다)." if pinned
-                else f'SHA는 데이터셋 페이지의 *Files and versions → History*에서 고르거나 '
-                     f'`HfApi().dataset_info("{namespace}/kapa-market-stats").sha`로 확인한다.')
-    values = dict(NS=namespace, SHA=sha, SHORT=sha[:12], RELEASE=release, SOURCE_SCOPE=source_scope,
-                  REVISION=revision, COMPARISON=comparison, END=coverage_end, REV_HINT=rev_hint, REV_NOTE=rev_note,
-                  ISSUES=ISSUES_URL,
-                  BASE=f"https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/")
-    files = (("sale", "monthly_gu_sale.csv"), ("rent", "monthly_gu_rent.csv"), ("coverage", "coverage.csv"))
-    configs = "".join(f"- config_name: {name}\n" + ("  default: true\n" if name == "sale" else "")
-                      + f"  data_files:\n  - split: train\n    path: {path}\n" for name, path in files)
-    front = ("---\nlanguage: [ko]\n" + LICENSE_METADATA + "\n"
-             + card_front_matter("서울 아파트 매매·전월세 월별 실거래 요약 (비공식)", sum(table_counts.values()))
-             + "configs:\n" + configs + "---\n")
-    text = _block(text, "---\nlanguage: [ko]\n", "# 서울 아파트 매매·전월세 월별 실거래 요약\n", front)
-    text = _block(text, "## 세 데이터 비교\n", "## 범위와 해석의 한계\n", _fill(MARKET_AUDIENCE, **values))
-    old_bullet = next(line for line in text.splitlines() if line.startswith("- **주간 아파트 가격지수는 토지 지가변동률이 아니다.**"))
+    rev_note = (
+        f"이 카드의 링크는 데이터 커밋 `{revision}`에 고정돼 있다(카드만 고친 다음 커밋도 같은 데이터다)."
+        if pinned
+        else f"SHA는 데이터셋 페이지의 *Files and versions → History*에서 고르거나 "
+        f'`HfApi().dataset_info("{namespace}/kapa-market-stats").sha`로 확인한다.'
+    )
+    values = dict(
+        NS=namespace,
+        SHA=sha,
+        SHORT=sha[:12],
+        RELEASE=release,
+        SOURCE_SCOPE=source_scope,
+        REVISION=revision,
+        COMPARISON=comparison,
+        END=coverage_end,
+        REV_HINT=rev_hint,
+        REV_NOTE=rev_note,
+        ISSUES=ISSUES_URL,
+        BASE=f"https://huggingface.co/datasets/{namespace}/kapa-market-stats/resolve/{revision}/",
+    )
+    files = (
+        ("sale", "monthly_gu_sale.csv"),
+        ("rent", "monthly_gu_rent.csv"),
+        ("coverage", "coverage.csv"),
+    )
+    configs = "".join(
+        f"- config_name: {name}\n"
+        + ("  default: true\n" if name == "sale" else "")
+        + f"  data_files:\n  - split: train\n    path: {path}\n"
+        for name, path in files
+    )
+    front = (
+        "---\nlanguage: [ko]\n"
+        + LICENSE_METADATA
+        + "\n"
+        + card_front_matter(
+            "서울 아파트 매매·전월세 월별 실거래 요약 (비공식)",
+            sum(table_counts.values()),
+        )
+        + "configs:\n"
+        + configs
+        + "---\n"
+    )
+    text = _block(
+        text,
+        "---\nlanguage: [ko]\n",
+        "# 서울 아파트 매매·전월세 월별 실거래 요약\n",
+        front,
+    )
+    text = _block(
+        text,
+        "## 세 데이터 비교\n",
+        "## 범위와 해석의 한계\n",
+        _fill(MARKET_AUDIENCE, **values),
+    )
+    old_bullet = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("- **주간 아파트 가격지수는 토지 지가변동률이 아니다.**")
+    )
     text = _once(text, old_bullet + "\n", MARKET_INDEX_BULLET + "\n")
-    text = _once(text, "## 실무에서 인용할 때\n", _fill(MARKET_DUCKDB, **values) + "## 실무에서 인용할 때\n")
-    text = _once(text, "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n",
-                 "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n" + _fill(MARKET_TIME_ADJUSTMENT, **values))
+    text = _once(
+        text,
+        "## 실무에서 인용할 때\n",
+        _fill(MARKET_DUCKDB, **values) + "## 실무에서 인용할 때\n",
+    )
+    text = _once(
+        text,
+        "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n",
+        "이것만으로 개별 물건의 가액을 결론 내리지 않는다.\n"
+        + _fill(MARKET_TIME_ADJUSTMENT, **values),
+    )
     return text + _fill(MARKET_TAIL, **values)
 
 
@@ -782,9 +1201,17 @@ def verify(sha, output, workers=1, card_data_revision=None, cache=None):
     """Rebuild from the same pinned inputs; never modify the supplied tree."""
     output = checked_path(output)
     require(output.is_dir(), "Expected an existing output directory")
-    with tempfile.TemporaryDirectory(prefix=".market-verify-", dir=output.parent) as temp:
+    with tempfile.TemporaryDirectory(
+        prefix=".market-verify-", dir=output.parent
+    ) as temp:
         expected = Path(temp) / "complete"
-        report = _build(sha, expected, workers, card_data_revision, original_card=read_existing_card(output),
-                        cache=cache)
+        report = _build(
+            sha,
+            expected,
+            workers,
+            card_data_revision,
+            original_card=read_existing_card(output),
+            cache=cache,
+        )
         verify_tree(expected, output)
     return report

@@ -35,6 +35,7 @@ def xml(name):
 def run(responses, **kwargs):
     calls = []
     waits = []
+
     def handler(request):
         calls.append(request)
         response = responses[min(len(calls) - 1, len(responses) - 1)]
@@ -43,9 +44,21 @@ def run(responses, **kwargs):
         if isinstance(response, bytes):
             return httpx.Response(200, content=response)
         return response
-    with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as client:
-        result = collect(Spec(), FakeSecret(), lawd_code="11110", deal_ymd="202510",
-                         run_id="test-run", client=client, page_size=1, sleep=waits.append, **kwargs)
+
+    with httpx.Client(
+        transport=httpx.MockTransport(handler), follow_redirects=True
+    ) as client:
+        result = collect(
+            Spec(),
+            FakeSecret(),
+            lawd_code="11110",
+            deal_ymd="202510",
+            run_id="test-run",
+            client=client,
+            page_size=1,
+            sleep=waits.append,
+            **kwargs,
+        )
     return result, calls, waits
 
 
@@ -74,12 +87,21 @@ def test_http_200_auth_error_not_retried(name):
     assert len(calls) == 1 and waits == []
 
 
-@pytest.mark.parametrize("second,warning", [
-    (xml("auth-error.xml"), "authentication_error"),
-    (xml("sale-page-1.xml"), "missing_or_duplicate_page"),
-    (xml("sale-page-2.xml").replace(b"<pageNo>2", b"<pageNo>3"), "missing_or_duplicate_page"),
-    (xml("sale-page-2.xml").replace(b"<totalCount>2", b"<totalCount>3"), "total_count_drift"),
-])
+@pytest.mark.parametrize(
+    "second,warning",
+    [
+        (xml("auth-error.xml"), "authentication_error"),
+        (xml("sale-page-1.xml"), "missing_or_duplicate_page"),
+        (
+            xml("sale-page-2.xml").replace(b"<pageNo>2", b"<pageNo>3"),
+            "missing_or_duplicate_page",
+        ),
+        (
+            xml("sale-page-2.xml").replace(b"<totalCount>2", b"<totalCount>3"),
+            "total_count_drift",
+        ),
+    ],
+)
 def test_partial(second, warning):
     result, _, _ = run([xml("sale-page-1.xml"), second])
     assert result.observation.status == "partial"
@@ -94,7 +116,9 @@ def test_page_budget():
 
 
 def test_retry_after_then_success():
-    result, calls, waits = run([httpx.Response(429, headers={"Retry-After": "2"}), xml("sale.xml")])
+    result, calls, waits = run(
+        [httpx.Response(429, headers={"Retry-After": "2"}), xml("sale.xml")]
+    )
     assert result.observation.status == "success"
     assert len(calls) == 2 and waits == [2]
 
@@ -111,9 +135,19 @@ def test_timeout_then_success():
     assert result.observation.status == "success" and len(calls) == 2
 
 
-@pytest.mark.parametrize("status,warning", [(302, "redirect_refused"), (401, "authentication_error"), (403, "authentication_error"), (400, "http_error")])
+@pytest.mark.parametrize(
+    "status,warning",
+    [
+        (302, "redirect_refused"),
+        (401, "authentication_error"),
+        (403, "authentication_error"),
+        (400, "http_error"),
+    ],
+)
 def test_http_failure(status, warning):
-    result, calls, _ = run([httpx.Response(status, headers={"Location": "https://example.invalid/"})])
+    result, calls, _ = run(
+        [httpx.Response(status, headers={"Location": "https://example.invalid/"})]
+    )
     assert len(calls) == 1
     assert result.observation.warnings == (warning,)
 
@@ -128,8 +162,11 @@ def test_oversized_response_and_cumulative_budget():
 
 def test_keys_never_persist_or_escape():
     from xml.sax.saxutils import escape
+
     echo = " ".join([KEY, quote(KEY, safe=""), quote_plus(KEY)])
-    payload = xml("sale.xml").replace(b"<aptDong>909", ("<aptDong>" + escape(echo)).encode())
+    payload = xml("sale.xml").replace(
+        b"<aptDong>909", ("<aptDong>" + escape(echo)).encode()
+    )
     result, _, _ = run([payload])
     for value in [KEY, quote(KEY, safe=""), quote_plus(KEY)]:
         assert value not in repr(result)
@@ -138,13 +175,29 @@ def test_keys_never_persist_or_escape():
     assert result.observation.warnings == ("transport_error",)
     for value in [KEY, quote(KEY, safe=""), quote_plus(KEY)]:
         assert value not in repr(result.observation.request) + repr(result)
-    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("network"))) as client:
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: pytest.fail("network"))
+    ) as client:
         with pytest.raises(CollectionError) as error:
-            collect(Spec(host=KEY), FakeSecret(), lawd_code="11110", deal_ymd="202510", run_id="x", client=client)
+            collect(
+                Spec(host=KEY),
+                FakeSecret(),
+                lawd_code="11110",
+                deal_ymd="202510",
+                run_id="x",
+                client=client,
+            )
         assert KEY not in str(error.value)
 
 
-@pytest.mark.parametrize("payload", [b"broken", b"<!DOCTYPE response [<!ENTITY x 'x'>]><response>&x;</response>", b"<response><header><resultCode>000</resultCode></header></response>"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"broken",
+        b"<!DOCTYPE response [<!ENTITY x 'x'>]><response>&x;</response>",
+        b"<response><header><resultCode>000</resultCode></header></response>",
+    ],
+)
 def test_invalid_xml_not_zero(payload):
     result, _, _ = run([payload])
     assert result.observation.status == "failure"
@@ -152,9 +205,9 @@ def test_invalid_xml_not_zero(payload):
 
 
 def test_identical_items_on_distinct_numbered_pages():
-    first = xml('sale-page-1.xml')
-    result, calls, _ = run([first, first.replace(b'<pageNo>1', b'<pageNo>2')])
-    assert result.observation.status == 'success'
+    first = xml("sale-page-1.xml")
+    result, calls, _ = run([first, first.replace(b"<pageNo>1", b"<pageNo>2")])
+    assert result.observation.status == "success"
     assert result.observation.count == 2
     assert result.pages[0].items == result.pages[1].items
     assert len(calls) == 2

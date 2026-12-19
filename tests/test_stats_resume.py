@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Offline interrupt/resume tests for the market stats build and the R-ONE collector."""
+
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -15,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from kapa_runtime.stats import market, rone_collect as c
+from kapa_runtime.storage.parquet import SCHEMAS
 
 from test_stats_rone import END, NOW, FixtureTransport
 
@@ -24,25 +26,32 @@ class Killed(BaseException):
 
 
 def tree(root: Path) -> dict[str, bytes]:
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 # --- market stats build -------------------------------------------------------------------
 
-SCHEMA = pa.schema([
-    ("contract_date", pa.date32()), ("lawd_code", pa.string()), ("asset_type", pa.string()),
-    ("transaction_type", pa.string()), ("observation_id", pa.string()),
-    ("price_krw", pa.int64()), ("area_m2", pa.decimal128(12, 4)), ("area_type", pa.string()),
-    ("cancellation_status", pa.string()), ("cancellation_date", pa.date32()),
-    ("deposit_krw", pa.int64()), ("monthly_rent_krw", pa.int64()),
-])
 
-
-def parquet(kind, district, rows):
-    base = dict(contract_date=date(2006, 1, 9), lawd_code=district, asset_type="apartment",
-                transaction_type=kind, observation_id="obs")
+def parquet(kind, district, observation_id, rows):
+    base = dict(
+        contract_date=date(2006, 1, 9),
+        lawd_code=district,
+        asset_type="apartment",
+        transaction_type=kind,
+        observation_id=observation_id,
+        source_price_unit="10k-KRW",
+    )
     buf = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist([base | row for row in rows], schema=SCHEMA), buf)
+    pq.write_table(
+        pa.Table.from_pylist(
+            [base | row for row in rows], schema=SCHEMAS["kapa-runtime-data/2"]
+        ),
+        buf,
+    )
     return buf.getvalue()
 
 
@@ -54,37 +63,86 @@ class FakeHub:
     def __init__(self):
         sale = dict(area_type="exclusive", area_m2=Decimal(50))
         specs = [
-            ("sale", "11110", [[sale | dict(price_krw=10_000_000), sale | dict(price_krw=30_000_000)],
-                               [dict(price_krw=20_000_000, cancellation_status="O")]]),
-            ("rent", "11110", [[dict(monthly_rent_krw=0, deposit_krw=50_000_000),
-                                dict(monthly_rent_krw=500_000, deposit_krw=1_000_000)]]),
+            (
+                "sale",
+                "11110",
+                [
+                    [
+                        sale | dict(price_krw=10_000_000),
+                        sale | dict(price_krw=30_000_000),
+                    ],
+                    [dict(price_krw=20_000_000, cancellation_status="O")],
+                ],
+            ),
+            (
+                "rent",
+                "11110",
+                [
+                    [
+                        dict(monthly_rent_krw=0, deposit_krw=50_000_000),
+                        dict(monthly_rent_krw=500_000, deposit_krw=1_000_000),
+                    ]
+                ],
+            ),
             ("sale", "11140", [[sale | dict(price_krw=70_000_000)]]),
             ("rent", "11140", [[dict(monthly_rent_krw=0, deposit_krw=90_000_000)]]),
         ]
         self.blobs, cells, partitions = {}, [], []
         for kind, district, files in specs:
-            cell = dict(deal_ymd="200601", lawd_code=district, service_id=f"molit-apartment-{kind}")
+            cell = dict(
+                deal_ymd="200601",
+                lawd_code=district,
+                service_id=f"molit-apartment-{kind}",
+            )
+            observation_id = f"obs-{district}-{kind}"
             refs = []
             for index, rows in enumerate(files, 1):
-                path = (f"data/observations/obs/asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
-                        f"contract_year=2006/contract_month=01/part-{index:05d}.parquet")
-                body = parquet(kind, district, rows)
+                path = (
+                    f"data/observations/{observation_id}/asset_type=apartment/transaction_type={kind}/lawd_code={district}/"
+                    f"contract_year=2006/contract_month=01/part-{index:05d}.parquet"
+                )
+                body = parquet(kind, district, observation_id, rows)
                 self.blobs[market.resolve_url(self.sha, path)] = body
-                refs.append(dict(path=path, rows=len(rows), sha256=hashlib.sha256(body).hexdigest()))
+                refs.append(
+                    dict(
+                        path=path,
+                        rows=len(rows),
+                        sha256=hashlib.sha256(body).hexdigest(),
+                    )
+                )
             cells.append(cell)
-            partitions.append(cell | dict(rows=sum(r["rows"] for r in refs), observation_id="obs",
-                                          status="success", schema="kapa-runtime-data/2", files=refs))
-        root = dict(schema_version="kapa-runtime-release/2", data_schema_version="kapa-runtime-data/2",
-                    release_id="fixture", coverage_shards=[], selected_partitions=partitions,
-                    coverage=dict(declared=cells, observed=cells, zero=[], not_collected=[], complete=True))
-        self.blobs[market.resolve_url(self.sha, "manifests/release.json")] = json.dumps(root).encode()
+            partitions.append(
+                cell
+                | dict(
+                    rows=sum(r["rows"] for r in refs),
+                    observation_id=observation_id,
+                    status="success",
+                    schema="kapa-runtime-data/2",
+                    files=refs,
+                )
+            )
+        root = dict(
+            schema_version="kapa-runtime-release/2",
+            data_schema_version="kapa-runtime-data/2",
+            release_id="fixture",
+            coverage_shards=[],
+            selected_partitions=partitions,
+            coverage=dict(
+                declared=cells, observed=cells, zero=[], not_collected=[], complete=True
+            ),
+        )
+        self.blobs[market.resolve_url(self.sha, "manifests/release.json")] = json.dumps(
+            root
+        ).encode()
         self.parquet_urls = sorted(u for u in self.blobs if u.endswith(".parquet"))
         self.requests: list[str] = []
         self.kill_at = None  # Kill on the Nth Parquet request (1-based).
 
     def open(self, url, timeout):
         self.requests.append(url)
-        if url.endswith(".parquet") and self.kill_at == sum(u.endswith(".parquet") for u in self.requests):
+        if url.endswith(".parquet") and self.kill_at == sum(
+            u.endswith(".parquet") for u in self.requests
+        ):
             raise Killed()
         return io.BytesIO(self.blobs[url])
 
@@ -127,7 +185,9 @@ def test_market_resume_after_kill_downloads_only_remaining_and_matches(work):
     with hub.patch():
         market.build(hub.sha, out, 1, cache=resumed)
     # Three completed downloads are reused; the killed one and the untouched one are fetched.
-    assert sorted(hub.parquet_requests()) == sorted(set(hub.parquet_urls) - set(fetched[:3]))
+    assert sorted(hub.parquet_requests()) == sorted(
+        set(hub.parquet_urls) - set(fetched[:3])
+    )
     assert resumed.downloads == 2
     assert tree(out) == expected
     assert not list(cache.root.rglob("*.partial"))
@@ -157,27 +217,63 @@ def test_market_corrupted_or_partial_cache_is_refetched(work):
     with hub.patch():
         market.build(hub.sha, work / "second", 1, cache=cache)
     refetched = hub.parquet_requests()
-    assert len(refetched) == 1 and hashlib.sha256(hub.blobs[refetched[0]]).hexdigest() == victim.stem
+    assert (
+        len(refetched) == 1
+        and hashlib.sha256(hub.blobs[refetched[0]]).hexdigest() == victim.stem
+    )
     assert tree(work / "second") == expected
     assert not stale.exists()
 
 
 def test_market_cli_config_enables_cache(work, capsys):
     from kapa_runtime.cli import main
+
     hub = FakeHub()
     expected = reference_build(hub, work)
     config = work / "runtime.json"
-    config.write_text(json.dumps({"workspace": ".", "data_root": "data"}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"workspace": ".", "data_root": "data"}), encoding="utf-8"
+    )
     with hub.patch():
-        assert main(["stats", "market-build", "--revision", hub.sha, "--output-dir", str(work / "a"),
-                     "--config", str(config)]) == 0
+        assert (
+            main(
+                [
+                    "stats",
+                    "market-build",
+                    "--revision",
+                    hub.sha,
+                    "--output-dir",
+                    str(work / "a"),
+                    "--config",
+                    str(config),
+                ]
+            )
+            == 0
+        )
         first = len(hub.parquet_requests())
-        assert main(["stats", "market-verify", "--revision", hub.sha, "--output-dir", str(work / "a"),
-                     "--config", str(config)]) == 0
+        assert (
+            main(
+                [
+                    "stats",
+                    "market-verify",
+                    "--revision",
+                    hub.sha,
+                    "--output-dir",
+                    str(work / "a"),
+                    "--config",
+                    str(config),
+                ]
+            )
+            == 0
+        )
     capsys.readouterr()
     assert first == len(hub.parquet_urls) and len(hub.parquet_requests()) == first
     assert tree(work / "a") == expected
-    assert list((work / "data" / "cache" / "stats-market" / "kapanet-dev--kapa-market-data").rglob("*.parquet"))
+    assert list(
+        (
+            work / "data" / "cache" / "stats-market" / "kapanet-dev--kapa-market-data"
+        ).rglob("*.parquet")
+    )
 
 
 # --- R-ONE collect --------------------------------------------------------------------------
@@ -191,6 +287,7 @@ def killer(fixture, at):
             fixture.calls.append(("killed", url))
             raise Killed()
         return fixture.get(url)
+
     return get
 
 
@@ -202,11 +299,17 @@ def reference_snapshot(work):
 
 
 def services(calls):
-    return [(path, q["STATBL_ID"], q.get("CLS_ID"), q["pIndex"]) for _, path, q in calls]
+    return [
+        (path, q["STATBL_ID"], q.get("CLS_ID"), q["pIndex"]) for _, path, q in calls
+    ]
 
 
-@pytest.mark.parametrize("kill_at, completed, incomplete", [(1, 0, 2), (4, 2, 2), (6, 5, 2), (10, 9, 1)])
-def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(work, kill_at, completed, incomplete):
+@pytest.mark.parametrize(
+    "kill_at, completed, incomplete", [(1, 0, 2), (4, 2, 2), (6, 5, 2), (10, 9, 1)]
+)
+def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(
+    work, kill_at, completed, incomplete
+):
     expected = reference_snapshot(work)
     raw = work / "raw"
     first = FixtureTransport()
@@ -220,7 +323,9 @@ def test_rone_resume_calls_only_remaining_units_and_is_byte_identical(work, kill
     want = metas + [call for call in full[completed:] if call[0] != c.META]
     assert c.collect(raw, END, second.collector(), LATER) == len(want)
     assert services(second.calls) == want
-    assert tree(raw) == expected  # observed_at comes from the interrupted run's journal.
+    assert (
+        tree(raw) == expected
+    )  # observed_at comes from the interrupted run's journal.
     assert not (work / ".raw.partial").exists()
 
 
@@ -240,11 +345,15 @@ def test_rone_corrupted_checkpoint_is_refetched(work):
     page = work / ".raw.partial" / "pages" / f"{sale}-series1-001.json"
     page.write_bytes(page.read_bytes().replace(b"2026-", b"2025-", 1))
     second = FixtureTransport()
-    assert c.collect(raw, END, second.collector(), LATER) == 8  # 2 metadata + series1 again + 5 remaining
+    assert (
+        c.collect(raw, END, second.collector(), LATER) == 8
+    )  # 2 metadata + series1 again + 5 remaining
     called = services(second.calls)
     assert [x[0] for x in called[:2]] == [c.META, c.META]
     assert called[2] == (c.DATA, sale, "1", "1")
-    assert not any(x[1] == sale and x[2] is None for x in called if x[0] == c.DATA)  # Discovery replayed.
+    assert not any(
+        x[1] == sale and x[2] is None for x in called if x[0] == c.DATA
+    )  # Discovery replayed.
     assert tree(raw) == expected
     # A complete table's replayed metadata that was damaged is fetched again, unchanged.
     raw2 = work / "raw2"
@@ -265,7 +374,10 @@ class RejectingDiscovery(FixtureTransport):
     def get(self, url):
         payload = super().get(url)
         if "SttsApiTblData.do" in url and "CLS_ID" not in url:
-            payload = payload.replace(json.dumps({"CLS_NM": "서울"})[1:-1], json.dumps({"CLS_NM": "서울x"})[1:-1])
+            payload = payload.replace(
+                json.dumps({"CLS_NM": "서울"})[1:-1],
+                json.dumps({"CLS_NM": "서울x"})[1:-1],
+            )
         return payload
 
 
@@ -278,7 +390,9 @@ def test_rone_rejected_discovery_is_not_checkpointed(work):
     assert len(bad.calls) == 4
     journal = json.loads((work / ".raw.partial" / "journal.json").read_bytes())
     assert sorted(journal["units"]) == sorted(f"{t}-meta" for t in c.TABLES)
-    fixed = FixtureTransport()  # The provider corrected its data: resuming must ask again.
+    fixed = (
+        FixtureTransport()
+    )  # The provider corrected its data: resuming must ask again.
     assert c.collect(raw, END, fixed.collector(), LATER) == 10
     assert sum(x[0] == c.DATA and x[2] is None for x in services(fixed.calls)) == 4
     assert tree(raw) == expected
@@ -298,17 +412,24 @@ def test_rone_rebased_table_restarts_its_snapshot_on_resume(work):
     raw = work / "raw"
     first = FixtureTransport()
     with pytest.raises(Killed):
-        c.collect(raw, END, first.collector(killer(first, 6)), NOW)  # Old basis: table 1 half done.
+        c.collect(
+            raw, END, first.collector(killer(first, 6)), NOW
+        )  # Old basis: table 1 half done.
     # Killed again right after the new table-1 metadata was journaled.
     second = Rebased()
     with pytest.raises(Killed):
         c.collect(raw, END, second.collector(killer(second, 2)), LATER)
     journal = json.loads((work / ".raw.partial" / "journal.json").read_bytes())
     sale = next(iter(c.TABLES))
-    assert not any(name.startswith(sale) and not name.endswith("-meta") for name in journal["units"])
+    assert not any(
+        name.startswith(sale) and not name.endswith("-meta")
+        for name in journal["units"]
+    )
     third = Rebased()
     assert c.collect(raw, END, third.collector(), LATER) == 10
-    assert tree(raw) == expected  # No old-basis page survives next to new-basis metadata.
+    assert (
+        tree(raw) == expected
+    )  # No old-basis page survives next to new-basis metadata.
 
 
 def test_rone_resume_with_different_parameters_stops_without_calls(work):
@@ -320,7 +441,9 @@ def test_rone_resume_with_different_parameters_stops_without_calls(work):
     other = FixtureTransport(end="202648")
     with pytest.raises(c.Invalid, match="parameters differ"):
         c.collect(raw, "202648", other.collector(), LATER)
-    assert other.calls == [] and tree(work / ".raw.partial") == before and not raw.exists()
+    assert (
+        other.calls == [] and tree(work / ".raw.partial") == before and not raw.exists()
+    )
     journal = work / ".raw.partial" / "journal.json"
     doc = json.loads(journal.read_bytes())
     doc["scope"]["page_size"] = 50
@@ -338,7 +461,9 @@ def test_rone_unrecognized_partial_dir_and_complete_target_stop(work):
     with pytest.raises(c.Invalid, match="Unrecognized files"):
         c.collect(raw, END, fixture.collector(), NOW)
     assert fixture.calls == []
-    (work / ".raw.partial" / "stray.json").unlink()  # An empty dir (kill before the journal) is adopted.
+    (
+        work / ".raw.partial" / "stray.json"
+    ).unlink()  # An empty dir (kill before the journal) is adopted.
     assert c.collect(raw, END, fixture.collector(), NOW) == 10
     with pytest.raises(c.Invalid, match="must be new"):
         c.collect(raw, END, FixtureTransport().collector(), NOW)
@@ -352,13 +477,17 @@ def test_rone_pre_journal_crash_state_starts_fresh(work, state):
     if "pages" in state:
         (partial / "pages").mkdir()
     if "temp" in state:
-        (partial / ".journal.json.abc123.tmp").write_bytes(b'{"scope": tru')  # Torn journal write.
+        (partial / ".journal.json.abc123.tmp").write_bytes(
+            b'{"scope": tru'
+        )  # Torn journal write.
     fixture = FixtureTransport()
     assert c.collect(work / "raw", END, fixture.collector(), NOW) == 10
     assert tree(work / "raw") == expected and not partial.exists()
 
 
-@pytest.mark.parametrize("stray", ["pages/T-meta-001.json", "notes.txt", ".journal.json.tmp"])
+@pytest.mark.parametrize(
+    "stray", ["pages/T-meta-001.json", "notes.txt", ".journal.json.tmp"]
+)
 def test_rone_pre_journal_unexpected_entry_stops(work, stray):
     partial = work / ".raw.partial"
     (partial / "pages").mkdir(parents=True)
@@ -379,7 +508,11 @@ class UnstableDiscovery(FixtureTransport):
 
     def get(self, url):
         payload = super().get(url)
-        if "SttsApiTblData.do" in url and "CLS_ID" not in url and f"STATBL_ID={next(iter(c.TABLES))}" in url:
+        if (
+            "SttsApiTblData.do" in url
+            and "CLS_ID" not in url
+            and f"STATBL_ID={next(iter(c.TABLES))}" in url
+        ):
             self.attempts += "pIndex=1" in url.split("&")
             if self.attempts <= self.bad and "pIndex=2" in url.split("&"):
                 doc = json.loads(payload)
@@ -393,7 +526,9 @@ class UnstableDiscovery(FixtureTransport):
 def test_rone_weekly_unstable_pages_are_refetched_and_output_unchanged(work):
     expected = reference_snapshot(work)
     flaky = UnstableDiscovery()
-    assert c.collect(work / "raw", END, flaky.collector(), NOW) == 12  # one whole-unit retry (2 pages)
+    assert (
+        c.collect(work / "raw", END, flaky.collector(), NOW) == 12
+    )  # one whole-unit retry (2 pages)
     assert tree(work / "raw") == expected
 
 

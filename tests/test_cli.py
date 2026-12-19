@@ -23,14 +23,20 @@ def test_diagnose_only_synthetic_config(tmp_path, monkeypatch, capsys):
     assert "TESTKEY" not in output
     parsed = json.loads(output)
     assert {item["alias"] for item in parsed["credentials"]} == set(ENV_NAMES)
-    assert all(item["source"] == "env" and item["status"] == "ok" for item in parsed["credentials"])
+    assert all(
+        item["source"] == "env" and item["status"] == "ok"
+        for item in parsed["credentials"]
+    )
 
 
 def test_diagnose_failures(tmp_path, capsys):
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
     assert main(["diagnose", "--config", str(config)]) == 1
-    assert all(item["source"] == "missing" for item in json.loads(capsys.readouterr().out)["credentials"])
+    assert all(
+        item["source"] == "missing"
+        for item in json.loads(capsys.readouterr().out)["credentials"]
+    )
     assert main(["diagnose"]) == 2
     assert json.loads(capsys.readouterr().out)["error_code"] == "configuration_error"
 
@@ -45,43 +51,97 @@ def test_required_arguments(name, capsys):
 
 def test_collect_requires_release_id_before_dispatch(monkeypatch, capsys):
     from kapa_runtime import pipeline
-    monkeypatch.setattr(pipeline, 'collect', lambda *a, **k: pytest.fail('dispatched invalid usage'))
+
+    monkeypatch.setattr(
+        pipeline, "collect", lambda *a, **k: pytest.fail("dispatched invalid usage")
+    )
     with pytest.raises(SystemExit) as caught:
-        main(['collect', '--service', 'molit-apartment-sale', '--lawd-code', '11110', '--deal-ymd', '202510'])
+        main(
+            [
+                "collect",
+                "--service",
+                "molit-apartment-sale",
+                "--lawd-code",
+                "11110",
+                "--deal-ymd",
+                "202510",
+            ]
+        )
     assert caught.value.code == 2
     output = capsys.readouterr()
-    assert '--release-id' in output.err and 'required' in output.err
-    assert output.out == ''
+    assert "--release-id" in output.err and "required" in output.err
+    assert output.out == ""
 
 
 def test_collect_and_query_dispatch(tmp_path, monkeypatch, capsys):
     from kapa_runtime import pipeline
+
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
     captured = {}
+
     def collect(settings, **kwargs):
         captured.update(kwargs)
         return {"release_id": "r1", "state": "collecting"}
+
     monkeypatch.setattr(pipeline, "collect", collect)
-    assert main(["collect", "--config", str(config), "--service", "molit-apartment-sale",
-                 "--lawd-code", "11110", "--deal-ymd", "202510", "--release-id", "r1"]) == 0
+    assert (
+        main(
+            [
+                "collect",
+                "--config",
+                str(config),
+                "--service",
+                "molit-apartment-sale",
+                "--lawd-code",
+                "11110",
+                "--deal-ymd",
+                "202510",
+                "--release-id",
+                "r1",
+            ]
+        )
+        == 0
+    )
     assert json.loads(capsys.readouterr().out)["state"] == "collecting"
     assert captured["lawd_code"] == "11110"
+
     def query(settings, **kwargs):
         assert kwargs["filters"]["price_krw_min"] == 10000
         assert kwargs["cursor"] == "portable-cursor"
         return {"rows": [], "total": 0}
+
     monkeypatch.setattr(pipeline, "query", query)
-    assert main(["query", "--config", str(config), "--lawd-code", "11110", "--price-krw-min", "10000", "--cursor", "portable-cursor"]) == 0
+    assert (
+        main(
+            [
+                "query",
+                "--config",
+                str(config),
+                "--lawd-code",
+                "11110",
+                "--price-krw-min",
+                "10000",
+                "--cursor",
+                "portable-cursor",
+            ]
+        )
+        == 0
+    )
     assert json.loads(capsys.readouterr().out)["total"] == 0
 
 
 def test_exception_text_never_printed(tmp_path, monkeypatch, capsys):
     from kapa_runtime import pipeline
+
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
+
     def fail(*a, **k):
-        raise ValueError("TESTKEY-not-real https://example.invalid/?key=TESTKEY-not-real")
+        raise ValueError(
+            "TESTKEY-not-real https://example.invalid/?key=TESTKEY-not-real"
+        )
+
     monkeypatch.setattr(pipeline, "build", fail)
     assert main(["build", "--config", str(config), "--release-id", "r1"]) == 1
     output = capsys.readouterr().out
@@ -92,33 +152,44 @@ def test_exception_text_never_printed(tmp_path, monkeypatch, capsys):
 def test_stdout_is_utf8_even_with_legacy_console(tmp_path, monkeypatch):
     import io
     from kapa_runtime import cli, pipeline
+
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
     raw = io.BytesIO()
     stream = io.TextIOWrapper(raw, encoding="cp1252")
     monkeypatch.setattr(cli.sys, "stdout", stream)
-    monkeypatch.setattr(pipeline, "query", lambda *a, **k: {"rows": [{"building_name": "한글아파트"}]})
+    monkeypatch.setattr(
+        pipeline, "query", lambda *a, **k: {"rows": [{"building_name": "한글아파트"}]}
+    )
     assert main(["query", "--config", str(config), "--lawd-code", "11110"]) == 0
     stream.flush()
     payload = raw.getvalue()
     assert stream.encoding == "utf-8"
     assert "한글아파트".encode("utf-8") in payload
     assert b"\\\\u" not in payload
-    assert json.loads(payload.decode("utf-8"))["rows"][0]["building_name"] == "한글아파트"
+    assert (
+        json.loads(payload.decode("utf-8"))["rows"][0]["building_name"] == "한글아파트"
+    )
     stream.detach()
 
 
 def test_publish_failure_reason_is_safe(tmp_path, monkeypatch, capsys):
     from kapa_runtime import pipeline
     from kapa_runtime.releases.hf import PublishError
+
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
+
     def fail(*args, **kwargs):
         raise PublishError("safe failure", reason="hub_metadata_invalid") from None
+
     monkeypatch.setattr(pipeline, "publish", fail)
     assert main(["publish", "--config", str(config), "--release-id", "r1"]) == 1
     assert json.loads(capsys.readouterr().out) == {
-        "status": "error", "error_code": "publish_error", "reason": "hub_metadata_invalid"}
+        "status": "error",
+        "error_code": "publish_error",
+        "reason": "hub_metadata_invalid",
+    }
 
 
 def test_requires_command():
@@ -151,8 +222,11 @@ def test_publish_fake_api_stdout_is_exactly_one_json(tmp_path, monkeypatch, caps
     class NoisyApi(FakeHfApi):
         def create_commit(self, *args, **kwargs):
             import logging
+
             print("synthetic library output")
-            logging.getLogger("huggingface_hub.file_download").warning("synthetic Hub log")
+            logging.getLogger("huggingface_hub.file_download").warning(
+                "synthetic Hub log"
+            )
             assert are_progress_bars_disabled()
             assert constants.HF_HUB_DISABLE_SYMLINKS_WARNING
             assert os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] == "1"
@@ -160,18 +234,35 @@ def test_publish_fake_api_stdout_is_exactly_one_json(tmp_path, monkeypatch, caps
             return super().create_commit(*args, **kwargs)
 
     from importlib import import_module
-    monkeypatch.setattr(import_module("huggingface_hub.utils.tqdm"), "HF_HUB_DISABLE_PROGRESS_BARS", False)
+
+    monkeypatch.setattr(
+        import_module("huggingface_hub.utils.tqdm"),
+        "HF_HUB_DISABLE_PROGRESS_BARS",
+        False,
+    )
     monkeypatch.setenv("HF_HUB_DISABLE_PROGRESS_BARS", "0")
     config = tmp_path / "runtime.json"
     config.write_text('{"workspace":"."}')
     (tmp_path / "data.json").write_bytes(b"{}")
+
     def publish(settings, **kwargs):
-        publisher = _HubWriter(NoisyApi(), "owner", "data", role="market",
-            secret_values=lambda: [Secret("TESTKEY-fake")])
-        return {"state": "published", "commit_sha": publisher.upload_candidate(tmp_path, ["data.json"])}
+        publisher = _HubWriter(
+            NoisyApi(),
+            "owner",
+            "data",
+            role="market",
+            secret_values=lambda: [Secret("TESTKEY-fake")],
+        )
+        return {
+            "state": "published",
+            "commit_sha": publisher.upload_candidate(tmp_path, ["data.json"]),
+        }
+
     monkeypatch.setattr(pipeline, "publish", publish)
     assert main(["publish", "--config", str(config), "--release-id", "r1"]) == 0
     captured = capsys.readouterr()
-    assert captured.out == json.dumps({"state": "published", "commit_sha": "b" * 40}) + chr(10)
+    assert captured.out == json.dumps(
+        {"state": "published", "commit_sha": "b" * 40}
+    ) + chr(10)
     assert "synthetic library output" in captured.err
     assert "synthetic Hub log" in captured.err

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Lexical, root-first no-link checks; never resolve a path before inspection."""
+
 from pathlib import Path
 import os
 import stat
@@ -26,13 +27,15 @@ def checked_path(path: Path, *, allow_missing: bool = False):
             if allow_missing:
                 continue
             raise
-        if (stat.S_ISLNK(info.st_mode)
-                or getattr(info, 'st_file_attributes', 0)
-                   & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
-                or getattr(info, 'st_reparse_tag', 0)
-                or getattr(os.path, 'isjunction', lambda _: False)(component)
-                or component.is_symlink()):
-            raise ValueError('linked or reparse paths are forbidden')
+        if (
+            stat.S_ISLNK(info.st_mode)
+            or getattr(info, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+            or getattr(info, "st_reparse_tag", 0)
+            or getattr(os.path, "isjunction", lambda _: False)(component)
+            or component.is_symlink()
+        ):
+            raise ValueError("linked or reparse paths are forbidden")
         if component == path:
             leaf = info
     return leaf
