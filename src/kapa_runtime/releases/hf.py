@@ -2499,6 +2499,10 @@ class _HubWriter:
             from .layout_s import inventory as s_inventory
 
             self._prefetch_metadata(commit_sha, [r["path"] for r in s_inventory(m)])
+        elif bound:
+            # Batch pinned v2 shard preflights before resolving their contents.
+            # Missing entries still require the normal per-path preflight.
+            self._prefetch_metadata(commit_sha, bound)
         try:
             selected = resolve_snapshot_inventory(m, load)
             selected = selected + [
@@ -2587,7 +2591,9 @@ class _HubWriter:
         }
         sample_candidates.update(retained)
         self._prefetch_metadata(
-            commit_sha, [entry["path"] for entry in selected] + list(retained)
+            commit_sha,
+            [entry["path"] for entry in selected] + list(retained),
+            keep=bool(bound) and not is_s,
         )
         # Paths the batch left out still use a fallback LFS proof when read, so
         # they must stay eligible for the forced samples (ADR-0017).

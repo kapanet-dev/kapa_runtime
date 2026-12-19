@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 import json
+from unittest.mock import Mock
 
 import pytest
 from huggingface_hub import CommitOperationAdd
@@ -110,8 +111,9 @@ def publication(setup, monkeypatch, request):
             renderer.setattr(
                 a,
                 "_dataset_card",
-                lambda *args,
-                **kwargs: "# Cumulative market observations\n\nFrozen historical card fixture.\n",
+                lambda *args, **kwargs: (
+                    "# Cumulative market observations\n\nFrozen historical card fixture.\n"
+                ),
             )
         result = a.collect_batch(settings, job_id="B", client=http, clock=lambda: NOW)
     assert result["state"] == "validated", result
@@ -1001,10 +1003,45 @@ def test_v2_shard_receipt_reused_even_when_other_files_missing(publication):
     manifest["hugging_face_revisions"] = [
         dict(repo_id=writer.repo_id, commit_sha=revision)
     ]
+    api.get_paths_info = Mock(wraps=api.get_paths_info)
     report = writer.verify(revision, manifest, settings.cache_dir / "shard")
+    assert sum(path in call.args[1] for call in api.get_paths_info.call_args_list) == 1
     assert not report.passed
     assert path in report.checked_files
     assert api.downloads.count((writer.repo_id, revision, path)) == 1
+
+
+def test_v2_batches_shard_metadata_but_rejects_duplicate_ownership(publication):
+    from test_manifest_v2 import sharded
+
+    settings, api = publication
+    writer = a.p._publisher(settings, api)
+    manifest, payload = sharded()
+    files = {}
+    for body in (payload, payload + b" "):
+        digest = hashlib.sha256(body).hexdigest()
+        files[f"manifests/coverage/{digest}.json"] = body
+    manifest["coverage_shards"] = [
+        dict(path=name, sha256=hashlib.sha256(body).hexdigest(), entries=6)
+        for name, body in sorted(files.items())
+    ]
+    api.create_commit(
+        writer.repo_id,
+        operations=[
+            CommitOperationAdd(path_in_repo=name, path_or_fileobj=body)
+            for name, body in files.items()
+        ],
+    )
+    revision = api.repos[writer.repo_id]["sha"]
+    manifest["hugging_face_revisions"] = [
+        dict(repo_id=writer.repo_id, commit_sha=revision)
+    ]
+    api.get_paths_info = Mock(wraps=api.get_paths_info)
+    report = writer.verify(revision, manifest, settings.cache_dir / "duplicate")
+    assert report.errors == ("snapshot_resolution_failed",)
+    assert all((writer.repo_id, revision, name) in api.downloads for name in files)
+    assert api.get_paths_info.call_count == 1
+    assert api.get_paths_info.call_args.args[1] == sorted(files)
 
 
 def test_snapshot_payloads_reuse_only_current_verified_shard(tmp_path, monkeypatch):
