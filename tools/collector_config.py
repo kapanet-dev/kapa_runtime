@@ -17,6 +17,7 @@ def main():
             "hugging_face": "KAPA_HF_TOKEN",
         },
         "hf_namespace": "kapanet-dev",
+        "market_card_edition": 2,
         "hf_repos": {
             "state": {
                 "name": os.environ.get("KAPA_STATE_REPO") or "kapa-runtime-state",
