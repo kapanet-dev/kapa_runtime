@@ -499,7 +499,7 @@ def test_multi_pair_build(setup, monkeypatch):
 
 
 def test_terms_contact_does_not_block_build_or_publication_spool(setup):
-    from kapa_runtime.releases.batch import _entries
+    from kapa_runtime.releases.batch import _snapshot_payloads
     from kapa_runtime.releases.hf import _HubWriter
     from kapa_runtime.releases.manifest import dumps_manifest
     from kapa_runtime.releases.spool import Spool, inventory_digest
@@ -528,10 +528,7 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
 
     # Exercise the local publication handoff and scans without running a Hub operation.
     snapshot = settings.snapshots_dir / "contact-terms"
-    payloads = {
-        f["path"]: (snapshot / f["path"]).read_bytes()
-        for f in _entries(manifest, snapshot)
-    }
+    payloads = _snapshot_payloads(manifest, snapshot)
     payloads["manifests/release.json"] = dumps_manifest(manifest).encode("utf-8")
     writer = _HubWriter(
         object(),

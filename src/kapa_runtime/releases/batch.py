@@ -20,7 +20,6 @@ from .manifest import (
     dumps_manifest,
     historical_hf_revision,
     manifest_digest,
-    relative_path,
 )
 from .manifest_v2 import resolve_snapshot, resolve_snapshot_inventory
 from .snapshot import check_parent
@@ -436,14 +435,28 @@ def _commit_body(
     raise PublishError("Commit unresolved")
 
 
-def _entries(manifest, root):
-    entries = resolve_snapshot_inventory(
-        manifest, lambda name: (root / relative_path(name)).read_bytes()
-    )
-    return entries + [
-        dict(path=r["path"], sha256=r["sha256"], rows=0)
-        for r in manifest.get("coverage_shards", [])
-    ]
+def _snapshot_payloads(manifest, root):
+    from ..accumulation import _load
+    from .manifest_v2 import MAX_METADATA_BYTES
+
+    # Bound raw bytes retained alongside decoded coverage to one shard budget.
+    shards = {}
+    remaining = MAX_METADATA_BYTES
+
+    def load_shard(name):
+        nonlocal remaining
+        value = _load(root, name)
+        if len(value) <= remaining:
+            shards[name] = value
+            remaining -= len(value)
+        return value
+
+    entries = resolve_snapshot_inventory(manifest, load_shard)
+    payloads = {f["path"]: _load(root, f["path"]) for f in entries}
+    for ref in manifest.get("coverage_shards", []):
+        name = ref["path"]
+        payloads[name] = shards[name] if name in shards else _load(root, name)
+    return payloads
 
 
 def _envelope(manifest, repo, sha, candidate_hash, staging=None):
@@ -1020,7 +1033,7 @@ def publish_batch(
             retained = p._promotion_retained_files(
                 settings, store, staging.repo_id, public.repo_id
             )
-            payloads = {f["path"]: a._load(root, f["path"]) for f in _entries(m, root)}
+            payloads = _snapshot_payloads(m, root)
             payloads["manifests/release.json"] = dumps_manifest(m).encode()
             for entry in retained:
                 if entry["path"] in payloads:

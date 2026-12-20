@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 import json
+from unittest.mock import Mock
 
 import pytest
 from huggingface_hub import CommitOperationAdd
@@ -110,8 +111,9 @@ def publication(setup, monkeypatch, request):
             renderer.setattr(
                 a,
                 "_dataset_card",
-                lambda *args,
-                **kwargs: "# Cumulative market observations\n\nFrozen historical card fixture.\n",
+                lambda *args, **kwargs: (
+                    "# Cumulative market observations\n\nFrozen historical card fixture.\n"
+                ),
             )
         result = a.collect_batch(settings, job_id="B", client=http, clock=lambda: NOW)
     assert result["state"] == "validated", result
@@ -1001,7 +1003,96 @@ def test_v2_shard_receipt_reused_even_when_other_files_missing(publication):
     manifest["hugging_face_revisions"] = [
         dict(repo_id=writer.repo_id, commit_sha=revision)
     ]
+    api.get_paths_info = Mock(wraps=api.get_paths_info)
     report = writer.verify(revision, manifest, settings.cache_dir / "shard")
+    assert sum(path in call.args[1] for call in api.get_paths_info.call_args_list) == 1
     assert not report.passed
     assert path in report.checked_files
     assert api.downloads.count((writer.repo_id, revision, path)) == 1
+
+
+def test_v2_batches_shard_metadata_but_rejects_duplicate_ownership(publication):
+    from test_manifest_v2 import sharded
+
+    settings, api = publication
+    writer = a.p._publisher(settings, api)
+    manifest, payload = sharded()
+    files = {}
+    for body in (payload, payload + b" "):
+        digest = hashlib.sha256(body).hexdigest()
+        files[f"manifests/coverage/{digest}.json"] = body
+    manifest["coverage_shards"] = [
+        dict(path=name, sha256=hashlib.sha256(body).hexdigest(), entries=6)
+        for name, body in sorted(files.items())
+    ]
+    api.create_commit(
+        writer.repo_id,
+        operations=[
+            CommitOperationAdd(path_in_repo=name, path_or_fileobj=body)
+            for name, body in files.items()
+        ],
+    )
+    revision = api.repos[writer.repo_id]["sha"]
+    manifest["hugging_face_revisions"] = [
+        dict(repo_id=writer.repo_id, commit_sha=revision)
+    ]
+    api.get_paths_info = Mock(wraps=api.get_paths_info)
+    report = writer.verify(revision, manifest, settings.cache_dir / "duplicate")
+    assert report.errors == ("snapshot_resolution_failed",)
+    assert all((writer.repo_id, revision, name) in api.downloads for name in files)
+    assert api.get_paths_info.call_count == 1
+    assert api.get_paths_info.call_args.args[1] == sorted(files)
+
+
+def test_snapshot_payloads_reuse_only_current_verified_shard(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from kapa_runtime.releases.batch import _snapshot_payloads
+    from kapa_runtime.releases.manifest import ManifestError
+    from test_manifest_v2 import sharded
+
+    manifest, payload = sharded()
+    name = manifest["coverage_shards"][0]["path"]
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
+    reads = []
+    original = Path.read_bytes
+
+    def read(file):
+        if file == path:
+            reads.append(file)
+            return original(file)
+        return b"data"
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    assert _snapshot_payloads(manifest, tmp_path)[name] == payload
+    assert reads == [path]
+    path.write_bytes(payload + b" ")
+    with pytest.raises(ManifestError, match="Shard digest mismatch"):
+        _snapshot_payloads(manifest, tmp_path)
+
+
+def test_snapshot_shard_budget_falls_back_to_checked_load(tmp_path, monkeypatch):
+    from kapa_runtime.releases import batch, manifest_v2
+
+    manifest = {"coverage_shards": [{"path": "one"}, {"path": "two"}]}
+    reads = []
+
+    def load(root, name):
+        reads.append(name)
+        return name.encode()
+
+    def resolve(m, loader):
+        for ref in m["coverage_shards"]:
+            loader(ref["path"])
+        return []
+
+    monkeypatch.setattr(manifest_v2, "MAX_METADATA_BYTES", 3)
+    monkeypatch.setattr(batch, "resolve_snapshot_inventory", resolve)
+    monkeypatch.setattr(a, "_load", load)
+    assert batch._snapshot_payloads(manifest, tmp_path) == {
+        "one": b"one",
+        "two": b"two",
+    }
+    assert reads == ["one", "two", "two"]
