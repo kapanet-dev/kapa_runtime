@@ -44,3 +44,15 @@ def test_invalid_limit_before_config(monkeypatch, flag, value):
     with pytest.raises(SystemExit) as error:
         cli.main(["daily-run", flag, value])
     assert error.value.code == 2
+
+
+def test_budget_overflow_before_config(monkeypatch):
+    monkeypatch.setattr(cli.RuntimeSettings, "load", lambda *a: pytest.fail("config"))
+    with pytest.raises(SystemExit) as error:
+        cli.main(["daily-run", "--budget-seconds", "9" * 310])
+    assert error.value.code == 2
+
+
+def test_budget_overflow_before_timer():
+    with pytest.raises(ValueError, match="invalid collection budget"):
+        daily._pair_gate(10**309, None, lambda: pytest.fail("timer"))
