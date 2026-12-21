@@ -26,5 +26,6 @@
 | 0015 | [Prove unchanged files of a fresh S commit from parent evidence](0015-parent-proven-unchanged-files.md) |
 | 0016 | [Reuse one invocation's delta plan, logical proof and pinned metadata; fetch-only parallel downloads](0016-invocation-plan-and-proof-reuse.md) |
 | 0017 | [Integrity review: repair commits never adopt on damaged-parent evidence; varied samples; remote byte audit](0017-integrity-review-repair-evidence.md) |
+| 0018 | [다중 사용자와 공간 분석 전환 판단 (M7 제안)](0018-multi-user-spatial.md) |
 
-근거는 저장소 코드·RUNBOOK·AGENTS·Git 이력과 2026-11-10 세션/구조 검토 및 PR #1 검토 기록, 2026-11-11 사용자 결정에 한정한다. 외부 오케스트레이터 기록은 출처 이름만 남기고 필요한 결론을 각 ADR에 담았으므로 읽기 위해 별도 workspace가 필요하지 않다. 대안과 재검토 조건은 현재 결정을 설명하는 기록이며 미래 기능의 구현 약속이 아니다.
+ADR-0018은 Runtime #35의 검토 기준을 제안한다. 초기 결정의 근거는 저장소 코드·RUNBOOK·AGENTS·Git 이력과 2026-11-10 세션/구조 검토 및 PR #1 검토 기록, 2026-11-11 사용자 결정에 한정한다. 외부 오케스트레이터 기록은 출처 이름만 남기고 필요한 결론을 각 ADR에 담았으므로 읽기 위해 별도 workspace가 필요하지 않다. 대안과 재검토 조건은 현재 결정을 설명하는 기록이며 미래 기능의 구현 약속이 아니다.
