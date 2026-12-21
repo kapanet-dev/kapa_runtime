@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Separate local venv for tools/build_standard_points.py only; not part of uv.lock.
-pyshp==3.1.14
+pyshp==3.2.0
 shapely==2.2.0
 pyproj==3.8.0
 pyarrow==23.0.1
