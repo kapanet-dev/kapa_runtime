@@ -199,6 +199,9 @@ class PipelineTests(unittest.TestCase):
             ("A10", "N", 5, 0),
             ("A11", "N", 8, 2),
         ]
+        # Pyshp 3.2 appends to existing files. Each case needs a fresh schema.
+        for suffix in (".shp", ".shx", ".dbf"):
+            self.shp.with_suffix(suffix).unlink(missing_ok=True)
         with shapefile.Writer(
             str(self.shp), shapeType=shapefile.POLYGON, encoding="cp949"
         ) as w:
@@ -542,6 +545,9 @@ class PipelineTests(unittest.TestCase):
         self.write_spatial([spatial(1)])
         data = bytearray(self.dbf.read_bytes())
         data[4:8] = (2).to_bytes(4, "little")
+        # Keep the DBF valid so pyshp reaches the SHP/DBF count check.
+        start, size = unpack_from("<HH", data, 8)
+        data[start + size : start + size] = data[start : start + size]
         self.dbf.write_bytes(data)
         with self.assertRaisesRegex(ValueError, "record counts differ"):
             self.run_tool()
