@@ -57,7 +57,7 @@ def test_env_path_and_explicit_override(tmp_path, monkeypatch):
         '{"workspace":".","hf_repos":{"market":null}}',
         '{"workspace":42}',
         '{"workspace":".","market_card_edition":true}',
-        '{"workspace":".","market_card_edition":3}',
+        '{"workspace":".","market_card_edition":4}',
     ],
 )
 def test_bad_configs_are_sanitized(tmp_path, body):

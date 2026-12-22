@@ -73,7 +73,7 @@ class RuntimeSettings:
             raise ConfigurationError("state repository must be private")
         if type(
             self.market_card_edition
-        ) is not int or self.market_card_edition not in (1, 2):
+        ) is not int or self.market_card_edition not in (1, 2, 3):
             raise ConfigurationError("invalid market card edition")
         if type(self.exclude_parent_city_aggregates) is not bool:
             raise ConfigurationError("invalid city aggregate policy")

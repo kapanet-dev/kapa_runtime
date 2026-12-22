@@ -900,8 +900,8 @@ def collect_batch(
                 },
             }
             # A missing field means legacy bytes, including jobs started before this setting.
-            if settings.market_card_edition == 2:
-                data["market_card_edition"] = 2
+            if settings.market_card_edition >= 2:
+                data["market_card_edition"] = settings.market_card_edition
             if is_s:
                 data.update(
                     s_admission=ADMISSION,
@@ -1155,6 +1155,9 @@ def _card_review_date(evidence):
 
 def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
     """Render the HF default view and describe only its resolved selections."""
+    guide = edition == 3
+    if guide:
+        edition = 2  # Preserve the previous layout and selection rules.
     snapshot = resolve_snapshot(manifest, load_shard)
     revision = (
         p.workspace_guard._pinned_revision(snapshot["github_revisions"], "kapa_runtime")
@@ -1187,7 +1190,9 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         if entry["sido"] == "서울특별시" and entry["name"].endswith("구")
     }
     seoul_only = bool(codes) and codes <= seoul_gu
-    title = ("서울 " if seoul_only else "") + "아파트 매매·전월세 실거래 관측"
+    title = (
+        "서울 " if seoul_only and not guide else ""
+    ) + "아파트 매매·전월세 실거래 관측"
     region_label = "구" if seoul_only else "지역"
     quality = snapshot["quality"]
     lines = [
@@ -1215,6 +1220,15 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         )
         + "원시 응답과 운영 로그는 포함하지 않습니다.",
         "",
+        *(
+            [
+                "HF subset(config) `default`는 이 판에서 선택한 매매·전월세 파일을 함께 제공합니다. "
+                "거래 유형은 `transaction_type` 경로의 `sale`(매매)과 `rent`(임대차)로 구분합니다.",
+                "",
+            ]
+            if guide and rows.total()
+            else []
+        ),
         *MARKET_USE_LIMITS,
         "## 라이선스",
         "",
@@ -1228,7 +1242,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.",
         "",
     ]
-    lines.extend(market_card_link(market_repo_id, edition=edition))
+    lines.extend(market_card_link(market_repo_id, edition=3 if guide else edition))
     if edition == 2 and snapshot["release_kind"] == "bootstrap":
         lines += [
             "이 판은 검증된 이전 관측을 가져와 구성했습니다. 수집시각은 원래 관측의 시각입니다.",

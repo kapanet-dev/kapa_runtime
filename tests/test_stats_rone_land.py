@@ -672,6 +672,7 @@ def test_card_edition_and_pinned_card_commit_for_land_release(tmp_path):
         == "e" * 40
     )
     assert b.LAND_CARD_EDITIONS[0] == {
+        "guide": True,
         "namespace": "kapanet-dev",
         "land_card": 2,
         "enriched": True,
@@ -1159,7 +1160,7 @@ def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_pat
     from hashlib import sha256
 
     _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
-    assert b.LAND_CARD_EDITIONS[1:] == (
+    assert b.LAND_CARD_EDITIONS[2:] == (
         {
             "namespace": "kapanet-dev",
             "land_card": 2,
@@ -1513,7 +1514,7 @@ def test_curated_table_is_exactly_the_reviewed_set():
     )
     assert all(
         "curated_labels" not in e
-        for e in (*b.LAND_CARD_EDITIONS[2:], *b.TABLES_CARD_EDITIONS[2:])
+        for e in (*b.LAND_CARD_EDITIONS[3:], *b.TABLES_CARD_EDITIONS[3:])
     )
     entries = land.CURATED_LABELS[b.CURATED_VERSION]
     assert {key: (e["nm"], e["fullnm"]) for key, e in entries.items()} == CURATED_NAMES
@@ -1543,7 +1544,7 @@ def test_builds_before_curated_names_stay_byte_identical_and_verify(
     with (
         monkeypatch.context() as patch
     ):  # the editions as they were before curated names
-        patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[2:])
+        patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[3:])
         b.build(weekly_raw, old, land_raw=tmp_path / "land")
         b.build(
             weekly_raw, old_pinned, card_data_revision=sha, land_raw=tmp_path / "land"

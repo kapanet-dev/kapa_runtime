@@ -1532,7 +1532,7 @@ def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(
     land.collect(tmp_path / "land", LAND_END, labelled_fake().collector(), NOW)
     old, new = tmp_path / "old", tmp_path / "new"
     with monkeypatch.context() as patch:
-        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[2:])
+        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[3:])
         b.build(
             weekly_raw, old, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables"
         )
@@ -1587,7 +1587,7 @@ def test_schema_3_without_land_changes_only_card_and_digest(tmp_path, monkeypatc
     collect(tmp_path)
     old, new = tmp_path / "old", tmp_path / "new"
     with monkeypatch.context() as patch:
-        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[1:])
+        patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[2:])
         b.build(weekly_raw, old, tables_raw=tmp_path / "tables")
     b.build(weekly_raw, new, tables_raw=tmp_path / "tables")
     before, after = tree(old), tree(new)
