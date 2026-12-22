@@ -117,6 +117,20 @@ def _time_adjustment_command(args) -> int:
     return 3 if result.has_holds else 0
 
 
+def _positive_limit(value):
+    limit = int(value)
+    if limit <= 0:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return limit
+
+
+def _budget_seconds(value):
+    seconds = _positive_limit(value)
+    if seconds > sys.float_info.max:
+        raise argparse.ArgumentTypeError("collection budget exceeds timer range")
+    return seconds
+
+
 def main(argv=None) -> int:
     # Real console/redirection streams must not inherit a Windows legacy code
     # page. StringIO/test capture streams already carry Unicode and may lack it.
@@ -208,6 +222,21 @@ def main(argv=None) -> int:
             )
             command.add_argument("--repack", action="store_true")
         if name == "daily-run":
+            command.add_argument(
+                "--checkpoint-publication",
+                action="store_true",
+                default=argparse.SUPPRESS,
+                help="Checkpoint layout S publication intent to private state before commits",
+            )
+            for option in ("--budget-seconds", "--pair-cap"):
+                command.add_argument(
+                    option,
+                    type=_budget_seconds
+                    if option == "--budget-seconds"
+                    else _positive_limit,
+                    default=argparse.SUPPRESS,
+                    help="Positive collection limit checked before starting a pair",
+                )
             command.add_argument("--fixture-revision")
         if name in (
             "build",

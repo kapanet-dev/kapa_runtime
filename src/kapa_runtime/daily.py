@@ -3,6 +3,7 @@
 
 from datetime import datetime
 import os
+import sys
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,7 @@ def clear_stop(settings):
 
 def _pair_gate(seconds, pair_cap, timer):
     """Only admit new pairs within this invocation's collection window."""
-    if type(seconds) is not int or seconds <= 0:
+    if type(seconds) is not int or not 0 < seconds <= sys.float_info.max:
         raise ValueError("invalid collection budget")
     if pair_cap is not None and (type(pair_cap) is not int or pair_cap <= 0):
         raise ValueError("invalid pair cap")
