@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from contextlib import contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,10 +12,10 @@ import pytest
 import yaml
 from huggingface_hub import CommitOperationAdd
 
-from kapa_runtime import daily, state_bundle as b
+from kapa_runtime import cli, daily, state_bundle as b
 from kapa_runtime.config import RuntimeSettings, ConfigurationError
 from kapa_runtime.credentials import load_secret, redact, diagnose
-from kapa_runtime.releases import owners
+from kapa_runtime.releases import batch, owners
 from kapa_runtime.releases.hf import _HubWriter, PublishError
 from kapa_runtime.credentials import Secret
 from kapa_runtime.storage.state import StateStore
@@ -88,9 +89,29 @@ def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
     pending = settings.data_root / "daily/pending-job.txt"
     plans, published = [], []
     monkeypatch.setattr(daily.accumulation, "plan", lambda *a, **k: plans.append(True))
-    monkeypatch.setattr(
-        daily.accumulation, "collect_batch", lambda *a, **k: {"state": "validated"}
-    )
+    ticks = 1
+    attempts = []
+
+    def collect(*args, job_id, can_start_pair, **kwargs):
+        nonlocal ticks
+        attempts.append(job_id)
+        assert can_start_pair(1) and not can_start_pair(2)
+        ticks += 9
+        assert can_start_pair(1)
+        if len(attempts) <= 2:
+            ticks += 1
+            assert not can_start_pair(0)
+        return {"state": "validated"}
+
+    @contextmanager
+    def checkpoint(current, *, state_api):
+        assert current is settings
+        published.append("enter")
+        yield
+        published.append("leave")
+
+    monkeypatch.setattr(daily.accumulation, "collect_batch", collect)
+    monkeypatch.setattr(batch, "durable_publication", checkpoint)
 
     def publish(settings, *, job_id):
         published.append(job_id)
@@ -99,17 +120,33 @@ def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
     monkeypatch.setattr(daily, "publish_batch", publish)
     monkeypatch.setattr(daily.p, "activate", lambda *a, **k: {"state": "active"})
     monkeypatch.setattr(daily.p, "query", lambda *a, **k: {"snapshot_id": job})
-    result = daily.daily_run(
-        settings,
-        clock=lambda: NOW,
-        budget_seconds=10,
-        timer=iter([5, 15]).__next__,
-        checkpoint_publication=True,
-    )
-    assert result == {"state": "paused", "job_id": job, "exit_code": 0}
-    assert pending.read_text() == job and not published
-    assert daily.daily_run(settings, timer=lambda: 20, pair_cap=1)["state"] == "active"
-    assert plans == [True] and published == [job] and not pending.exists()
+
+    original = daily.daily_run
+
+    def run(current, **kwargs):
+        stamp = NOW.replace(minute=len(attempts))
+        result = original(current, clock=lambda: stamp, timer=lambda: ticks, **kwargs)
+        expected = "paused" if len(attempts) <= 2 else "active"
+        assert result == {"state": expected, "job_id": job, "exit_code": 0}
+        return result
+
+    monkeypatch.setattr(cli, "diagnose", lambda *a: {"status": "missing"})
+    monkeypatch.setattr(cli.RuntimeSettings, "load", lambda *a, **k: settings)
+    monkeypatch.setattr(daily, "daily_run", run)
+    args = [
+        "daily-run",
+        "--budget-seconds",
+        "10",
+        "--pair-cap",
+        "2",
+        "--checkpoint-publication",
+    ]
+    for _ in range(2):
+        assert cli.main(args) == 0
+        assert pending.read_text() == job and not published
+    assert cli.main(args) == 0
+    assert attempts == [job] * 3 and plans == [True]
+    assert published == ["enter", job, "leave"] and not pending.exists()
 
 
 def test_daily_success_and_query_mismatch(state, monkeypatch):
@@ -529,16 +566,22 @@ def test_bundle_refuses_symlinks(state, tmp_path):
         b.push(settings, initial=True, api=api)
 
 
-def test_daily_recovery_after_publication(state, monkeypatch):
+@pytest.mark.parametrize("frozen", [False, True])
+def test_daily_recovery_after_publication(state, monkeypatch, frozen):
     settings, _ = state
     root = settings.data_root / "daily"
     root.mkdir()
     (root / "pending-job.txt").write_text("published-job")
     with StateStore(settings.state_db) as store:
-        store._connection.execute(
-            "INSERT INTO releases VALUES (?,?,?,?)",
-            ("published-job", "published", "[]", NOW.isoformat()),
-        )
+        db = store._connection
+        if frozen:
+            db.execute("CREATE TABLE batch_publications (job_id TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO batch_publications VALUES (?)", ("published-job",))
+        else:
+            db.execute(
+                "INSERT INTO releases VALUES (?,?,?,?)",
+                ("published-job", "published", "[]", NOW.isoformat()),
+            )
     monkeypatch.setattr(
         daily.accumulation, "collect_batch", lambda *a, **k: pytest.fail("recollected")
     )
@@ -547,7 +590,10 @@ def test_daily_recovery_after_publication(state, monkeypatch):
     monkeypatch.setattr(
         daily.p, "query", lambda *a, **k: {"snapshot_id": "published-job"}
     )
-    assert daily.daily_run(settings)["state"] == "active"
+    ticks = iter([0, 10])
+    result = daily.daily_run(settings, budget_seconds=10, timer=lambda: next(ticks, 10))
+    assert result == {"state": "active", "job_id": "published-job", "exit_code": 0}
+    assert not (root / "pending-job.txt").exists()
 
 
 def test_pending_policy_not_rebound(state, monkeypatch):
