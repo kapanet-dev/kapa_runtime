@@ -430,6 +430,12 @@ def test_regional_scope_market_and_weekly_cards():
         **rone.WEEKLY_CARD_EDITIONS[0],
     )
     for card in (market_card, weekly_card):
+        row = next(
+            line for line in card.splitlines() if line.startswith("| [개별 거래 ·")
+        )
+        assert "| 아파트 매매·전월세 신고 1건(매매 해제 포함) |" in row
+        assert "서울 아파트 매매·전월세" not in card
+        assert "전국 수집은 목표" in card and "단일 split" in card
         assert "모든 대상 데이터셋" in card and "첫 수집 지역은 서울이었다." in card
     assert (
         "전국 집계나 부산 등 다른 지역의 매매·전월세 요약은 이 판에서 조회할 수 없다"
@@ -485,7 +491,7 @@ def test_market_national_scope_matches_rone_inventory(revision):
     from kapa_runtime.stats.rone_tables import TABLE_SPECS
 
     args = market_golden_args()
-    current, published, national, regional = market.MARKET_CARD_EDITIONS[:4]
+    current, published, national, regional = market.MARKET_CARD_EDITIONS[1:5]
     previous = market.readme_bytes(*args, revision, **national)
     assert sha256(previous).hexdigest() == (
         "d46953ea89cd4af4166ea4be13f5a3ce53913f9e5d5cff4b97f88555387129fb"
