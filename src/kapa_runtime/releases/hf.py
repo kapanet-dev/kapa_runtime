@@ -2431,11 +2431,14 @@ class _HubWriter:
         historical=False,
         sample_purpose="verify",
         _capture_verified=None,
+        _restore_candidate=False,
     ) -> VerificationReport:
         """Verify a pinned tree; only historical readers may use the renamed ID.
 
         Captured bytes have passed their individual checks. The caller must
         discard the captured inventory unless the whole report passes.
+        Restore only consumes passing reports, so a rejected candidate can
+        stop early. Other callers retain exhaustive diagnostics.
         """
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
@@ -2618,6 +2621,8 @@ class _HubWriter:
         ) as fetched:
             fetched = iter(fetched)
             for name in sorted(retained):
+                if _restore_candidate and errors:
+                    break
                 if name not in remote_set:
                     errors.append("retained_file_missing")
                     continue
@@ -2681,6 +2686,8 @@ class _HubWriter:
         ):
             fetched = iter(fetched)
             for entry, wanted in zip(selected, requests):
+                if _restore_candidate and errors:
+                    break
                 try:
                     if wanted is None:
                         raise PublishError("Invalid selected file entry")

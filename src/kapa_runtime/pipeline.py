@@ -1647,6 +1647,7 @@ def _public_restore_inventory(settings, store, publisher):
                 previous_files=retained,
                 evidence_store=store,
                 _capture_verified=payloads.__setitem__,
+                _restore_candidate=True,
             )
             if candidate.passed:
                 report = candidate

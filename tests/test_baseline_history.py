@@ -20,6 +20,16 @@ from test_public_promotion import MultiRepoApi
     "scenario", ["exact", "alias", "mismatch", "no-pin", "unverified"]
 )
 def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
+    _check_baseline(tmp_path, monkeypatch, layout_s, scenario)
+
+
+def test_restore_inspection_exception_retries_next_candidate(tmp_path, monkeypatch):
+    _check_baseline(tmp_path, monkeypatch, False, "alias", fail_inspection=True)
+
+
+def _check_baseline(
+    tmp_path, monkeypatch, layout_s, scenario, *, fail_inspection=False
+):
     settings = SimpleNamespace(
         active_manifest=tmp_path / "active.json",
         snapshots_dir=tmp_path / "snapshots",
@@ -33,7 +43,10 @@ def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
     name, body = "schemas/baseline.json", b'{"current":true}'
     api = MultiRepoApi()
     api.repos[repo] = {"private": False, "sha": head}
-    api.history[repo, head] = {name: body}
+    files = {name: body}
+    if scenario == "alias" and not layout_s:
+        files["schemas/z.json"] = b'{"extra":true}'
+    api.history[repo, head] = files
     writer = _HubWriter(
         api,
         "kapanet-dev",
@@ -45,6 +58,18 @@ def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
             "synthetic": {"terms_reviewed": True, "terms_basis": "fixture"}
         },
     )
+
+    if fail_inspection:
+        inspect = writer._inspect
+        inspected = []
+
+        def fail_once(payload, path, **kwargs):
+            inspected.append(path)
+            if len(inspected) == 1:
+                raise ValueError("synthetic inspection failure")
+            return inspect(payload, path, **kwargs)
+
+        monkeypatch.setattr(writer, "_inspect", fail_once)
 
     original = writer.verify
     attempts = []
@@ -58,6 +83,11 @@ def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
             {"repo_id": repo, "commit_sha": head}
         ]
         report = original(revision, manifest, *args, **kwargs)
+        if scenario == "alias" and not layout_s and not attempts:
+            # The first file fails. Do not inspect the valid tail until retry.
+            error = "file_verification_failed" if fail_inspection else "hash_mismatch"
+            assert report.errors == (error,)
+            assert not report.verified_inventory
         attempts.append((manifest["release_id"], report.passed))
         return report
 
@@ -67,7 +97,8 @@ def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
             rid = f"r{n}"
             correct = (n, scenario) in ((4, "exact"), (2, "alias"))
             correct |= n in (3, 5) and scenario in ("mismatch", "no-pin")
-            m = manifest_for({name: body if correct else b'{"current":false}'})
+            correct |= fail_inspection and n == 4
+            m = manifest_for({**files, name: body if correct else b'{"current":false}'})
             m["release_id"] = rid
             refs = [{"repo_id": repo, "commit_sha": old_sha}]
             if n in (1, 7):
@@ -124,7 +155,9 @@ def test_baseline_verify_attempts(tmp_path, monkeypatch, layout_s, scenario):
                 baseline()
             assert attempts == [(rid, False) for rid in ["r4", "r2", *fallback]]
         else:
-            assert baseline() == ({name: body}, head)
+            assert baseline() == (files, head)
+            if fail_inspection:
+                assert inspected == [name, name, "schemas/z.json"]
             if scenario == "exact":
                 assert attempts == [("r4", True)]
             elif scenario == "alias":
