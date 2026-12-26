@@ -371,9 +371,12 @@ def _bootstrap_cumulative(
                 ),
             )
             # Render only for a new job. Recovery reuses the exact card in its frozen inputs.
-            if settings.market_card_edition == 2:
+            if settings.market_card_edition >= 2:
                 card = a._dataset_card(
-                    m, None, market_repo_id=public_market_repo_id(settings), edition=2
+                    m,
+                    None,
+                    market_repo_id=public_market_repo_id(settings),
+                    edition=settings.market_card_edition,
                 ).encode("utf-8")
                 scan_secret_payload(card, "README.md", secrets)
             else:
