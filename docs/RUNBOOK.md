@@ -697,7 +697,7 @@ uv run --locked kapa-runtime rollback --config runtime.json --cumulative
 ```
 
 기존 v2 작업에서 중단 후 다운로드를 재사용하려면 최초 실게시와 같은 `--job-id`의
-재시도 모두에 `publish-batch --persist-v2-downloads`를 지정한다. 기본값은 꺼짐이며
+재시도 모두에 `publish-batch --persist-v2-downloads`를 지정한다. 일일 실행은 같은 방식으로 `daily-run --persist-v2-downloads`를 사용한다. 실행 환경이 바뀌면 원장과 검증된 파일이 함께 복원되는지 확인한다. 기본값은 꺼짐이며
 `--dry-run`과 Layout S에는 적용되지 않는다. 재시도 때만 켜면 최초 실행에서
 저장하지 않은 영수증은 재사용할 수 없다.
 

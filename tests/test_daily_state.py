@@ -83,7 +83,11 @@ def test_pull_daily_push_roundtrip_and_stop(state, monkeypatch):
     assert not (later.data_root / "daily/STOP").exists()
 
 
-def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
+@pytest.mark.parametrize("checkpoint", [False, True])
+@pytest.mark.parametrize("persist", [False, True])
+def test_daily_defers_new_publication_at_deadline(
+    state, monkeypatch, persist, checkpoint
+):
     settings, _ = state
     job = "daily-20261112-120000"
     pending = settings.data_root / "daily/pending-job.txt"
@@ -113,7 +117,8 @@ def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
     monkeypatch.setattr(daily.accumulation, "collect_batch", collect)
     monkeypatch.setattr(batch, "durable_publication", checkpoint)
 
-    def publish(settings, *, job_id):
+    def publish(settings, *, job_id, **kwargs):
+        assert kwargs == ({"persist_v2_downloads": True} if persist else {})
         published.append(job_id)
         return {"state": "published"}
 
@@ -139,14 +144,16 @@ def test_daily_defers_new_publication_at_deadline(state, monkeypatch):
         "10",
         "--pair-cap",
         "2",
-        "--checkpoint-publication",
+        *(["--checkpoint-publication"] if checkpoint else []),
+        *(["--persist-v2-downloads"] if persist else []),
     ]
     for _ in range(2):
         assert cli.main(args) == 0
         assert pending.read_text() == job and not published
     assert cli.main(args) == 0
     assert attempts == [job] * 3 and plans == [True]
-    assert published == ["enter", job, "leave"] and not pending.exists()
+    assert published == (["enter", job, "leave"] if checkpoint else [job])
+    assert not pending.exists()
 
 
 def test_daily_success_and_query_mismatch(state, monkeypatch):
