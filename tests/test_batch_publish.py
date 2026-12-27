@@ -1096,3 +1096,100 @@ def test_snapshot_shard_budget_falls_back_to_checked_load(tmp_path, monkeypatch)
         "two": b"two",
     }
     assert reads == ["one", "two", "two"]
+
+
+@pytest.mark.parametrize("mode", ["cold", "corrupt", "missing", "sample", "git"])
+def test_restore_snapshot_reuse(publication, mode):
+    from types import SimpleNamespace
+
+    from kapa_runtime.releases.verification import VerificationSession
+
+    settings, api = publication
+    writer = a.p._publisher(settings, api)
+    session = VerificationSession(settings.cache_dir / "empty")
+    writer.verification_session = session
+    writer.unchanged_sample_size = 1 if mode == "sample" else 0
+    original = api.get_paths_info
+
+    def metadata(repo, paths, **kwargs):
+        infos = original(repo, paths, **kwargs)
+        for info in infos:
+            payload = api.history[(repo, kwargs["revision"])][info.path]
+            if mode != "git":
+                info.lfs = SimpleNamespace(
+                    sha256=hashlib.sha256(payload).hexdigest(), size=len(payload)
+                )
+        return infos
+
+    api.get_paths_info = metadata
+    card = settings.snapshots_dir / "A" / "README.md"
+    if mode == "corrupt":
+        card.write_bytes(b"x" * card.stat().st_size)
+    elif mode == "missing":
+        card.unlink()
+    api.downloads.clear()
+    with StateStore(settings.state_db) as store:
+        restored, revision = a.p._public_restore_inventory(settings, store, writer)
+    assert restored == api.history[(writer.repo_id, revision)]
+    assert not session._restore_paths
+    names = [name for _, _, name in api.downloads]
+    if mode == "git":
+        assert sorted(names) == sorted(restored)
+    elif mode == "sample":
+        assert len(names) == 1
+    else:
+        assert names == ([] if mode == "cold" else ["README.md"])
+
+
+def test_restore_snapshot_download_budget(tmp_path):
+    from types import SimpleNamespace
+
+    from test_hf_publish import FakeHfApi, FakeSecret, manifest_for
+
+    from kapa_runtime.releases.verification import VerificationSession
+
+    api = FakeHfApi()
+    api.files = {f"case{i:04}.json": str(i).encode() for i in range(120)}
+    manifest = manifest_for(api.files)
+    paths = {}
+    for entry in manifest["files"]:
+        name = entry["path"]
+        path = tmp_path / name
+        path.write_bytes(api.files[name])
+        paths[name, entry["sha256"]] = path
+    original = api.get_paths_info
+
+    def metadata(repo, names, **kwargs):
+        infos = original(repo, names, **kwargs)
+        for info in infos:
+            info.lfs = SimpleNamespace(
+                sha256=hashlib.sha256(api.files[info.path]).hexdigest(), size=info.size
+            )
+        return infos
+
+    api.get_paths_info = Mock(side_effect=metadata)
+    for index, sources in enumerate(({}, paths)):
+        session = VerificationSession(tmp_path / f"verified{index}")
+        writer = _HubWriter(
+            api,
+            "owner",
+            "data",
+            role="market",
+            secret_values=lambda: [FakeSecret()],
+            verification_session=session,
+        )
+        api.downloads.clear()
+        api.get_paths_info.reset_mock()
+        captured = {}
+        with session.restore_paths(sources):
+            report = writer.verify(
+                "b" * 40,
+                manifest,
+                tmp_path / f"cache{index}",
+                previous_files=manifest["files"],
+                _restore_candidate=True,
+                _capture_verified=captured.__setitem__,
+            )
+        assert report.passed and captured == api.files
+        assert len(api.downloads) == (2 if sources else 120)
+        assert api.get_paths_info.call_count == 2

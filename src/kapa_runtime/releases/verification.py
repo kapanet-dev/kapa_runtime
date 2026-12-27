@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import contextmanager
 
 # Exact-commit download receipts kept per repository (ADR-0014). One S job
 # writes at most add/repair/cleanup commits per destination; older commits are
@@ -42,11 +43,22 @@ class VerificationSession:
         # Additional read-only content-addressed stores (for example the durable
         # publication spool). Every read is still size- and SHA-256-checked.
         self.sources = tuple(sources)
+        self._restore_paths = {}
         self.pins = set()
         self.downloaded = set()
         self.inspections = {}
         self._ledger = None
         self._recorded_commits = set()
+
+    @contextmanager
+    def restore_paths(self, paths):
+        """Offer untrusted snapshot bytes only during public baseline verification."""
+        previous = self._restore_paths
+        self._restore_paths = paths
+        try:
+            yield
+        finally:
+            self._restore_paths = previous
 
     def bind_ledger(self, store, *, sources=()):
         """Persist exact-commit download receipts in the held state ledger."""
@@ -200,9 +212,29 @@ class VerificationSession:
             and not self._persisted(key, size)
         ):
             return None
+        path = (
+            self._restore_paths.get((name, digest)) if unchanged and valid_lfs else None
+        )
         if probe:
-            return True if self._has_blob(digest, size) else None
+            if self._has_blob(digest, size):
+                return True
+            if path is not None:
+                from ..path_safety import checked_path
+
+                try:
+                    if checked_path(path).st_size == size:
+                        return True
+                except (OSError, ValueError):
+                    pass
+            return None
         payload = self._blob(digest, size)
+        if payload is None and path is not None:
+            from .file_payload import FilePayload
+
+            try:
+                payload = FilePayload(path, size, digest).read()
+            except (OSError, ValueError):
+                pass  # Missing or damaged snapshot: fetch from the pinned revision.
         if payload is None:
             self.pins.discard(key)
             self.downloaded.discard(key)
