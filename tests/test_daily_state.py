@@ -108,14 +108,14 @@ def test_daily_defers_new_publication_at_deadline(
         return {"state": "validated"}
 
     @contextmanager
-    def checkpoint(current, *, state_api):
+    def checkpoint_stub(current, *, state_api):
         assert current is settings
         published.append("enter")
         yield
         published.append("leave")
 
     monkeypatch.setattr(daily.accumulation, "collect_batch", collect)
-    monkeypatch.setattr(batch, "durable_publication", checkpoint)
+    monkeypatch.setattr(batch, "durable_publication", checkpoint_stub)
 
     def publish(settings, *, job_id, **kwargs):
         assert kwargs == ({"persist_v2_downloads": True} if persist else {})
