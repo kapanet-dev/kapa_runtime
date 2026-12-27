@@ -1325,6 +1325,10 @@ def _retained_owners(
 
 def _previous_repo_files(settings, store, repo_id, *, as_of=None):
     owners, _ = _retained_owners(settings, store, repo_id, as_of=as_of)
+    return _owner_files(owners)
+
+
+def _owner_files(owners):
     return [
         dict(entry, data_schema_version=manifest["data_schema_version"])
         for _, manifest, entry in owners.values()
@@ -1627,10 +1631,24 @@ def _public_restore_inventory(settings, store, publisher):
         )
     else:
         report = None
-        retained = (
-            _previous_repo_files(settings, store, publisher.repo_id)
+        from contextlib import nullcontext
+
+        owners = (
+            _retained_owners(settings, store, publisher.repo_id)[0]
             if candidates
-            else ()
+            else {}
+        )
+        retained = _owner_files(owners)
+        session = publisher.verification_session
+        paths = (
+            {
+                (name, entry["sha256"]): settings.snapshots_dir
+                / _id(rid)
+                / relative_path(name)
+                for name, (rid, _, entry) in owners.items()
+            }
+            if session is not None
+            else {}
         )
         for current in candidates:
             manifest = dict(
@@ -1640,15 +1658,16 @@ def _public_restore_inventory(settings, store, publisher):
                 ],
             )
             payloads = {}
-            candidate = publisher.verify(
-                revision,
-                manifest,
-                settings.cache_dir / "restore-current",
-                previous_files=retained,
-                evidence_store=store,
-                _capture_verified=payloads.__setitem__,
-                _restore_candidate=True,
-            )
+            with session.restore_paths(paths) if session is not None else nullcontext():
+                candidate = publisher.verify(
+                    revision,
+                    manifest,
+                    settings.cache_dir / "restore-current",
+                    previous_files=retained,
+                    evidence_store=store,
+                    _capture_verified=payloads.__setitem__,
+                    _restore_candidate=True,
+                )
             if candidate.passed:
                 report = candidate
                 break
