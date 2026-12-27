@@ -2431,11 +2431,14 @@ class _HubWriter:
         historical=False,
         sample_purpose="verify",
         _capture_verified=None,
+        _restore_candidate=False,
     ) -> VerificationReport:
         """Verify a pinned tree; only historical readers may use the renamed ID.
 
         Captured bytes have passed their individual checks. The caller must
         discard the captured inventory unless the whole report passes.
+        Restore only consumes passing reports, so a rejected candidate can
+        stop early. Other callers retain exhaustive diagnostics.
         """
         m = validate_manifest(manifest)
         from ..storage.parquet import schema_for
@@ -2582,6 +2585,23 @@ class _HubWriter:
         else:
             if _capture_verified is not None and not errors and digest is not None:
                 _capture_verified(".gitattributes", payload)
+
+        def report():
+            return VerificationReport(
+                manifest_digest(m),
+                (bound_ref,),
+                tuple(checked),
+                tuple(errors),
+                tuple(
+                    (name, digest, version)
+                    for name, (digest, version) in sorted(inventory.items())
+                ),
+            )
+
+        # Preserve attribute binding and diagnostics before skipping speculative I/O.
+        if _restore_candidate and errors:
+            return report()
+
         sample_candidates = {
             entry["path"]
             for entry in selected
@@ -2618,6 +2638,8 @@ class _HubWriter:
         ) as fetched:
             fetched = iter(fetched)
             for name in sorted(retained):
+                if _restore_candidate and errors:
+                    break
                 if name not in remote_set:
                     errors.append("retained_file_missing")
                     continue
@@ -2681,6 +2703,8 @@ class _HubWriter:
         ):
             fetched = iter(fetched)
             for entry, wanted in zip(selected, requests):
+                if _restore_candidate and errors:
+                    break
                 try:
                     if wanted is None:
                         raise PublishError("Invalid selected file entry")
@@ -2720,13 +2744,4 @@ class _HubWriter:
                     errors.append("layout_s_logical_verification_failed")
         if not errors and set(inventory) != remote_set:
             errors.append("incomplete_verified_inventory")
-        return VerificationReport(
-            manifest_digest(m),
-            (bound_ref,),
-            tuple(checked),
-            tuple(errors),
-            tuple(
-                (name, digest, version)
-                for name, (digest, version) in sorted(inventory.items())
-            ),
-        )
+        return report()

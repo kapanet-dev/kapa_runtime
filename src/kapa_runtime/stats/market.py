@@ -51,6 +51,10 @@ MARKET_CARD_EDITIONS = (
     _REGIONAL_EDITION,
     *CARD_EDITIONS,
 )
+MARKET_CARD_EDITIONS = (
+    {**MARKET_CARD_EDITIONS[0], "guide": True},
+    *MARKET_CARD_EDITIONS,
+)
 
 REPO = "https://huggingface.co/datasets/kapanet-dev/kapa-market-data"
 DISTRICTS = dict(
@@ -791,6 +795,7 @@ def readme(
     legacy_license=False,
     license_scope=LICENSE_SCOPE,
     enriched=False,
+    guide=False,
     regional_scope=False,
     nationwide=False,
     publication_scope=False,
@@ -950,6 +955,18 @@ language: [ko]
             "`rone-stats`에서 조회할 판의 같은 커밋에 있는 `metadata/tables.json`의 수록 표와 "
             "`manifests/release.json`의 `files[]`에 기록된 데이터 파일을 대조해 실제 공개 여부를 확인한다. "
             "판을 갱신할 때마다",
+        )
+    if guide:
+        text = text.replace(
+            "서울 아파트 매매·전월세 신고 1건", "아파트 매매·전월세 신고 1건"
+        )
+        text += (
+            "\n## HF에서 표 선택하기\n\n"
+            "subset(config)은 표 이름입니다. `sale`은 매매, `rent`는 전월세 월별 요약이고 `coverage`는 수집 상태표입니다. 거래량을 비교하기 전에 같은 지역·월의 수집 상태를 확인하세요. "
+            "각 표의 `train`은 전체 공개 행을 담은 단일 split이며 학습·평가 구분이 없습니다. "
+            "예를 들어 Viewer에서 `sale` → `train`을 선택하세요.\n\n"
+            "개별 거래 원자료의 전국 수집은 목표입니다. 매매와 임대차 각각 해당 원본 판의 "
+            "지역·계약월 선택 내역을 확인하세요.\n"
         )
     return render_month_ranges(text) if safe_ranges else text
 

@@ -59,6 +59,10 @@ SCHEMA_LAND = "rone-stats/2"
 # editions build without curated names, so their published data, metadata and cards still verify byte-for-byte.
 CURATED_VERSION = "2026-12-15"
 WEEKLY_CARD_EDITIONS = ({**CARD_EDITIONS[0], "regional_scope": True}, *CARD_EDITIONS)
+WEEKLY_CARD_EDITIONS = (
+    {**WEEKLY_CARD_EDITIONS[0], "guide": True},
+    *WEEKLY_CARD_EDITIONS,
+)
 LAND_CARD_EDITIONS = (
     {
         "namespace": "kapanet-dev",
@@ -87,8 +91,13 @@ LAND_CARD_EDITIONS = (
     {**LAND_CARD_EDITIONS[0], "regional_scope": True},
     *LAND_CARD_EDITIONS,
 )
+LAND_CARD_EDITIONS = ({**LAND_CARD_EDITIONS[0], "guide": True}, *LAND_CARD_EDITIONS)
 TABLES_CARD_EDITIONS = (
     {**TABLES_CARD_EDITIONS[0], "regional_scope": True},
+    *TABLES_CARD_EDITIONS,
+)
+TABLES_CARD_EDITIONS = (
+    {**TABLES_CARD_EDITIONS[0], "guide": True},
     *TABLES_CARD_EDITIONS,
 )
 TERMS = "https://www.reb.or.kr/r-one/portal/intro/userAgreementPage.do"
@@ -366,6 +375,7 @@ def card(
     tables_card=None,
     enriched=False,
     curated_labels=None,
+    guide=False,
     regional_scope=False,
 ):
     require(
@@ -556,6 +566,23 @@ print(sale.loc[(sale.cls_nm == "서울") & (sale.period_raw == "{weeks[-1]}"),
             tables_more,
             curated,
             regional_scope=regional_scope,
+        )
+    if guide:
+        text = text.replace("서울 자치구 × 계약월", "지역 × 계약월")
+        text = text.replace("수록 계약월·구는", "수록 계약월·지역은")
+        text = text.replace(
+            "서울 아파트 매매·전월세 신고 1건", "아파트 매매·전월세 신고 1건"
+        )
+        text = text.replace(
+            "서울 아파트 매매·전월세 개별 거래", "아파트 매매·전월세 개별 거래"
+        )
+        text += (
+            "\n## HF에서 표 선택하기\n\n"
+            "subset(config)은 표 이름입니다. `sale`과 `jeonse`는 주간 아파트 매매·전세 지수입니다. 추가 표는 이 판의 config 목록에서 골라 표별 지역·기간·단위를 확인하세요. 전국 지수 한 행이 모든 지역의 수록을 뜻하지 않습니다. "
+            "각 표의 `train`은 전체 공개 행을 담은 단일 split이며 학습·평가 구분이 없습니다. "
+            "예를 들어 Viewer에서 `sale` → `train`을 선택하세요.\n\n"
+            "개별 거래 원자료의 전국 수집은 목표입니다. 매매와 임대차 각각 해당 원본 판의 "
+            "지역·계약월 선택 내역을 확인하세요.\n"
         )
     return text
 

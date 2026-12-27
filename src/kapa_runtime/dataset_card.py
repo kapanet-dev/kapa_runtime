@@ -40,6 +40,20 @@ def market_card_link(repo_id, *, edition=1):
             f"공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})",
             "",
         ]
+        if edition == 3:
+            if repo_id in (
+                "kapanet-dev/kapa-market-data",
+                "pacappkor/kapa-market-data",
+            ):
+                lines.extend(
+                    [
+                        "전국 아파트 매매·임대차(전월세) 신고 자료를 서울부터 수집합니다. 전국은 수집 목표입니다. "
+                        "이 판의 실제 공개 범위는 아래 선택 목록에서 지역 코드·계약월·거래 유형을 함께 확인하세요. "
+                        "누락된 조합은 거래 0건으로 해석할 수 없습니다.",
+                        "",
+                    ]
+                )
+            return lines
         # Only describe our collection policy on our public dataset, including
         # its original namespace. Other operators set their own coverage.
         if repo_id in ("kapanet-dev/kapa-market-data", "pacappkor/kapa-market-data"):

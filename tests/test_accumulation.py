@@ -342,6 +342,19 @@ def test_dataset_card_uses_resolved_manifest_and_registry(
         assert forbidden not in card
 
     enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
+    guided = a._dataset_card(
+        manifest,
+        shards.__getitem__,
+        market_repo_id="kapanet-dev/kapa-market-data",
+        edition=3,
+    )
+    assert "전국은 수집 목표" in guided
+    assert "서울 아파트 매매·전월세 실거래 관측" not in guided
+    assert "subset(config) `default`" in guided
+    assert (
+        DatasetCard(guided).data.to_dict()["configs"]
+        == DatasetCard(enhanced).data.to_dict()["configs"]
+    )
     assert "아파트 지역별·월별 요약" in enhanced
     assert "서울 아파트 구·월 요약" not in enhanced
     assert "빠진 지역·월·서비스는 0건이 아닙니다" in enhanced
