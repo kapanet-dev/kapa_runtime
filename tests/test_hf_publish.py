@@ -783,6 +783,30 @@ def test_repository_identifiers_scanned_at_construction(component):
         )
 
 
+def test_restore_invalid_tree_skips_file_work(tmp_path):
+    from unittest.mock import patch
+
+    api = FakeHfApi()
+    api.files = {"data.json": b"{}", "raw/old.xml": b"old"}
+    manifest = manifest_for({"data.json": b"{}"})
+    writer = _HubWriter(
+        api, "owner", "data", role="market", secret_values=lambda: [FakeSecret()]
+    )
+    with (
+        patch.object(
+            writer, "_prefetch_metadata", wraps=writer._prefetch_metadata
+        ) as meta,
+        patch.object(writer, "_downloads", wraps=writer._downloads) as downloads,
+    ):
+        for _ in range(10):
+            report = writer.verify(
+                "b" * 40, manifest, tmp_path, _restore_candidate=True
+            )
+            assert report.errors == ("unexpected_remote_path",)
+            assert not report.verified_inventory
+        assert (meta.call_count, downloads.call_count) == (0, 0)
+
+
 def test_remote_tree_rejects_stale_raw_and_allows_known_previous(tmp_path):
     api = FakeHfApi()
     api.files = {"data.json": b"{}", "raw/old.xml": b"old"}

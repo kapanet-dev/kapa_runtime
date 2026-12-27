@@ -2585,6 +2585,23 @@ class _HubWriter:
         else:
             if _capture_verified is not None and not errors and digest is not None:
                 _capture_verified(".gitattributes", payload)
+
+        def report():
+            return VerificationReport(
+                manifest_digest(m),
+                (bound_ref,),
+                tuple(checked),
+                tuple(errors),
+                tuple(
+                    (name, digest, version)
+                    for name, (digest, version) in sorted(inventory.items())
+                ),
+            )
+
+        # Preserve attribute binding and diagnostics before skipping speculative I/O.
+        if _restore_candidate and errors:
+            return report()
+
         sample_candidates = {
             entry["path"]
             for entry in selected
@@ -2727,13 +2744,4 @@ class _HubWriter:
                     errors.append("layout_s_logical_verification_failed")
         if not errors and set(inventory) != remote_set:
             errors.append("incomplete_verified_inventory")
-        return VerificationReport(
-            manifest_digest(m),
-            (bound_ref,),
-            tuple(checked),
-            tuple(errors),
-            tuple(
-                (name, digest, version)
-                for name, (digest, version) in sorted(inventory.items())
-            ),
-        )
+        return report()
