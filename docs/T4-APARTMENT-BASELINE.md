@@ -46,7 +46,7 @@ that the cloud schedule is disarmed.
 ## Frozen package and maintenance
 
 `tests/fixtures/t4/golden.json` was generated against runtime commit
-`27f43a5af7a87d2e612e4320ba820225ce3ad1b3` with uv 0.11.14, managed CPython
+`507e3e7fd0a3dd1488c90ecbca531e74c09d374d` with uv 0.11.14, managed CPython
 3.12.13 and the locked test dependencies. It records the generator version,
 its source digest, the input fixture and lockfile digests, and a SHA-256 seal
 of the canonical package excluding the seal field itself. The fixture XML and
@@ -76,6 +76,14 @@ the checked-in package. A failing head comparison by itself is not a reason
 to update it.
 
 ## Regeneration record
+
+- 2026-12-28, baseline 27f43a5 to 507e3e7 (PR #136, MCP 2.4.1 and
+  huggingface-hub 2.8.0). PyArrow stays at 26.0.1 and spatial at 23.0.1
+  pending separate review of Parquet byte changes. All nine snapshots
+  including Hub and SQLite traces are identical. Only the pinned commit,
+  harness and lock digests and package seal changed. Ruff formatting preserved the harness AST.
+  Old seal 8c255d112b11047ebee5a91ca3b2e84f45470930cb28e219197cd4ef5c90f8ce,
+  new seal d21eb2555222c5aa84648f918cf0b04c5502563dae71c1b9d0cead56eda433d7.
 
 - 2026-12-16, baseline `3b2225c` to `27f43a5` (commit `11a817e` plus
   the #66 huggingface-hub 2.7.0 lock update). All nine encoded snapshots,
