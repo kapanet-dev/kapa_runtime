@@ -47,6 +47,7 @@ def daily_run(
     pair_cap=None,
     timer=monotonic,
     checkpoint_publication=False,
+    persist_v2_downloads=False,
     state_api=None,
 ):
     from .state_bundle import exclusive
@@ -60,6 +61,7 @@ def daily_run(
                 clock=clock,
                 can_start=can_start,
                 checkpoint_publication=checkpoint_publication,
+                persist_v2_downloads=persist_v2_downloads,
                 state_api=state_api,
             )
     except FileExistsError:
@@ -73,6 +75,7 @@ def _daily_run(
     clock,
     can_start,
     checkpoint_publication,
+    persist_v2_downloads,
     state_api,
 ):
     root = settings.data_root / "daily"
@@ -162,13 +165,14 @@ def _daily_run(
             # checks time alone because every valid pair cap is positive.
             if not already_published and not publishing and not can_start(0):
                 return {"state": "paused", "job_id": job, "exit_code": 0}
+            options = {"persist_v2_downloads": True} if persist_v2_downloads else {}
             if checkpoint_publication:
                 from .releases.batch import durable_publication
 
                 with durable_publication(settings, state_api=state_api):
-                    result = publish_batch(settings, job_id=job)
+                    result = publish_batch(settings, job_id=job, **options)
             else:
-                result = publish_batch(settings, job_id=job)
+                result = publish_batch(settings, job_id=job, **options)
             p._require(result.get("state") == "published", "daily_publication_failed")
             result = p.activate(settings, release_id=job, cumulative=True)
             p._require(result.get("state") == "active", "daily_activation_failed")

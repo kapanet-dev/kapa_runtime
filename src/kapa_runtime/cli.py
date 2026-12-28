@@ -254,9 +254,10 @@ def main(argv=None) -> int:
         if name in ("collect-batch", "publish-batch"):
             command.add_argument("--job-id", required=True)
             command.add_argument("--dry-run", action="store_true")
-        if name == "publish-batch":
+        if name in ("daily-run", "publish-batch"):
             command.add_argument(
                 "--persist-v2-downloads",
+                default=argparse.SUPPRESS,
                 action="store_true",
                 help="Persist verified download receipts for v2 retries (ignored in dry runs and Layout S).",
             )
