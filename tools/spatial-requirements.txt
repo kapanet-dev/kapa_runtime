@@ -3,4 +3,4 @@
 pyshp==3.2.0
 shapely==2.2.0
 pyproj==3.8.0
-pyarrow==27.0.0
+pyarrow==23.0.1
