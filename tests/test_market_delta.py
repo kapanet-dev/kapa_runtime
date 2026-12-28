@@ -14,15 +14,16 @@ from kapa_runtime.storage.parquet import SCHEMAS
 
 
 @pytest.fixture
-def source(tmp_path, monkeypatch):
+def source(tmp_path, monkeypatch, request):
+    code = getattr(request, "param", "11110")
     parts, files, calls = [], {}, []
     for kind in ("sale", "rent"):
         key = dict(
-            deal_ymd="200601", lawd_code="11110", service_id="molit-apartment-" + kind
+            deal_ymd="200601", lawd_code=code, service_id="molit-apartment-" + kind
         )
         row = dict(
             contract_date=date(2006, 1, 9),
-            lawd_code="11110",
+            lawd_code=code,
             asset_type="apartment",
             transaction_type=kind,
             observation_id=kind,
@@ -33,7 +34,7 @@ def source(tmp_path, monkeypatch):
         )
         path = (
             f"data/observations/{kind}/asset_type=apartment/transaction_type={kind}/"
-            "lawd_code=11110/contract_year=2006/contract_month=01/part-00001.parquet"
+            f"lawd_code={code}/contract_year=2006/contract_month=01/part-00001.parquet"
         )
         buf = pa.BufferOutputStream()
         pq.write_table(
@@ -61,6 +62,12 @@ def source(tmp_path, monkeypatch):
             declared=keys, observed=keys, zero=[], not_collected=[], complete=True
         ),
     )
+
+    if code != "11110":
+        missing = [dict(k, lawd_code="11110") for k in keys]
+        root["coverage"].update(
+            declared=keys + missing, not_collected=missing, complete=False
+        )
 
     def download(url, target=None, expected_hash=None):
         if target is None:
@@ -163,3 +170,24 @@ def test_invalid_source_never_promoted(source, tmp_path):
     assert calls == ["manifest", "rent"]
     assert not list(cache.glob("*.json"))
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("source", ["26110"], indirect=True)
+def test_mixed_national_build_verify(source, tmp_path):
+    _, calls, cache = source
+    out = tmp_path / "national"
+    sha = "b" * 40
+    revision = "c" * 40
+    d.build(sha, out, cache, card_data_revision=revision)
+    report = m.verify(sha, out, card_data_revision=revision)
+    card = (out / "README.md").read_text(encoding="utf-8")
+    assert f"kapa-market-stats/tree/{revision}" in card
+    assert f"kapa-market-data/tree/{sha}" in card
+    assert report["regional_coverage"] == {
+        "registry_size": 256,
+        "declared_regions": 2,
+        "observed_regions": {"sale": 1, "rent": 1},
+    }
+    assert report["output_csv_rows"]["coverage.csv"] == 256
+    assert calls.count("sale") == calls.count("rent") == 2
+    assert "부산광역시 중구" in (out / "coverage.csv").read_text(encoding="utf-8-sig")

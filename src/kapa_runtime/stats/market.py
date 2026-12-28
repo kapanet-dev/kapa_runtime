@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Build Seoul apartment monthly summaries from an anonymous, pinned HF snapshot."""
+"""Build nationwide apartment monthly summaries from an anonymous, pinned HF snapshot."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 import contextlib
 import hashlib
+from functools import lru_cache
 from hashlib import file_digest
 import json
 import os
@@ -237,6 +238,19 @@ def resolve_url(sha, path):
     return f"{REPO}/resolve/{sha}/{quote(path, safe='/')}"
 
 
+@lru_cache(maxsize=1)
+def district_names():
+    from ..accumulation import lawd_reference
+
+    codes, *_ = lawd_reference(True)
+    names = {item["code"]: item["name"] for item in codes}
+    require(
+        len(names) == len(codes) and DISTRICTS.keys() <= names.keys(),
+        "Invalid region registry",
+    )
+    return {**names, **DISTRICTS}
+
+
 def key(record):
     month, district, service = (
         record["deal_ymd"],
@@ -250,7 +264,7 @@ def key(record):
         and 1 <= int(month[4:]) <= 12,
         "Invalid coverage month",
     )
-    require(district in DISTRICTS, "Unexpected district outside Seoul's 25 districts")
+    require(district in district_names(), "Unknown RTMS district")
     require(
         service in ("molit-apartment-sale", "molit-apartment-rent"),
         "Unexpected service",
@@ -369,7 +383,7 @@ def load_selection(sha):
 
 
 def display_key(month, district):
-    return f"{month[:4]}-{month[4:]}", district, DISTRICTS[district]
+    return f"{month[:4]}-{month[4:]}", district, district_names()[district]
 
 
 def is_cancelled(status, date):
@@ -544,13 +558,78 @@ def partition_stats(sha, k, partition, tmp, cache=None):
     return summary, counts, audit
 
 
+def national_summary(cov):
+    declared = cov["declared"]
+    if all(d in DISTRICTS for _, d, _ in declared):
+        return None
+    return {
+        "registry_size": len(district_names()),
+        "declared_regions": len({d for _, d, _ in declared}),
+        "observed_regions": {
+            kind: len({d for _, d, k in cov["observed"] if k == kind})
+            for kind in ("sale", "rent")
+        },
+    }
+
+
+def national_card(sha, release, cov, counts, end, revision=None):
+    info = national_summary(cov)
+    citation = full_sha(revision) if revision is not None else "main"
+    observed = info["observed_regions"]
+    source = f"https://huggingface.co/datasets/kapanet-dev/kapa-market-data/tree/{full_sha(sha)}"
+    text = f"""---
+language: [ko]
+{LICENSE_METADATA}
+configs:
+- config_name: sale
+  data_files: monthly_gu_sale.csv
+- config_name: rent
+  data_files: monthly_gu_rent.csv
+- config_name: coverage
+  data_files: coverage.csv
+---
+# 전국 아파트 매매·전월세 월별 실거래 요약
+
+{UNOFFICIAL_KO}
+
+{UNOFFICIAL_EN}
+
+국토교통부 실거래가 [원본 판본]({source})의 계약월·시군구별 집계다.
+전국 {info["registry_size"]}개 대상 지역 중 원본에 명시된 지역은 {info["declared_regions"]}개다.
+빈 응답을 포함해 매매 {observed["sale"]}개, 임대 {observed["rent"]}개 지역에서 한 달 이상 응답을 확인했다.
+모든 지역의 모든 달을 수집했다는 의미는 아니다.
+
+각 구성은 train 단일 split이다. 월별 거래 수준을 비교할 때 아래 구성을 선택한다.
+
+- sale · monthly_gu_sale.csv · {counts["monthly_gu_sale.csv"]:,}행. 매매 건수와 해제 건수, 거래가격 사분위수·평균(만원), 면적당 중위가격(만원/㎡).
+- rent · monthly_gu_rent.csv · {counts["monthly_gu_rent.csv"]:,}행. 전세·월세 건수, 보증금과 월세 중위값(만원).
+- coverage · coverage.csv · {counts["coverage.csv"]:,}행. 2006-01부터 {end}까지 현재 기준표로 구성한 조회 범위다. 과거 행정구역의 존속을 보장하지 않는다.
+
+예를 들어 coverage.csv에서 year_month와 5자리 lawd_code로 조회하고 sale_status가 observed인 행만 같은 키의 매매 통계와 연결한다.
+gu_name은 표시명이다. zero는 수집 결과 0건, not_collected는 명시된 미수집, not_in_manifest는 원본에 없는 범위다.
+누락은 0건으로 보정하지 않는다. 구성 변화와 취소·정정 신고로 월별 통계는 바뀔 수 있다.
+원본 갱신 시 변경 구간을 재집계한다. [통계 데이터 판본](https://huggingface.co/datasets/kapanet-dev/kapa-market-stats/tree/{citation})을 인용할 때는 조회한 커밋 SHA와 조회일, provenance.json의 source_revision을 함께 기록한다. main은 변경될 수 있다.
+
+## 라이선스
+
+{LICENSE_SCOPE}
+{MOLIT_TERMS}
+"""
+    return text.replace("\n", "\r\n").encode("utf-8")
+
+
 def coverage_rows(cov):
+    districts = (
+        DISTRICTS
+        if all(k[1] in DISTRICTS for k in cov["declared"])
+        else district_names()
+    )
     last = max(k[0] for k in cov["declared"])
     end = int(last[:4]) * 12 + int(last[4:]) - 1
     for index in range(2006 * 12, end + 1):
         year, month0 = divmod(index, 12)
         month = f"{year:04d}{month0 + 1:02d}"
-        for district in sorted(DISTRICTS):
+        for district in sorted(districts):
             statuses = []
             for kind in ("sale", "rent"):
                 k = (month, district, kind)
@@ -668,8 +747,13 @@ def _build(
         last = max(m for m, d, k in cov["declared"])
         args = sha, release, selected, sale_rows, table_counts, f"{last[:4]}-{last[4:]}"
         editions = MARKET_CARD_EDITIONS if regional_scope else CARD_EDITIONS
-        card = readme_bytes(*args, card_data_revision, **editions[0])
-        if original_card is not None and card != original_card:
+        summary = national_summary(cov)
+        card = (
+            national_card(sha, release, cov, table_counts, args[-1], card_data_revision)
+            if summary
+            else readme_bytes(*args, card_data_revision, **editions[0])
+        )
+        if not summary and original_card is not None and card != original_card:
             for edition in editions[1:]:
                 candidate = readme_bytes(*args, card_data_revision, **edition)
                 if candidate == original_card:
@@ -677,6 +761,7 @@ def _build(
                     break
         (ready / "README.md").write_bytes(card)
         report = {
+            **({"regional_coverage": summary} if summary else {}),
             "source_revision": sha,
             "source_release": release,
             "output_csv_rows": table_counts,
@@ -812,6 +897,10 @@ def readme(
     citation = f"@ `{revision}`" if card_data_revision else f"({hint})"
     sale_pairs, rent_pairs = (
         {(m, d) for m, d, k in selected if k == kind} for kind in ("sale", "rent")
+    )
+    require(
+        all(d in DISTRICTS for _, d in sale_pairs | rent_pairs),
+        "National card required",
     )
     if sale_pairs == rent_pairs:
         scope, comparison = scope_text(sale_pairs)
