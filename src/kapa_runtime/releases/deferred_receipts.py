@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Local-only receipt staging for deferred S pairs under the StateStore lock."""
 
+from contextlib import contextmanager
 import json
 
 from .hf import PublishError
 from .s_accumulation import admitted_evidence, queued_inputs
 from .spool import Spool
 from ..storage.acquisition import AcquisitionQueue
+from ..storage.state import StateStore
 
 
 def _receipt(store, descriptor):
@@ -38,8 +40,7 @@ def stage_deferred(store, directory):
         entries.append(spool.put_document(document)["sha256"])
     if len(set(entries)) != len(entries):
         raise ValueError("duplicate deferred receipt")
-    for digest in entries:
-        queue.offer(digest)
+    queue.offer_many(tuple(entries))
     return tuple(entries)
 
 
@@ -63,3 +64,18 @@ def recheck_deferred(store, directory, frozen):
         if spool.read({"sha256": digest, "size": len(expected)}) != expected:
             raise PublishError("Deferred receipt differs from ledger")
     return inputs
+
+
+@contextmanager
+def frozen_deferred(state_db, directory, batch, limit):
+    """Hold the writer lock through local use. Retry with the same job digest.
+
+    Use a dedicated directory per ledger. No publication or acknowledgement.
+    """
+    with StateStore(state_db) as store:
+        staged = stage_deferred(store, directory)
+        frozen = AcquisitionQueue(directory).freeze(batch, limit)
+        if not frozen and staged:
+            raise ValueError("missing deferred receipt batch")
+        inputs = recheck_deferred(store, directory, frozen) if frozen else ()
+        yield frozen, inputs
