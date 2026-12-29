@@ -239,6 +239,33 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     settings = _cold(settings, api, initial=False)
     with StateStore(settings.state_db) as store:
         pending = admission.queued_inputs(store)
+        from kapa_runtime.releases.deferred_receipts import stage_deferred
+        from kapa_runtime.releases.hf import PublishError
+        from kapa_runtime.storage.acquisition import AcquisitionQueue
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            original_offer = AcquisitionQueue.offer
+
+            def interrupt(queue, digest):
+                original_offer(queue, digest)
+                raise InterruptedError
+
+            with monkeypatch.context() as patch:
+                patch.setattr(AcquisitionQueue, "offer", interrupt)
+                with pytest.raises(InterruptedError):
+                    stage_deferred(store, folder)
+            ids = stage_deferred(store, folder)
+            assert len(ids) == 2
+            assert ids == stage_deferred(store, folder)
+            assert AcquisitionQueue(folder).freeze(a.digest(ids), 60) == ids
+            first = folder / "receipts" / ids[0]
+            raw = first.read_bytes()
+            assert json.loads(raw)["descriptor"] == pending[0]
+            first.write_bytes(b"!" + raw[1:])
+            with pytest.raises(PublishError):
+                stage_deferred(store, folder)
         assert [v["source_job"] for v in pending] == ["first", "first"]
         assert tuple(v["pair"] for v in pending) == planned["items"][1:]
         evidence = {
