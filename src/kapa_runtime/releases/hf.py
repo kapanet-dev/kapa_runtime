@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import hashlib
+import inspect
 import json
 import os
 import time
@@ -1355,10 +1356,19 @@ class _HubWriter:
             session.inspections[key] = rows
         return rows
 
-    def _private(self) -> None:
-        info = self.api.repo_info(
-            self.repo_id, repo_type="dataset", token=self._read_token
+    def _head_info(self):
+        # Older Hub clients lack expand. Never retry a failed request with weaker checks.
+        info = self.api.repo_info
+        params = inspect.signature(info).parameters
+        options = {}
+        if "expand" in params or any(p.kind == p.VAR_KEYWORD for p in params.values()):
+            options["expand"] = ["sha", "private"]
+        return info(
+            self.repo_id, repo_type="dataset", token=self._read_token, **options
         )
+
+    def _private(self) -> None:
+        info = self._head_info()
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
 
@@ -1606,9 +1616,7 @@ class _HubWriter:
             )
 
     def _require_head(self, expected):
-        info = self.api.repo_info(
-            self.repo_id, repo_type="dataset", token=self._read_token
-        )
+        info = self._head_info()
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         if getattr(info, "sha", None) != expected:
@@ -1617,9 +1625,7 @@ class _HubWriter:
             )
 
     def _default_head(self):
-        info = self.api.repo_info(
-            self.repo_id, repo_type="dataset", token=self._read_token
-        )
+        info = self._head_info()
         if getattr(info, "private", None) is not self.expected_private:
             raise PublishError("Dataset visibility differs from explicit configuration")
         sha = getattr(info, "sha", None)
