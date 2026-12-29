@@ -102,7 +102,7 @@ def test_withdraw_cli_consent(setup, monkeypatch, flags, apply):
     monkeypatch.setattr(
         withdraw_s,
         "withdraw_layout_s",
-        lambda settings, **kw: (calls.append(kw) or {"state": "planned"}),
+        lambda settings, **kw: calls.append(kw) or {"state": "planned"},
     )
     assert cli.main(["withdraw-layout-s", "--release-id", "withdrawal", *flags]) == 0
     assert calls[0]["apply"] is apply
@@ -239,6 +239,53 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     settings = _cold(settings, api, initial=False)
     with StateStore(settings.state_db) as store:
         pending = admission.queued_inputs(store)
+        from kapa_runtime.releases.deferred_receipts import (
+            recheck_deferred,
+            stage_deferred,
+        )
+        from kapa_runtime.releases.spool import Spool
+        from kapa_runtime.releases.hf import PublishError
+        from kapa_runtime.storage.acquisition import AcquisitionQueue
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            original_offer = AcquisitionQueue.offer_many
+
+            def interrupt(queue, digest):
+                original_offer(queue, digest[:1])
+                raise InterruptedError
+
+            with monkeypatch.context() as patch:
+                patch.setattr(AcquisitionQueue, "offer_many", interrupt)
+                with pytest.raises(InterruptedError):
+                    stage_deferred(store, folder)
+            ids = stage_deferred(store, folder)
+            assert len(ids) == 2
+            assert ids == stage_deferred(store, folder)
+            assert AcquisitionQueue(folder).freeze(a.digest(ids), 60) == ids
+            assert recheck_deferred(store, folder, ids) == tuple(pending)
+            assert recheck_deferred(store, folder, ids[:1]) == (pending[0],)
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, ids[::-1])
+            with pytest.raises(ValueError):
+                recheck_deferred(store, folder, ids[:1] * 2)
+            first = folder / "receipts" / ids[0]
+            raw = first.read_bytes()
+            assert json.loads(raw)["descriptor"] == pending[0]
+            forged = json.loads(raw)
+            observations = forged["observations"]
+            service = next(iter(observations))
+            old = observations[service]
+            observations[service] = ("1" if old[0] == "0" else "0") + old[1:]
+            changed = Spool(first.parent).put_document(forged)["sha256"]
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, (changed, ids[1]))
+            first.write_bytes(b"!" + raw[1:])
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, ids)
+            with pytest.raises(PublishError):
+                stage_deferred(store, folder)
         assert [v["source_job"] for v in pending] == ["first", "first"]
         assert tuple(v["pair"] for v in pending) == planned["items"][1:]
         evidence = {
@@ -250,6 +297,32 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
             v["partition"]["producer_release_id"] is None for v in evidence.values()
         )
         quota = {v: store.reserved_requests(v, "2026-11-12") for v in a.SERVICES}
+    from kapa_runtime.releases.deferred_receipts import frozen_deferred
+
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        batch = a.digest(ids)
+        db = settings.state_db
+        with frozen_deferred(db, folder, batch, 1) as result:
+            assert result == (ids[:1], tuple(pending[:1]))
+            with pytest.raises(RuntimeError, match="writer lock"):
+                StateStore(db)
+        with frozen_deferred(db, folder, batch, 60) as resumed:
+            assert resumed == result
+        with pytest.raises(RuntimeError, match="resume outstanding batch"):
+            with frozen_deferred(db, folder, a.digest(ids[::-1]), 1):
+                pytest.fail("competing batch admitted")
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        queue = AcquisitionQueue(folder)
+        with pytest.raises(ValueError, match="expected sha256"):
+            queue.offer_many((ids[0], "invalid"))
+        assert queue.offer_many((ids[1], ids[1])) == 1
+        assert not queue.offer(ids[1])
+        with pytest.raises(PublishError):
+            with frozen_deferred(db, folder, batch, 1):
+                pytest.fail("out-of-order receipt admitted")
+        assert queue.freeze(batch, 1) == ids[1:]
     # The prior release's self-origin becomes an inherited publication binding.
     monkeypatch.setattr(admission, "_candidate", candidate)
     with client(respond) as http:

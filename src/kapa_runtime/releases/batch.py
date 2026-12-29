@@ -435,7 +435,28 @@ def _commit_body(
     raise PublishError("Commit unresolved")
 
 
-def _snapshot_payloads(manifest, root):
+def _unchanged_files(parent, candidate):
+    """Compare resolved, validated v2 selections only. Never infer deletions."""
+    for key in ("schema_version", "data_schema_version", "parser_version"):
+        value = parent.get(key)
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or value != candidate.get(key)
+        ):
+            return set()
+
+    def entries(snapshot):
+        for part in snapshot["selected_partitions"]:
+            for entry in part["files"]:
+                identity = entry["path"], entry["sha256"], entry["rows"]
+                yield identity, part["schema"], part["parser_version"]
+
+    previous = set(entries(parent))
+    return {item[0] for item in entries(candidate) if item in previous}
+
+
+def _snapshot_payloads(manifest, root, *, verified_files=(), restore=None):
     from ..accumulation import _load
     from .manifest_v2 import MAX_METADATA_BYTES
 
@@ -452,7 +473,21 @@ def _snapshot_payloads(manifest, root):
         return value
 
     entries = resolve_snapshot_inventory(manifest, load_shard)
-    payloads = {f["path"]: _load(root, f["path"]) for f in entries}
+    payloads = {}
+    for entry in entries:
+        name = entry["path"]
+        value = None
+        if (
+            restore is not None
+            and (name, entry["sha256"], entry["rows"]) in verified_files
+        ):
+            value = restore.get(name)
+            if (
+                value is not None
+                and hashlib.sha256(value).hexdigest() != entry["sha256"]
+            ):
+                value = None
+        payloads[name] = _load(root, name) if value is None else value
     for ref in manifest.get("coverage_shards", []):
         name = ref["path"]
         payloads[name] = shards[name] if name in shards else _load(root, name)
@@ -908,19 +943,38 @@ def publish_batch(
         p._require(
             1 <= len(m["batch_scope"]["declared_pairs"]) <= 60, "batch_cap_exceeded"
         )
+
         p._verify_local(root, m)
         if not dry_run:
             store.record_snapshot(m, loader=lambda name: a._load(root, name))
 
         def guard():
-            check_parent(
+            return check_parent(
                 store,
                 m["parent_snapshot"],
                 active_path=settings.active_manifest,
                 publication_job=job_id,
             )
 
-        guard()
+        active = guard()
+        resolved = resolve_snapshot(m, lambda name: a._load(root, name))
+        verified_files = set()
+        if (
+            journal is None
+            and m["release_kind"] != "bootstrap"
+            and active["schema_version"] == m["schema_version"]
+        ):
+            parent_root = settings.snapshots_dir / p._id(active["release_id"])
+            try:
+                parent = resolve_snapshot(
+                    active, lambda name: a._load(parent_root, name)
+                )
+            except (OSError, ValueError):
+                # Optional parent shards cannot weaken candidate validation.
+                pass
+            else:
+                verified_files = _unchanged_files(parent, resolved)
+                del parent
         policy = p._policy(settings)
         p._require(
             a._terms(policy) == m["quality"]["terms_evidence"],
@@ -938,7 +992,6 @@ def publish_batch(
                 "operator_smoke_required",
             )
         secrets = p._loaded_secrets(settings)
-        resolved = resolve_snapshot(m, lambda name: a._load(root, name))
         if not bootstrap:
             by_id = _observation_index(resolved["selected_partitions"])
         for pair in [] if bootstrap else data["plan"]["items"]:
@@ -1033,7 +1086,9 @@ def publish_batch(
             retained = p._promotion_retained_files(
                 settings, store, staging.repo_id, public.repo_id
             )
-            payloads = _snapshot_payloads(m, root)
+            payloads = _snapshot_payloads(
+                m, root, verified_files=verified_files, restore=restore
+            )
             payloads["manifests/release.json"] = dumps_manifest(m).encode()
             for entry in retained:
                 if entry["path"] in payloads:

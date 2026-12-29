@@ -62,7 +62,7 @@ def _rules():
                 m.RENT,
                 m.COV_COLS,
                 m.COVERAGE,
-                m.DISTRICTS,
+                m.district_names(),
                 str(m.KRW),
                 str(m.SIX),
                 *map(

@@ -30,9 +30,11 @@ def admit_pairs(items, parent, *, pair_bytes=2 * 5 * 1024 * 1024):
     current files. Exact encoded deltas at both destinations remain the final gate.
     """
     current = {}
+    counts = {}
     for ref in parent["current_files"]:
         name = ref["path"].split("/bucket=")[0].removesuffix(".parquet")
         current[name] = current.get(name, 0) + ref["size"]
+        counts[name] = counts.get(name, 0) + 1
     accepted, groups, sidos = [], set(), set()
     selections = sum(r["size"] for r in parent["selection_files"])
     for item in items:
@@ -43,16 +45,7 @@ def admit_pairs(items, parent, *, pair_bytes=2 * 5 * 1024 * 1024):
         }
         next_sidos = sidos | {code[:2]}
         u = sum(
-            max(
-                1,
-                sum(
-                    1
-                    for r in parent["current_files"]
-                    if r["path"].startswith(
-                        f"data/current/{kind}/sido={sido}/year={year}"
-                    )
-                ),
-            )
+            counts.get(f"data/current/{kind}/sido={sido}/year={year}", 1)
             for kind, sido, year in next_groups
         )
         ops = u + len(next_sidos) + 7

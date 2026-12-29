@@ -1,14 +1,14 @@
 {
-  "package_sha256": "8c255d112b11047ebee5a91ca3b2e84f45470930cb28e219197cd4ef5c90f8ce",
+  "package_sha256": "d21eb2555222c5aa84648f918cf0b04c5502563dae71c1b9d0cead56eda433d7",
   "provenance": {
-    "baseline_sha": "27f43a5af7a87d2e612e4320ba820225ce3ad1b3",
+    "baseline_sha": "507e3e7fd0a3dd1488c90ecbca531e74c09d374d",
     "format": "t4-apartment-replay/3",
-    "harness_sha256": "8ffd8408333bf20fe5dc323a7e33f8cafc929d2d03c5574ffcc839cd0a3129e2",
+    "harness_sha256": "ed669de326ec8c3c39b84b44b7f6088ecab70b0b3d7b13130b2442721f3399cb",
     "inputs": {
       "tests/fixtures/rtms/rent.xml": "9aff89ec3478f7010d16b53e2a700b66deb04d83673c2a0207b7cf814a7893ef",
       "tests/fixtures/rtms/sale.xml": "da5cd88cc953f487b1152e4f8483dbdaeed99618d9f863c6c74b91267c0179ec",
       "tests/fixtures/rtms/zero.xml": "f8156b61038f2b1a773d185339b49e20f6e69ac60402c561e8aec26293ed707f",
-      "uv.lock": "e413fba8d6033d526ade8682b1546c2d0c530fe15e2fffa578b056d94420b396"
+      "uv.lock": "6ba359940e10e076b50bf7b84394c15beee61ef7e7307dfcf8c80bac8783a56a"
     },
     "license": "SPDX-License-Identifier: AGPL-3.0-only",
     "python": "3.12.13",

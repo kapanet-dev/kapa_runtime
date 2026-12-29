@@ -23,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
-mcp = ["mcp==2.3.0"]
+mcp = ["mcp==2.4.1"]
 
 [project.scripts]
 kapa-runtime = "kapa_runtime.cli:main"

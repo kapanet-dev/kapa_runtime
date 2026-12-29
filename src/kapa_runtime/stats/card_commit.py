@@ -114,15 +114,16 @@ def _market_cards(read, sha):
     if tuple(next(reader)) != market.SALE:
         raise ValueError("invalid_sale_header")
     end = max(m for m, _, _ in coverage["declared"])
-    args = (
-        source,
-        release,
-        selected,
-        list(reader),
-        report["output_csv_rows"],
-        f"{end[:4]}-{end[4:]}",
-    )
+    period = f"{end[:4]}-{end[4:]}"
+    counts = report["output_csv_rows"]
     original = read("README.md")
+    if market.national_summary(coverage):
+        national_args = source, release, coverage, counts, period
+        if market.national_card(*national_args) != original:
+            raise ValueError("not_the_expected_first_commit_card")
+        return {"README.md": market.national_card(*national_args, sha)}
+
+    args = source, release, selected, list(reader), counts, period
     # Market's provenance has no original target ID. Select a known template
     # only by matching the complete bytes of the card at the data commit.
     for edition in market.MARKET_CARD_EDITIONS:
