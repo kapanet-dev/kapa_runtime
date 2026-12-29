@@ -1361,7 +1361,7 @@ class _HubWriter:
         info = self.api.repo_info
         params = inspect.signature(info).parameters
         options = {}
-        if "expand" in params or any(p.kind == p.VAR_KEYWORD for p in params.values()):
+        if "expand" in params:
             options["expand"] = ["sha", "private"]
         return info(
             self.repo_id, repo_type="dataset", token=self._read_token, **options
