@@ -648,7 +648,7 @@ def _verify_workspace(settings, manifest):
         raise PipelineError("workspace_revision_mismatch") from None
 
 
-def _verify_local(root, manifest, *, verified_files=()):
+def _verify_local(root, manifest):
     if manifest.get("schema_version") == "kapa-runtime-release/3":
         from .releases.layout_s import verify, inventory
 
@@ -688,11 +688,7 @@ def _verify_local(root, manifest, *, verified_files=()):
         path = root / relative_path(entry["path"])
         _safe_path(path)
         _require(_hash(path) == entry["sha256"], "local_hash_mismatch")
-        # Always hash local bytes, even when the parent proved schema and rows.
-        if (
-            path.suffix == ".parquet"
-            and (entry["path"], entry["sha256"], entry["rows"]) not in verified_files
-        ):
+        if path.suffix == ".parquet":
             _require(
                 pq.read_schema(path).equals(expected_schema, check_metadata=True),
                 "schema_mismatch",

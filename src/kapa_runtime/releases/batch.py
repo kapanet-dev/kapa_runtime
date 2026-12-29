@@ -944,6 +944,10 @@ def publish_batch(
             1 <= len(m["batch_scope"]["declared_pairs"]) <= 60, "batch_cap_exceeded"
         )
 
+        p._verify_local(root, m)
+        if not dry_run:
+            store.record_snapshot(m, loader=lambda name: a._load(root, name))
+
         def guard():
             return check_parent(
                 store,
@@ -971,9 +975,6 @@ def publish_batch(
             else:
                 verified_files = _unchanged_files(parent, resolved)
                 del parent
-        p._verify_local(root, m, verified_files=verified_files)
-        if not dry_run:
-            store.record_snapshot(m, loader=lambda name: a._load(root, name))
         policy = p._policy(settings)
         p._require(
             a._terms(policy) == m["quality"]["terms_evidence"],
