@@ -595,7 +595,7 @@ def test_migration_cli_requires_explicit_apply(
     monkeypatch.setattr(
         migrate_s,
         "migrate_layout_s",
-        lambda settings, **kwargs: (calls.append(kwargs) or {"state": "planned"}),
+        lambda settings, **kwargs: calls.append(kwargs) or {"state": "planned"},
     )
     assert cli.main(["migrate-layout-s", "--release-id", "to-s", *flags]) == 0
     assert calls[0]["apply"] is apply and calls[0]["dry_run"] is True
@@ -659,6 +659,16 @@ def test_pair_deferral_groups_and_bytes():
     assert len(accepted) == 36 and accepted + deferred == items
     accepted, deferred = admit_pairs(items, m, pair_bytes=200 * 1024 * 1024)
     assert len(accepted) == 1 and len(deferred) == 59
+    # Splitting one existing group into three objects costs two extra operations.
+    m["current_files"] = [
+        {
+            "path": f"data/current/sale/sido=11/year=2000/bucket={i:02x}.parquet",
+            "size": 100,
+        }
+        for i in range(3)
+    ]
+    accepted, deferred = admit_pairs(items, m, pair_bytes=0)
+    assert len(accepted) == 35 and accepted + deferred == items
 
 
 def test_s_parent_loads_selection_larger_than_json_limit(migration, monkeypatch):
