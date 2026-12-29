@@ -250,14 +250,14 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
 
         with TemporaryDirectory() as temp:
             folder = Path(temp)
-            original_offer = AcquisitionQueue.offer
+            original_offer = AcquisitionQueue.offer_many
 
             def interrupt(queue, digest):
-                original_offer(queue, digest)
+                original_offer(queue, digest[:1])
                 raise InterruptedError
 
             with monkeypatch.context() as patch:
-                patch.setattr(AcquisitionQueue, "offer", interrupt)
+                patch.setattr(AcquisitionQueue, "offer_many", interrupt)
                 with pytest.raises(InterruptedError):
                     stage_deferred(store, folder)
             ids = stage_deferred(store, folder)
@@ -297,6 +297,32 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
             v["partition"]["producer_release_id"] is None for v in evidence.values()
         )
         quota = {v: store.reserved_requests(v, "2026-11-12") for v in a.SERVICES}
+    from kapa_runtime.releases.deferred_receipts import frozen_deferred
+
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        batch = a.digest(ids)
+        db = settings.state_db
+        with frozen_deferred(db, folder, batch, 1) as result:
+            assert result == (ids[:1], tuple(pending[:1]))
+            with pytest.raises(RuntimeError, match="writer lock"):
+                StateStore(db)
+        with frozen_deferred(db, folder, batch, 60) as resumed:
+            assert resumed == result
+        with pytest.raises(RuntimeError, match="resume outstanding batch"):
+            with frozen_deferred(db, folder, a.digest(ids[::-1]), 1):
+                pytest.fail("competing batch admitted")
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        queue = AcquisitionQueue(folder)
+        with pytest.raises(ValueError, match="expected sha256"):
+            queue.offer_many((ids[0], "invalid"))
+        assert queue.offer_many((ids[1], ids[1])) == 1
+        assert not queue.offer(ids[1])
+        with pytest.raises(PublishError):
+            with frozen_deferred(db, folder, batch, 1):
+                pytest.fail("out-of-order receipt admitted")
+        assert queue.freeze(batch, 1) == ids[1:]
     # The prior release's self-origin becomes an inherited publication binding.
     monkeypatch.setattr(admission, "_candidate", candidate)
     with client(respond) as http:

@@ -56,14 +56,16 @@ class AcquisitionQueue:
                 raise
 
     def offer(self, receipt: str) -> bool:
+        return self.offer_many((receipt,)) == 1
+
+    def offer_many(self, receipts: tuple[str, ...]) -> int:
+        """Append an ordered receipt set atomically, including on retry."""
+        rows = tuple((_digest(item),) for item in receipts)
         with self._write() as db:
-            return (
-                db.execute(
-                    "INSERT INTO receipts(digest) VALUES (?) ON CONFLICT(digest) DO NOTHING",
-                    (_digest(receipt),),
-                ).rowcount
-                == 1
-            )
+            return db.executemany(
+                "INSERT INTO receipts(digest) VALUES (?) ON CONFLICT(digest) DO NOTHING",
+                rows,
+            ).rowcount
 
     @staticmethod
     def _items(db, batch):
