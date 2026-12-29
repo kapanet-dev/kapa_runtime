@@ -32,6 +32,13 @@ def _bind(db, delta, recovery):
     for pin in (parent["digest"], delta["candidate"]):
         _check(re.fullmatch("[0-9a-f]{64}", pin))
     for table, key in (("batch_publications", "job_id"), ("releases", "release_id")):
+        if (
+            table == "batch_publications"
+            and not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE", (table,)
+            ).fetchone()
+        ):
+            continue
         _check(
             not db.execute(
                 f"SELECT 1 FROM {table} WHERE {key} IN (?,?)", (job, recovery)

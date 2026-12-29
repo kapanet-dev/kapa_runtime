@@ -172,3 +172,12 @@ def test_rollback_and_retry(case):
         assert not out.execute("SELECT * FROM recovery_plans").fetchall()
         out.execute("DROP TRIGGER fail")
     assert prepare(db, path, delta)["source"] == "old"
+
+
+def test_before_first_publication(case):
+    db, _, _ = case
+    db.execute("DROP TABLE batch_publications")
+    db.commit()
+    before = list(db.iterdump())
+    assert len(prepare(*case)["links"]) == 60
+    assert list(db.iterdump()) == before
