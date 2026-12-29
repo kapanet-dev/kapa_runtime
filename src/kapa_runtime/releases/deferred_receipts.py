@@ -1,9 +1,24 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Local-only receipt staging for deferred S pairs under the StateStore lock."""
 
+import json
+
+from .hf import PublishError
 from .s_accumulation import admitted_evidence, queued_inputs
 from .spool import Spool
 from ..storage.acquisition import AcquisitionQueue
+
+
+def _receipt(store, descriptor):
+    evidence = admitted_evidence(store, descriptor)
+    return {
+        "version": 1,
+        "descriptor": descriptor,
+        "observations": {
+            item["partition"]["service_id"]: item["partition"]["observation_id"]
+            for item in evidence
+        },
+    }
 
 
 def stage_deferred(store, directory):
@@ -19,18 +34,32 @@ def stage_deferred(store, directory):
     spool = Spool(queue.path.parent / "receipts")
     entries = []
     for descriptor in pending:
-        evidence = admitted_evidence(store, descriptor)
-        document = {
-            "version": 1,
-            "descriptor": descriptor,
-            "observations": {
-                item["partition"]["service_id"]: item["partition"]["observation_id"]
-                for item in evidence
-            },
-        }
+        document = _receipt(store, descriptor)
         entries.append(spool.put_document(document)["sha256"])
     if len(set(entries)) != len(entries):
         raise ValueError("duplicate deferred receipt")
     for digest in entries:
         queue.offer(digest)
     return tuple(entries)
+
+
+def recheck_deferred(store, directory, frozen):
+    """Verify a frozen FIFO prefix under the StateStore lock and return its inputs."""
+    ids = tuple(frozen)
+    pending = queued_inputs(store)
+    if not 1 <= len(ids) <= min(60, len(pending)) or len(set(ids)) != len(ids):
+        raise ValueError("invalid deferred receipt batch")
+    spool = Spool(directory / "receipts")
+    inputs = tuple(pending[: len(ids)])
+    for digest, descriptor in zip(ids, inputs, strict=True):
+        # Match Spool.put_document exactly, without recreating missing objects.
+        expected = json.dumps(
+            _receipt(store, descriptor),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        if spool.read({"sha256": digest, "size": len(expected)}) != expected:
+            raise PublishError("Deferred receipt differs from ledger")
+    return inputs

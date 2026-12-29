@@ -102,7 +102,7 @@ def test_withdraw_cli_consent(setup, monkeypatch, flags, apply):
     monkeypatch.setattr(
         withdraw_s,
         "withdraw_layout_s",
-        lambda settings, **kw: (calls.append(kw) or {"state": "planned"}),
+        lambda settings, **kw: calls.append(kw) or {"state": "planned"},
     )
     assert cli.main(["withdraw-layout-s", "--release-id", "withdrawal", *flags]) == 0
     assert calls[0]["apply"] is apply
@@ -239,7 +239,11 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
     settings = _cold(settings, api, initial=False)
     with StateStore(settings.state_db) as store:
         pending = admission.queued_inputs(store)
-        from kapa_runtime.releases.deferred_receipts import stage_deferred
+        from kapa_runtime.releases.deferred_receipts import (
+            recheck_deferred,
+            stage_deferred,
+        )
+        from kapa_runtime.releases.spool import Spool
         from kapa_runtime.releases.hf import PublishError
         from kapa_runtime.storage.acquisition import AcquisitionQueue
         from tempfile import TemporaryDirectory
@@ -260,10 +264,26 @@ def test_actual_overflow_checkpoint_and_cold_fifo(migration, monkeypatch):
             assert len(ids) == 2
             assert ids == stage_deferred(store, folder)
             assert AcquisitionQueue(folder).freeze(a.digest(ids), 60) == ids
+            assert recheck_deferred(store, folder, ids) == tuple(pending)
+            assert recheck_deferred(store, folder, ids[:1]) == (pending[0],)
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, ids[::-1])
+            with pytest.raises(ValueError):
+                recheck_deferred(store, folder, ids[:1] * 2)
             first = folder / "receipts" / ids[0]
             raw = first.read_bytes()
             assert json.loads(raw)["descriptor"] == pending[0]
+            forged = json.loads(raw)
+            observations = forged["observations"]
+            service = next(iter(observations))
+            old = observations[service]
+            observations[service] = ("1" if old[0] == "0" else "0") + old[1:]
+            changed = Spool(first.parent).put_document(forged)["sha256"]
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, (changed, ids[1]))
             first.write_bytes(b"!" + raw[1:])
+            with pytest.raises(PublishError):
+                recheck_deferred(store, folder, ids)
             with pytest.raises(PublishError):
                 stage_deferred(store, folder)
         assert [v["source_job"] for v in pending] == ["first", "first"]
