@@ -80,7 +80,8 @@ def test_replace_files_reuses_plan_with_head_check_before_commit(tmp_path):
     calls = []
     original_info, original_commit = api.repo_info, api.create_commit
 
-    def repo_info(*args, **kwargs):
+    def repo_info(*args, expand=None, **kwargs):
+        assert expand == ["sha", "private"]
         calls.append("repo_info")
         return original_info(*args, **kwargs)
 
