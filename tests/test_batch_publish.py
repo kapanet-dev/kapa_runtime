@@ -41,6 +41,8 @@ def publication(setup, monkeypatch, request):
     ]:
         api.create_repo(repo, private=private)
     parent = a.p._read_manifest(settings.active_manifest)
+    if namespace == "same-parser":
+        parent["parser_version"] = a.adapter.PARSER_VERSION
     payloads = {
         f["path"]: (settings.snapshots_dir / "A" / f["path"]).read_bytes()
         for part in parent["selected_partitions"]
@@ -1193,3 +1195,57 @@ def test_restore_snapshot_download_budget(tmp_path):
         assert report.passed and captured == api.files
         assert len(api.downloads) == (2 if sources else 120)
         assert api.get_paths_info.call_count == 2
+
+
+@pytest.mark.parametrize("publication", ["same-parser"], indirect=True)
+def test_verified_parent_selection(publication, monkeypatch):
+    from kapa_runtime.releases import batch
+
+    settings, api = publication
+    original = batch._snapshot_payloads
+    seen = []
+
+    def prepare(manifest, root, *, verified_files, restore):
+        seen.extend(verified_files)
+        return original(manifest, root, verified_files=verified_files, restore=restore)
+
+    monkeypatch.setattr(batch, "_snapshot_payloads", prepare)
+    publish_batch(settings, job_id="B", dry_run=True, api=api)
+    assert len(seen) == 2
+
+
+def test_metadata_and_restore_must_match(monkeypatch, tmp_path):
+    from kapa_runtime.releases import batch
+
+    raw = b"verified"
+    entry = dict(path="one.parquet", sha256=hashlib.sha256(raw).hexdigest(), rows=1)
+    part = dict(schema="data", parser_version="p", files=[entry])
+    old = dict(
+        schema_version="v2",
+        data_schema_version="data",
+        parser_version="p",
+        selected_partitions=[part],
+    )
+    for field in ("schema_version", "data_schema_version", "parser_version"):
+        assert not batch._unchanged_files(old, dict(old, **{field: "other"}))
+    for change in (dict(rows=2), dict(path="other"), dict(sha256="a" * 64)):
+        changed = dict(part, files=[dict(entry, **change)])
+        assert not batch._unchanged_files(old, dict(old, selected_partitions=[changed]))
+    assert not batch._unchanged_files(
+        old, dict(old, selected_partitions=[dict(part, parser_version="new")])
+    )
+    verified = batch._unchanged_files(old, old)
+    monkeypatch.setattr(batch, "resolve_snapshot_inventory", lambda m, load: [entry])
+    reads = []
+
+    def load(root, name):
+        reads.append(name)
+        return raw
+
+    monkeypatch.setattr(a, "_load", load)
+    for value in (raw, b"corrupt", None):
+        result = batch._snapshot_payloads(
+            old, tmp_path, verified_files=verified, restore={entry["path"]: value}
+        )
+        assert result == {entry["path"]: raw}
+    assert reads == [entry["path"]] * 2

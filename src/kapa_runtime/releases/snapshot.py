@@ -92,6 +92,7 @@ def check_parent(
             not pending - {publication_job, *preview_superseded},
             "Unresolved publication journal",
         )
+    return active
 
 
 def _owned_pairs(block):
