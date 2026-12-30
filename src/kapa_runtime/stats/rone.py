@@ -12,6 +12,7 @@ import tempfile
 from ..dataset_card import LICENSE_METADATA, LICENSE_SCOPE, UNOFFICIAL_EN, UNOFFICIAL_KO
 from kapa_runtime.storage.metadata import read_metadata
 
+from ..releases.snapshot import _install_directory
 from .common import (
     CARD_EDITIONS,
     ISSUES_URL,
@@ -27,23 +28,28 @@ from .rone_collect import (
     META,
     MISSING,
     NUMBER,
-    PAGE_SIZE,
     REGIONS,
     TABLES,
     WEEK_COUNT,
     NumberToken,
     base_reference,
+    data_params,
     digest,
     discover,
     json_bytes,
     json_doc,
+    meta_params,
     page_count,
     parse_response,
+    private_payload,
     require,
+    request_receipt,
     row_identity,
     scoped_identity,
+    snapshot_receipts,
     validate_end,
     validate_meta,
+    verify_receipt,
     week_date,
 )
 
@@ -128,13 +134,28 @@ COLUMNS = (
 )
 
 
-def read_pages(raw, refs, prefix, service, size, used, *, expected=None, identity=None):
+def read_pages(
+    raw,
+    refs,
+    prefix,
+    service,
+    size,
+    used,
+    *,
+    expected=None,
+    identity=None,
+    projection=None,
+):
     require(isinstance(refs, list) and bool(refs), "Missing raw page list")
     rows, count, seen = [], None, set()
     for page, ref in enumerate(refs, 1):
         name = f"{prefix}-{page:03d}.json"
         require(
-            ref["name"] == name and name not in used, "Invalid or repeated raw filename"
+            isinstance(ref, dict)
+            and ref.get("name") == name
+            and name not in used
+            and (projection is None or set(ref) == {"name", "sha256"}),
+            "Invalid or repeated raw filename",
         )
         path = checked_path(raw / name)
         require(
@@ -143,6 +164,12 @@ def read_pages(raw, refs, prefix, service, size, used, *, expected=None, identit
         payload = read_metadata(path, as_bytes=True)
         require(digest(payload) == ref["sha256"], "Raw page digest mismatch")
         total, batch = parse_response(payload.decode("utf-8"), service)
+        if projection is not None:
+            require(
+                private_payload(service, total, batch, projection).encode("utf-8")
+                == payload,
+                "Raw R-ONE page is not an exact projection",
+            )
         count = page_count(total, len(batch), size, len(rows), count, expected)
         for row in batch:
             if identity:
@@ -179,7 +206,7 @@ def load_snapshot(raw):
     manifest_raw = read_metadata(manifest_path, as_bytes=True)
     snapshot = json_doc(manifest_raw.decode("utf-8"))
     require(
-        snapshot["schema_version"] == 1 and set(snapshot["tables"]) == set(TABLES),
+        snapshot["schema_version"] in (1, 2) and set(snapshot["tables"]) == set(TABLES),
         "Unexpected raw snapshot version/scope",
     )
     observed = datetime.fromisoformat(snapshot["observed_at"])
@@ -191,12 +218,22 @@ def load_snapshot(raw):
     end = snapshot["end_week"]
     weeks = validate_end(end, observed)
     used, tables, rows_by_table = {"snapshot.json"}, {}, {}
+    requests = {}
+
+    def read_unit(refs, prefix, service, params, **checks):
+        if snapshot["schema_version"] == 2:
+            checks["projection"] = params["STATBL_ID"]
+        rows = read_pages(raw, refs, prefix, service, params["pSize"], used, **checks)
+        if snapshot["schema_version"] == 2:
+            requests[prefix] = request_receipt(service, params, refs, len(rows))
+        return rows
+
     kst_date = observed.astimezone(KST).date().isoformat()
     release_id = f"{end}-{digest(manifest_raw)[:20]}"
     for table in TABLES:
         spec = snapshot["tables"][table]
-        (meta,) = read_pages(
-            raw, spec["meta"], f"{table}-meta", META, 5, used, expected=1
+        (meta,) = read_unit(
+            spec["meta"], f"{table}-meta", META, meta_params(table), expected=1
         )
         validate_meta(meta, table)
         base_date, base_value = base_reference(meta.get("RPSTUI_NM"))
@@ -204,13 +241,11 @@ def load_snapshot(raw):
             date.fromisoformat(base_date) <= observed.astimezone(KST).date(),
             "Future table basis",
         )
-        discovery = read_pages(
-            raw,
+        discovery = read_unit(
             spec["discovery"],
             f"{table}-discovery",
             DATA,
-            PAGE_SIZE,
-            used,
+            data_params(table, end, end),
             identity=lambda r: row_identity(r, table, [end]),
         )
         item, regions = discover(discovery, table, end)
@@ -219,13 +254,11 @@ def load_snapshot(raw):
         for index, region in enumerate(REGIONS, 1):
             source = regions[region]
             cls = source["cls_id"]
-            series = read_pages(
-                raw,
+            series = read_unit(
                 spec["series"][region],
                 f"{table}-series{index}",
                 DATA,
-                PAGE_SIZE,
-                used,
+                data_params(table, weeks[0], end, item=item, cls=cls),
                 expected=WEEK_COUNT,
                 identity=lambda r: scoped_identity(r, table, weeks, item, cls),
             )
@@ -312,6 +345,9 @@ def load_snapshot(raw):
         {p.name for p in raw.iterdir()} == used,
         "Unexpected files or missing files in private snapshot",
     )
+    receipts = snapshot_receipts(snapshot, requests.keys())
+    for prefix, receipt in requests.items():
+        verify_receipt(receipts, prefix, receipt)
     return release_id, observed_iso, weeks, tables, rows_by_table
 
 
@@ -1825,7 +1861,7 @@ def build(
         if verify:
             verify_tree(stage, output)
         else:
-            stage.rename(output)
+            _install_directory(stage, output, replace=False)
     return result
 
 

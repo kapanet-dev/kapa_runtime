@@ -188,6 +188,19 @@ def _row(record: TransactionRecord) -> dict:
     return row
 
 
+def _write_partition_table(table, stream):
+    """Encode a table with the legacy partition writer's byte format."""
+    pq.write_table(
+        table,
+        stream,
+        compression="zstd",
+        version="2.6",
+        use_dictionary=False,
+        write_statistics=True,
+        row_group_size=65536,
+    )
+
+
 def write_partition(
     records,
     root,
@@ -251,15 +264,7 @@ def write_partition(
     )
     try:
         with os.fdopen(fd, "wb") as stream:
-            pq.write_table(
-                table,
-                stream,
-                compression="zstd",
-                version="2.6",
-                use_dictionary=False,
-                write_statistics=True,
-                row_group_size=65536,
-            )
+            _write_partition_table(table, stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, target)

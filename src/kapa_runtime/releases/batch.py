@@ -182,9 +182,21 @@ def record_verified(store, job, journal, phase, writer, sha, payloads, report):
     """
     from . import file_payload as fp
 
-    if {name: digest for name, digest, _ in report.verified_inventory} != fp.hashes(
-        payloads
-    ):
+    hashes = fp.hashes(payloads)
+    if journal.get("kind") == "recovery-hold-v1":
+        attempt = journal.get("recovery_attempts", {}).get(phase)
+        if (
+            not attempt
+            or attempt["repo"] != writer.repo_id
+            or sha == attempt["parents"][phase]
+            or inventory_digest(hashes) != journal["intent"]["expected_digest"]
+            or not report.passed
+            or report.revisions != ((writer.repo_id, sha),)
+            or len(report.verified_inventory) != len(payloads)
+            or _load(store, job) != journal
+        ):
+            return False
+    if {name: digest for name, digest, _ in report.verified_inventory} != hashes:
         return False
     receipt = dict(
         phase=phase,

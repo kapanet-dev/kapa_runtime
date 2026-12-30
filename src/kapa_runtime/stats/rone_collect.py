@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from kapa_runtime.credentials import Secret, redact as runtime_redact
 
+from ..releases.snapshot import _install_directory
 from .common import atomic_write, checked_path
 
 API = "https://www.reb.or.kr/r-one/openapi/"
@@ -280,6 +281,97 @@ def data_params(table, first, last, *, item=None, cls=None):
     if item is not None:
         params.update(ITM_ID=item, CLS_ID=cls)
     return params
+
+
+REQUEST_PARAMS = {
+    META: ("STATBL_ID", "pSize"),
+    DATA: (
+        "STATBL_ID",
+        "DTACYCLE_CD",
+        "START_WRTTIME",
+        "END_WRTTIME",
+        "ITM_ID",
+        "CLS_ID",
+        "pSize",
+    ),
+}
+
+
+def request_receipt(service, params, refs, row_count):
+    """Describe the accepted projections using only the source request allowlist."""
+    size = params["pSize"]
+    return {
+        "service": service,
+        "total_rows": row_count,
+        "params": {
+            field: params[field] for field in REQUEST_PARAMS[service] if field in params
+        },
+        "pages": [
+            {
+                "pIndex": index,
+                "name": ref["name"],
+                "sha256": ref["sha256"],
+                "rows": min(size, row_count - (index - 1) * size),
+            }
+            for index, ref in enumerate(refs, 1)
+        ],
+    }
+
+
+def verify_data_index(receipts, prefix, params, refs, names, minimum=1):
+    """Check v2 pagination against the recorded total without opening data files.
+
+    Iteration verifies the actual bytes, projection, source total and row identities.
+    """
+    require(isinstance(refs, list) and bool(refs), "Missing raw page list")
+    for page, ref in enumerate(refs, 1):
+        name = f"{prefix}-{page:03d}.json"
+        require(
+            isinstance(ref, dict) and ref.get("name") == name and name not in names,
+            "Invalid or repeated raw filename",
+        )
+        names.add(name)
+    if receipts is None:
+        return
+    receipt = receipts.get(prefix) if isinstance(receipts, dict) else None
+    total = receipt.get("total_rows") if isinstance(receipt, dict) else None
+    size = params["pSize"]
+    require(
+        type(total) is int
+        and total >= minimum
+        and (len(refs) - 1) * size < total <= len(refs) * size
+        and all(
+            set(ref) == {"name", "sha256"}
+            and type(ref["sha256"]) is str
+            and re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+            for ref in refs
+        ),
+        "R-ONE request evidence disagrees with page references or total",
+    )
+    # Reconstructing every page length also binds their sum to the recorded total.
+    verify_receipt(receipts, prefix, request_receipt(DATA, params, refs, total))
+
+
+def snapshot_receipts(snapshot, expected):
+    """Return a v2 receipt inventory or no evidence for a v1 snapshot."""
+    receipts = snapshot.get("requests")
+    if snapshot["schema_version"] == 1:
+        require("requests" not in snapshot, "Unexpected evidence in legacy snapshot")
+        return None
+    require(
+        isinstance(receipts, dict) and receipts.keys() == expected,
+        "R-ONE request evidence disagrees with snapshot inventory",
+    )
+    return receipts
+
+
+def verify_receipt(receipts, prefix, expected):
+    if receipts is not None:
+        require(
+            isinstance(receipts, dict)
+            and json_bytes(receipts.get(prefix)) == json_bytes(expected),
+            "R-ONE request evidence disagrees with snapshot pages or scope",
+        )
 
 
 def url(service, params, page, key):
@@ -762,6 +854,7 @@ def journal_unit(
     live=False,
     invalidates=(),
     budget=0,
+    receipts=None,
     **checks,
 ):
     """Return (refs, rows, check(rows)); journal the unit only once ``check`` accepted it.
@@ -777,7 +870,10 @@ def journal_unit(
             refs, rows = client.pages(
                 stage, prefix, service, params, replay=previous, **checks
             )
-            return refs, rows, check(rows)
+            result = check(rows)
+            if receipts is not None:
+                receipts[prefix] = request_receipt(service, params, refs, len(rows))
+            return refs, rows, result
         except Invalid:
             pass  # Missing, changed or no longer acceptable: fetch the unit again.
     if budget > client.cap - client.call_count:
@@ -790,6 +886,8 @@ def journal_unit(
     result = check(
         rows
     )  # Raises before journaling: a rejected response is never replayed.
+    if receipts is not None:
+        receipts[prefix] = request_receipt(service, params, refs, len(rows))
     updated = {"request": request, "pages": refs}
     if updated == entry:
         return (
@@ -913,6 +1011,8 @@ def collect(raw_dir, end, client, observed):
         if any(f"{table}-{s}" not in journal["units"] for s in suffixes)
     }
 
+    requests = {}
+
     def unit(prefix, service, params, check=lambda rows: None, **options):
         return journal_unit(
             journal,
@@ -923,6 +1023,7 @@ def collect(raw_dir, end, client, observed):
             service,
             params,
             check,
+            receipts=requests,
             **options,
         )
 
@@ -969,8 +1070,9 @@ def collect(raw_dir, end, client, observed):
             snapshot["series"][region] = refs
     manifest = json_bytes(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "end_week": end,
+            "requests": requests,
             "observed_at": journal["observed_at"],
             "tables": snapshots,
         }
@@ -1000,6 +1102,6 @@ def collect(raw_dir, end, client, observed):
                 "Unexpected entry in R-ONE page directory",
             )
             path.unlink()
-    stage.rename(raw_dir)
+    _install_directory(stage, raw_dir, replace=False)
     shutil.rmtree(work)
     return client.call_count

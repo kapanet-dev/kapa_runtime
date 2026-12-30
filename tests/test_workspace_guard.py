@@ -1135,4 +1135,41 @@ def test_runtime_source_uses_guard_and_configured_owner(
         ):
             p._git_revision(settings)
     else:
-        assert p._git_revision(settings) == git(path, "rev-parse", "HEAD")
+        expected = git(path, "rev-parse", "HEAD")
+        commands = []
+        run_git = w._run_git
+
+        def record(repo, *args, **kwargs):
+            commands.append(args)
+            return run_git(repo, *args, **kwargs)
+
+        monkeypatch.setattr(w, "_run_git", record)
+        for _ in range(2):
+            commands.clear()
+            assert p._git_revision(settings) == expected
+            assert [args[0] for args in commands].count("config") == 1
+            assert commands[-2][0] == "status"
+            assert commands[-1] == ("rev-parse", "HEAD")
+
+        commands.clear()
+        with pytest.raises(p.PipelineError, match="^source_revision_unavailable$"):
+            p._git_revision(SimpleNamespace(trusted_repo_owners=()))
+        assert not commands
+
+        git(path, "update-index", "--skip-worktree", "README")
+        with pytest.raises(p.PipelineError, match="^source_revision_unavailable$"):
+            p._git_revision(settings)
+        assert commands[-1] == ("ls-files", "-v", "-z")
+
+
+def test_source_rejects_non_sha1_head(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    git(tmp_path, "init", "--object-format=sha256")
+    (tmp_path / "README").write_text("fixture")
+    assert len(commit(tmp_path)) == 64
+    monkeypatch.setattr(
+        p, "__file__", str(tmp_path / "src" / "kapa_runtime" / "pipeline.py")
+    )
+    with pytest.raises(p.PipelineError, match="^invalid_source_revision$"):
+        p._git_revision(SimpleNamespace(trusted_repo_owners=()))

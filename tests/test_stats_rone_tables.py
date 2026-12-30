@@ -39,6 +39,7 @@ from test_stats_rone_land import (
     FakeRone as LandFake,
     END as LAND_END,
     envelope,
+    legacy_snapshot,
     number,
     tree,
 )
@@ -1150,6 +1151,30 @@ def test_pinned_card_commit_and_recovery_for_schema_3(tmp_path, with_land, land_
     )
 
 
+def test_v2_multi_table_request_page_digest_tampering_is_rejected(tmp_path):
+    _, result = collect(tmp_path)
+    assert result["complete"]
+    raw = tmp_path / "tables"
+    assert list(rt.iter_units(rt.load(raw), RATE))
+
+    index = raw / "snapshot.json"
+    snapshot = json.loads(index.read_bytes())
+    assert snapshot["schema_version"] == 2
+    unit = f"{RATE}-QY202502"
+    page = snapshot["requests"][unit]["pages"][0]
+    ref = snapshot["tables"][RATE]["units"][unit][0]
+    assert (
+        page["sha256"]
+        == ref["sha256"]
+        == sha256((raw / ref["name"]).read_bytes()).hexdigest()
+    )
+    page["sha256"] = "0" * 64
+    index.write_bytes(c.json_bytes(snapshot))
+
+    with pytest.raises(c.Invalid, match="request evidence disagrees"):
+        list(rt.iter_units(rt.load(raw), RATE))
+
+
 def test_tampered_extra_or_held_snapshot_files_are_rejected(tmp_path):
     weekly_raw = weekly(tmp_path)
     collect(tmp_path)
@@ -1530,12 +1555,13 @@ def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(
     weekly_raw = weekly(tmp_path)
     collect(tmp_path)
     land.collect(tmp_path / "land", LAND_END, labelled_fake().collector(), NOW)
+    weekly_raw = legacy_snapshot(weekly_raw)
+    land_raw = legacy_snapshot(tmp_path / "land")
+    tables_raw = legacy_snapshot(tmp_path / "tables")
     old, new = tmp_path / "old", tmp_path / "new"
     with monkeypatch.context() as patch:
         patch.setattr(b, "TABLES_CARD_EDITIONS", b.TABLES_CARD_EDITIONS[3:])
-        b.build(
-            weekly_raw, old, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables"
-        )
+        b.build(weekly_raw, old, land_raw=land_raw, tables_raw=tables_raw)
     before = tree(old)
     assert {
         k: sha256(before[k]).hexdigest()
@@ -1546,16 +1572,16 @@ def test_schema_3_builds_before_curated_names_stay_byte_identical_and_verify(
         weekly_raw,
         old,
         verify=True,
-        land_raw=tmp_path / "land",
-        tables_raw=tmp_path / "tables",
+        land_raw=land_raw,
+        tables_raw=tables_raw,
     )
-    b.build(weekly_raw, new, land_raw=tmp_path / "land", tables_raw=tmp_path / "tables")
+    b.build(weekly_raw, new, land_raw=land_raw, tables_raw=tables_raw)
     b.build(
         weekly_raw,
         new,
         verify=True,
-        land_raw=tmp_path / "land",
-        tables_raw=tmp_path / "tables",
+        land_raw=land_raw,
+        tables_raw=tables_raw,
     )
     after = tree(new)
     assert {k for k in after if after[k] != before[k]} == {
