@@ -617,26 +617,15 @@ def _git_revision(settings):
     # Keep the lexical checkout until the guard rejects reparse points.
     repo = Path(__file__).absolute().parents[2]
 
-    def git(*args):
-        return workspace_guard.git(
-            repo, *args, trusted_repo_owners=settings.trusted_repo_owners
-        )
-
     try:
-        _require(
-            not git(
-                "status",
-                "--porcelain=v1",
-                "--untracked-files=all",
-                "--ignore-submodules=none",
-            ),
-            "source_repository_dirty",
-        )
-        sha = git("rev-parse", "HEAD")
+        sha = workspace_guard.source_head(repo, settings.trusted_repo_owners)
         _require(re.fullmatch(r"[0-9a-f]{40}", sha), "invalid_source_revision")
         return sha
     except workspace_guard.WorkspaceError as exc:
-        if str(exc) == "workspace_repository_submodules_unsupported":
+        if str(exc) in {
+            "source_repository_dirty",
+            "workspace_repository_submodules_unsupported",
+        }:
             raise PipelineError(str(exc)) from None
         raise PipelineError("source_revision_unavailable") from None
 
