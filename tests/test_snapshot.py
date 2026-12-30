@@ -11,14 +11,16 @@ from kapa_runtime.storage.state import StateStore
 from test_manifest_v2 import root, partitions
 
 
+@pytest.mark.parametrize("allow_replace", [True, False])
 @pytest.mark.parametrize("winerror", [5, 32])
 def test_directory_install_retries_windows_rename_contention(
-    tmp_path, monkeypatch, winerror
+    tmp_path, monkeypatch, winerror, allow_replace
 ):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     (source / "proof").write_bytes(b"verified")
-    replace = snapshot.os.replace
+    operation = "replace" if allow_replace else "rename"
+    replace = getattr(snapshot.os, operation)
     error = PermissionError("synthetic Windows rename contention")
     error.winerror = winerror
     sleeps = []
@@ -29,9 +31,9 @@ def test_directory_install_retries_windows_rename_contention(
             raise error
         return replace(src, dst)
 
-    monkeypatch.setattr(snapshot.os, "replace", contended)
+    monkeypatch.setattr(snapshot.os, operation, contended)
     monkeypatch.setattr(snapshot, "sleep", sleeps.append)
-    snapshot._install_directory(source, target)
+    snapshot._install_directory(source, target, replace=allow_replace)
     assert len(sleeps) == 1
     assert not source.exists()
     assert (target / "proof").read_bytes() == b"verified"

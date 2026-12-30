@@ -406,11 +406,14 @@ def write_once(root, name, payload, digest):
     return path
 
 
-def _install_directory(source, target):
+def _install_directory(source, target, *, replace=True):
     """Atomically install a verified tree; retry Windows rename contention only."""
     for delay in (0.05, 0.1, 0.2, 0.4, None):
         try:
-            os.replace(source, target)
+            if replace:
+                os.replace(source, target)
+            else:
+                source.rename(target)
             return
         except PermissionError as exc:
             # Windows can deny a directory rename while a reader holds a

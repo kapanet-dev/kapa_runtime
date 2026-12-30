@@ -554,6 +554,7 @@ class TestRone(unittest.TestCase):
         latest = FixtureTransport("202101")
         old = self.work / "previous"
         c.collect(old, previous.end, previous.collector(), NOW)
+        original = {p.name: p.read_bytes() for p in old.iterdir()}
 
         def revised(url):
             payload = latest.get(url)
@@ -577,6 +578,15 @@ class TestRone(unittest.TestCase):
                 "expired_rows": 4,
                 "revised_keys": [(SALE, "WK", "10001", "1", "202053")],
             },
+        )
+        self.assertEqual({p.name: p.read_bytes() for p in old.iterdir()}, original)
+        unit = f"{SALE}-series1"
+        old_receipt = json.loads(original["snapshot.json"])["requests"][unit]
+        new_receipt = json.loads((self.raw / "snapshot.json").read_bytes())["requests"][
+            unit
+        ]
+        self.assertNotEqual(
+            old_receipt["pages"][0]["sha256"], new_receipt["pages"][0]["sha256"]
         )
         with self.assertRaisesRegex(c.Invalid, "disjoint windows"):
             b.compare_windows(self.raw, old)
@@ -752,6 +762,99 @@ class TestRone(unittest.TestCase):
             self.assertEqual(
                 json.loads(out.getvalue()), {"rows": 208, "format": "parquet"}
             )
+
+    def test_request_evidence_survives_resume_and_matches_uninterrupted_run(self):
+        class Interrupted(BaseException):
+            pass
+
+        def interrupt(url):
+            if len(self.fixture.calls) == 5:
+                raise Interrupted()
+            return self.fixture.get(url)
+
+        with self.assertRaises(Interrupted):
+            c.collect(self.raw, END, self.fixture.collector(interrupt), NOW)
+        partial = c.partial_dir(self.raw)
+        journal = json.loads((partial / "journal.json").read_bytes())
+        c.collect(self.raw, END, FixtureTransport().collector(), NOW)
+        self.assertFalse(partial.exists())
+
+        uninterrupted = self.work / "uninterrupted"
+        c.collect(uninterrupted, END, FixtureTransport().collector(), NOW)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.raw.iterdir()},
+            {p.name: p.read_bytes() for p in uninterrupted.iterdir()},
+        )
+        index = (self.raw / "snapshot.json").read_bytes()
+        self.assertNotIn(KEY.encode(), index)
+        requests = json.loads(index)["requests"]
+        for prefix, unit in journal["units"].items():
+            receipt = requests[prefix]
+            self.assertEqual(receipt["params"], unit["request"]["params"])
+            self.assertEqual(receipt["service"], unit["request"]["service"])
+            for page_ref, ref in zip(receipt["pages"], unit["pages"], strict=True):
+                self.assertEqual(page_ref["sha256"], ref["sha256"])
+                self.assertEqual(page_ref["name"], ref["name"])
+        b.load_snapshot(self.raw)
+
+    def test_request_evidence_rejects_missing_duplicate_and_changed_receipts(self):
+        c.collect(self.raw, END, self.fixture.collector(), NOW)
+        path = self.raw / "snapshot.json"
+        original = path.read_bytes()
+        name = f"{SALE}-discovery"
+        for fault in ("missing", "duplicate", "rows", "total", "params"):
+            with self.subTest(fault=fault):
+                snapshot = json.loads(original)
+                receipt = snapshot["requests"][name]
+                if fault == "missing":
+                    del snapshot["requests"][name]
+                elif fault == "duplicate":
+                    receipt["pages"][1] = receipt["pages"][0]
+                elif fault == "rows":
+                    receipt["pages"][0]["rows"] += 1
+                elif fault == "total":
+                    receipt["total_rows"] += 1
+                else:
+                    receipt["params"]["KEY"] = KEY
+                path.write_bytes(c.json_bytes(snapshot))
+                with self.assertRaisesRegex(c.Invalid, "request evidence disagrees"):
+                    b.load_snapshot(self.raw)
+
+    def test_rehashed_extra_field_is_rejected_only_for_v2(self):
+        c.collect(self.raw, END, self.fixture.collector(), NOW)
+        index = self.raw / "snapshot.json"
+        snapshot = json.loads(index.read_bytes())
+        ref = snapshot["tables"][SALE]["discovery"][0]
+        path = self.raw / ref["name"]
+        original = path.read_bytes()
+        payload = original.replace(b'"row":[{', b'"row":[{"extra":1,', 1)
+        self.assertNotEqual(payload, original)
+        path.write_bytes(payload)
+        ref["sha256"] = c.digest(payload)
+        receipt = snapshot["requests"][f"{SALE}-discovery"]
+        receipt["pages"][0]["sha256"] = ref["sha256"]
+        index.write_bytes(c.json_bytes(snapshot))
+        with self.assertRaisesRegex(c.Invalid, "exact projection"):
+            b.load_snapshot(self.raw)
+
+        snapshot["schema_version"] = 1
+        del snapshot["requests"]
+        index.write_bytes(c.json_bytes(snapshot))
+        b.load_snapshot(self.raw)
+
+    def test_legacy_snapshot_reads_without_fabricating_evidence(self):
+        c.collect(self.raw, END, self.fixture.collector(), NOW)
+        path = self.raw / "snapshot.json"
+        snapshot = json.loads(path.read_bytes())
+        snapshot["schema_version"] = 1
+        del snapshot["requests"]
+        original = c.json_bytes(snapshot)
+        path.write_bytes(original)
+        b.load_snapshot(self.raw)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(c.Invalid, "Raw target must be new"):
+            c.collect(self.raw, END, FixtureTransport().collector(), NOW)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_omitted_raw_page_is_rejected(self):
         c.collect(self.raw, END, self.fixture.collector(), NOW)

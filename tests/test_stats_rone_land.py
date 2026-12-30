@@ -14,6 +14,7 @@ from decimal import Decimal
 import io
 import json
 from pathlib import Path
+from shutil import copytree
 from urllib.parse import parse_qs, urlsplit
 
 from huggingface_hub import DatasetCard
@@ -283,6 +284,19 @@ def weekly(work):
     raw = work / "weekly"
     c.collect(raw, END_WEEK, FixtureTransport().collector(), NOW)
     return raw
+
+
+def legacy_snapshot(raw):
+    """Copy the collected pages and restore the historical v1 index bytes."""
+    legacy = raw.with_name(f"{raw.name}-v1")
+    copytree(raw, legacy)
+    index = legacy / "snapshot.json"
+    snapshot = json.loads(index.read_bytes())
+    assert snapshot["schema_version"] == 2
+    del snapshot["requests"]
+    snapshot["schema_version"] = 1
+    index.write_bytes(c.json_bytes(snapshot))
+    return legacy
 
 
 # --- months ---------------------------------------------------------------------------------
@@ -693,6 +707,24 @@ def test_weekly_only_release_is_unchanged_by_land_support(tmp_path):
     )
     assert manifest["schema_version"] == b.SCHEMA and "snapshots" not in manifest
     assert not any("A_2024" in p for p in tree(tmp_path / "out"))
+
+
+def test_v2_monthly_request_scope_tampering_is_rejected(tmp_path):
+    _, result = collect(tmp_path)
+    assert result["complete"]
+    raw = tmp_path / "land"
+    assert list(land.iter_months(land.load(raw), REGION))
+
+    index = raw / "snapshot.json"
+    snapshot = json.loads(index.read_bytes())
+    assert snapshot["schema_version"] == 2
+    receipt = snapshot["requests"][f"{REGION}-m{START}"]
+    assert receipt["params"]["START_WRTTIME"] == START
+    receipt["params"]["START_WRTTIME"] = MONTHS[1]
+    index.write_bytes(c.json_bytes(snapshot))
+
+    with pytest.raises(c.Invalid, match="request evidence disagrees"):
+        list(land.iter_months(land.load(raw), REGION))
 
 
 def test_tampered_or_extra_land_files_are_rejected(tmp_path):
@@ -1115,14 +1147,18 @@ TABLES_61 = "54ef06cf2540e2f5942f83b3f246bcede8a778400eda8f5b60d6de45a79c8332"
 LABEL_FIELDS = ("labels_from_classification_list", "labels_unresolved")
 
 
-def era61_commit(tmp_path):
+def era61_commit(tmp_path, *, frozen_input=False):
     """A rone-stats/2 data commit as #61 wrote it: no label-count fields, edition-1 card."""
     from hashlib import sha256
 
     weekly_raw = weekly(tmp_path)
     collect(tmp_path)
+    land_raw = tmp_path / "land"
+    if frozen_input:
+        weekly_raw = legacy_snapshot(weekly_raw)
+        land_raw = legacy_snapshot(land_raw)
     out = tmp_path / "era61"
-    b.build(weekly_raw, out, land_raw=tmp_path / "land")
+    b.build(weekly_raw, out, land_raw=land_raw)
     doc = json.loads((out / "metadata/tables.json").read_text(encoding="utf-8"))
     for table in land.LAND_TABLES:
         for field in (
@@ -1159,7 +1195,9 @@ def era61_commit(tmp_path):
 def test_edition_1_reproduces_the_61_card_and_recovers_its_second_commit(tmp_path):
     from hashlib import sha256
 
-    _, out, tables, land_meta, manifest, weeks = era61_commit(tmp_path)
+    _, out, tables, land_meta, manifest, weeks = era61_commit(
+        tmp_path, frozen_input=True
+    )
     assert b.LAND_CARD_EDITIONS[2:] == (
         {
             "namespace": "kapanet-dev",
@@ -1539,21 +1577,19 @@ def test_builds_before_curated_names_stay_byte_identical_and_verify(
 
     weekly_raw = weekly(tmp_path)
     collect(tmp_path, labelled_fake())
+    weekly_raw = legacy_snapshot(weekly_raw)
+    land_raw = legacy_snapshot(tmp_path / "land")
     old, old_pinned, new = tmp_path / "old", tmp_path / "old-pinned", tmp_path / "new"
     sha = "d" * 40
     with (
         monkeypatch.context() as patch
     ):  # the editions as they were before curated names
         patch.setattr(b, "LAND_CARD_EDITIONS", b.LAND_CARD_EDITIONS[3:])
-        b.build(weekly_raw, old, land_raw=tmp_path / "land")
-        b.build(
-            weekly_raw, old_pinned, card_data_revision=sha, land_raw=tmp_path / "land"
-        )
+        b.build(weekly_raw, old, land_raw=land_raw)
+        b.build(weekly_raw, old_pinned, card_data_revision=sha, land_raw=land_raw)
     digests = {k: sha256(v).hexdigest() for k, v in tree(old).items()}
     assert {k: digests[k] for k in OLD_LAND_TREE} == OLD_LAND_TREE
-    b.build(
-        weekly_raw, old, verify=True, land_raw=tmp_path / "land"
-    )  # current code still verifies it
+    b.build(weekly_raw, old, verify=True, land_raw=land_raw)
     committed = {}
 
     def commit(repo, files, *, parent_commit):
@@ -1572,8 +1608,8 @@ def test_builds_before_curated_names_stay_byte_identical_and_verify(
         for p in ("README.md", "manifests/release.json")
     }
 
-    b.build(weekly_raw, new, land_raw=tmp_path / "land")
-    b.build(weekly_raw, new, verify=True, land_raw=tmp_path / "land")
+    b.build(weekly_raw, new, land_raw=land_raw)
+    b.build(weekly_raw, new, verify=True, land_raw=land_raw)
     before, after = tree(old), tree(new)
     assert {k for k in after if after[k] != before[k]} == {
         "README.md",
@@ -1640,7 +1676,7 @@ def test_builds_before_curated_names_stay_byte_identical_and_verify(
         )
 
     new_pinned = tmp_path / "new-pinned"
-    b.build(weekly_raw, new_pinned, card_data_revision=sha, land_raw=tmp_path / "land")
+    b.build(weekly_raw, new_pinned, card_data_revision=sha, land_raw=land_raw)
     committed.clear()
     card_commit.finish_card_commit(
         card_commit.RONE,
