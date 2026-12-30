@@ -11,10 +11,10 @@ from contextlib import closing
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..accumulation import MAX_BATCH_BYTES, SERVICES, digest
+from ..accumulation import MAX_BATCH_BYTES, SERVICES, _dataset_card, digest
 from ..storage.parquet import _write_partition_table, schema_for
 from ..storage.parquet_limits import check_expansion
-from .manifest import loads_manifest, relative_path
+from .manifest import dumps_manifest, loads_manifest, relative_path
 from .manifest_v2 import MAX_METADATA_BYTES, key as partition_key, resolve_snapshot
 
 
@@ -165,12 +165,16 @@ def _bind(db, delta, recovery):
     }
 
 
+def _recovery_id(delta_sha256):
+    _check(re.fullmatch("[0-9a-f]{64}", delta_sha256))
+    return (
+        "recovery-" + hashlib.sha256(("v1:" + delta_sha256).encode()).hexdigest()[:24]
+    )
+
+
 def _ledger_plan(source, raw, expected_sha256):
     _check(hashlib.sha256(raw).hexdigest() == expected_sha256)
-    recovery = (
-        "recovery-"
-        + hashlib.sha256(("v1:" + expected_sha256).encode()).hexdigest()[:24]
-    )
+    recovery = _recovery_id(expected_sha256)
     _check(not source.in_transaction)
     source.execute("BEGIN")
     try:
@@ -387,3 +391,73 @@ def verify_legacy_recovery_inputs(
         "changed_files": changed,
         "file_evidence": evidence,
     }
+
+
+def _rebind_candidate(verified):
+    plan = verified["plan"]
+    source, recovery = plan["source"], plan["recovery_id"]
+    _check(recovery == _recovery_id(plan["delta_sha256"]))
+    _check(recovery not in (source, plan["parent"]["release_id"]))
+    raw = _checked_bytes(
+        verified["candidate_manifest"], plan["candidate"], MAX_METADATA_BYTES
+    )
+    candidate = loads_manifest(raw.decode("utf-8"))
+    _check(
+        candidate["schema_version"] == "kapa-runtime-release/2"
+        and not candidate["coverage_shards"]
+        and candidate["state"] == "validated"
+        and candidate["release_kind"] == "batch"
+        and candidate["release_id"] == source
+        and candidate["parent_snapshot"] == plan["parent"]
+        and len(candidate["files"]) == 1
+        and candidate["files"][0]["path"] == "README.md"
+        and candidate["files"][0]["rows"] == 0
+    )
+    links = {(*link["pair"], link["service"]): link for link in plan["links"]}
+    _check(0 < len(links) == len(plan["links"]))
+    _check(sorted(candidate["source_runs"]) == sorted(v["run"] for v in links.values()))
+    expected = {}
+    remaining = MAX_BATCH_BYTES
+    for part in candidate["selected_partitions"]:
+        if part["producer_release_id"] != source:
+            continue
+        link = links.pop(partition_key(part))
+        _check(
+            part["origin_digest"] is None
+            and part["observation_id"] == link["observation"]
+            and part["run_id"] == link["run"]
+            and part["evidence_digest"] == link["evidence_digest"]
+        )
+        for entry in part["files"]:
+            path = entry["path"]
+            payload = verified["changed_files"][path]
+            _checked_bytes(payload, entry["sha256"], remaining)
+            remaining -= len(payload)
+            expected[path] = dict(entry, evidence_digest=link["evidence_digest"])
+        part["producer_release_id"] = recovery
+    _check(not links and verified["changed_files"].keys() == expected.keys())
+    _check(digest(verified["file_evidence"]) == digest(expected))
+    return dict(candidate, release_id=recovery, files=[])
+
+
+def build_legacy_recovery_metadata(
+    verified, *, market_repo_id: str
+) -> dict[str, bytes]:
+    """Build upload metadata from a fresh verify_legacy_recovery_inputs result.
+
+    Only inline v2 batches with a single card are supported. Keep the original
+    receipt and restored files separately. This grants no publication authority.
+    """
+    try:
+        candidate = _rebind_candidate(verified)
+        card = _dataset_card(
+            candidate, None, market_repo_id=market_repo_id, edition=3
+        ).encode("utf-8")
+        candidate["files"] = [
+            dict(path="README.md", rows=0, sha256=hashlib.sha256(card).hexdigest())
+        ]
+        release = dumps_manifest(candidate).encode("utf-8")
+        _check(len(release) <= MAX_METADATA_BYTES and len(card) <= MAX_METADATA_BYTES)
+        return {"README.md": card, "manifests/release.json": release}
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError("legacy_recovery_mismatch") from exc
