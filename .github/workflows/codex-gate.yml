@@ -16,4 +16,4 @@ permissions:
 jobs:
   gate:
     if: github.event_name != 'issue_comment' || github.event.issue.pull_request != null
-    uses: kapanet-dev/.github/.github/workflows/codex-gate.yml@9ebe2b50448764d2c67d547f8b86834c19054362
+    uses: kapanet-dev/.github/.github/workflows/codex-gate.yml@c01bde06aeffe9e7e1d065d267babd9a16971ac0
