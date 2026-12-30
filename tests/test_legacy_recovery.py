@@ -1,21 +1,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import hashlib
+import io
 import json
 import sqlite3
 from contextlib import closing
+from types import SimpleNamespace
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from kapa_runtime.accumulation import SERVICES, digest
-from kapa_runtime.releases.legacy_recovery import prepare_legacy_recovery
+from kapa_runtime.releases.legacy_recovery import (
+    prepare_legacy_recovery,
+    verify_legacy_recovery_inputs,
+)
+from kapa_runtime.releases.manifest import build_manifest, dumps_manifest
+from kapa_runtime.releases.manifest_v2 import coverage_for_partitions, key
+from kapa_runtime.storage.parquet import schema_for
 from kapa_runtime.storage.state import StateStore
 
 
-def seed(db):
+def seed(db, pair_count=30):
     db.execute("BEGIN")
     db.execute("CREATE TABLE batch_publications(job_id TEXT PRIMARY KEY,data TEXT)")
     db.execute("INSERT INTO releases VALUES ('base','active','[]','now')")
-    items = [{"lawd_code": str(11000 + i), "deal_ymd": "202612"} for i in range(30)]
+    items = [
+        {"lawd_code": str(11000 + i), "deal_ymd": "202612"} for i in range(pair_count)
+    ]
     plan = {"items": items}
     data = {
         "plan": plan,
@@ -181,3 +193,311 @@ def test_before_first_publication(case):
     before = list(db.iterdump())
     assert len(prepare(*case)["links"]) == 60
     assert list(db.iterdump()) == before
+
+
+def sha256(body):
+    return hashlib.sha256(body).hexdigest()
+
+
+def parquet_bytes(table, **options):
+    stream = io.BytesIO()
+    pq.write_table(table, stream, compression="zstd", row_group_size=65536, **options)
+    return stream.getvalue()
+
+
+def output_entry(part, index, table):
+    kind = part["service_id"].rsplit("-", 1)[1]
+    path = (
+        f"data/observations/{part['observation_id']}/asset_type=apartment/"
+        f"transaction_type={kind}/lawd_code={part['lawd_code']}/"
+        f"contract_year=2026/contract_month=12/part-{index:05}.parquet"
+    )
+    body = parquet_bytes(
+        table, version="2.6", use_dictionary=False, write_statistics=True
+    )
+    return dict(path=path, rows=table.num_rows, sha256=sha256(body)), body
+
+
+def recovery_manifest(release, parent, parts, **fields):
+    selected = sorted(parts, key=key)
+    own = [p for p in selected if p["producer_release_id"] == release]
+    scope = [
+        dict(lawd_code=code, deal_ymd=month)
+        for code, month in sorted({key(p)[:2] for p in own})
+    ]
+    declared = [
+        {k: p[k] for k in ("lawd_code", "deal_ymd", "service_id")} for p in selected
+    ]
+    return dict(
+        build_manifest(
+            release_id=release,
+            files=[dict(path="README.md", rows=0, sha256=sha256(b"synthetic"))],
+            parser_version="v1",
+            created_at="2026-12-01T00:00:00Z",
+            source_runs=sorted(p["run_id"] for p in own),
+            **fields,
+        ),
+        schema_version="kapa-runtime-release/2",
+        release_kind="batch",
+        parent_snapshot=parent,
+        batch_scope={"declared_pairs": scope},
+        selected_partitions=selected,
+        coverage=coverage_for_partitions(selected, declared),
+        coverage_shards=[],
+    )
+
+
+@pytest.fixture
+def inputs(tmp_path):
+    with StateStore(tmp_path / "ledger.sqlite3") as store:
+        store.migrate_jobs()
+        db = store._connection
+        delta = seed(db, pair_count=1)
+        schema = schema_for("kapa-runtime-data/2")
+        changed, parent_parts, retained = [], [], []
+        packs, payloads, files = [], {}, {}
+        attempts = db.execute(
+            "SELECT attempt_id,data FROM attempts ORDER BY service_id"
+        ).fetchall()
+        for row, (attempt, raw) in enumerate(attempts):
+            evidence = json.loads(raw)
+            part = evidence["partition"]
+            records = [
+                {"observation_id": part["observation_id"], "price_krw": price}
+                for price in ((10, 20) if row else ())
+            ]
+            table = pa.Table.from_pylist(records, schema=schema)
+            slices = [table.slice(i, 1) for i in range(table.num_rows)] or [table]
+            outputs = [
+                output_entry(part, i, piece) for i, piece in enumerate(slices, 1)
+            ]
+            part.update(
+                rows=table.num_rows,
+                status="success" if row else "zero",
+                fetched_at="2026-12-01T00:00:00Z",
+                schema="kapa-runtime-data/2",
+                files=[entry for entry, _ in outputs],
+            )
+            files.update((entry["path"], body) for entry, body in outputs)
+            evidence["completed"] = dict(part, pages_expected=1, pages_received=1)
+            db.execute(
+                "UPDATE attempts SET data=? WHERE attempt_id=?",
+                (json.dumps(evidence), attempt),
+            )
+            db.execute(
+                "UPDATE observations SET data=json_set(data,'$.count',?) WHERE observation_id=?",
+                (part["rows"], part["observation_id"]),
+            )
+            pack_bytes = parquet_bytes(table)
+            pack_sha = sha256(pack_bytes)
+            packs.append(
+                dict(file=f"part-{row}.parquet", sha256=pack_sha, sources=part["files"])
+            )
+            payloads[pack_sha] = pack_bytes
+            changed.append(part)
+            for code, collection in (
+                (part["lawd_code"], parent_parts),
+                ("11111", retained),
+            ):
+                old = dict(
+                    part,
+                    producer_release_id="base",
+                    lawd_code=code,
+                    observation_id=f"base-{row}-{code}",
+                    run_id=f"base-run-{row}-{code}",
+                )
+                old["files"] = [output_entry(old, 1, table)[0]]
+                collection.append(old)
+        parent = recovery_manifest(
+            "base",
+            dict(release_id="prior", digest="a" * 64),
+            parent_parts + retained,
+            state="published",
+            github_revisions={"kapanet-dev/kapa_runtime": "a" * 40},
+            hugging_face_revisions=[
+                dict(repo_id="kapanet-dev/kapa-market-data", commit_sha="b" * 40)
+            ],
+        )
+        parent_raw = dumps_manifest(parent).encode()
+        parent_sha = sha256(parent_raw)
+        for part, old in zip(changed, parent_parts, strict=True):
+            part["previous_observation"] = dict(
+                observation_id=old["observation_id"],
+                producer_release_id="base",
+                digest=parent_sha,
+            )
+        overlay = changed + [dict(p, origin_digest=parent_sha) for p in retained]
+        delta.update(
+            parent=dict(release_id="base", digest=parent_sha),
+            overlay=overlay,
+            packs=packs,
+        )
+        candidate = recovery_manifest(
+            "old", delta["parent"], overlay, state="validated"
+        )
+        journal = tmp_path / "receipt.sqlite3"
+        calls = []
+
+        def pin_candidate():
+            candidate_raw = dumps_manifest(candidate).encode()
+            delta["candidate"] = sha256(candidate_raw)
+            db.execute(
+                "UPDATE collection_jobs SET data=json_set(data,'$.parent_digest',?,"
+                "'$.snapshot_digest',?)",
+                (parent_sha, delta["candidate"]),
+            )
+            db.commit()
+            return candidate_raw
+
+        def read_pack(sha):
+            calls.append(sha)
+            return payloads[sha]
+
+        def verify(**options):
+            raw = json.dumps(delta).encode()
+            options = {
+                "parent_manifest": parent_raw,
+                "candidate_manifest": frozen_candidate,
+                "load_pack": read_pack,
+                **options,
+            }
+            return verify_legacy_recovery_inputs(
+                db, journal, raw, sha256(raw), **options
+            )
+
+        frozen_candidate = pin_candidate()
+        yield SimpleNamespace(
+            db=db,
+            delta=delta,
+            candidate_raw=frozen_candidate,
+            parent_raw=parent_raw,
+            pin_candidate=pin_candidate,
+            packs=packs,
+            payloads=payloads,
+            files=files,
+            calls=calls,
+            journal=journal,
+            verify=verify,
+        )
+
+
+def test_replay_inputs_and_revalidate_after_ledger_only_receipt(inputs):
+    before = list(inputs.db.iterdump())
+    plan = prepare(inputs.db, inputs.journal, inputs.delta)
+    result = inputs.verify()
+    assert inputs.verify() == result
+    assert result["plan"] == plan
+    assert result["candidate_manifest"] == inputs.candidate_raw
+    assert result["changed_files"] == inputs.files
+    assert result["file_evidence"] == {
+        f["path"]: dict(f, evidence_digest=p["evidence_digest"])
+        for p in inputs.delta["overlay"]
+        if p["producer_release_id"] == "old"
+        for f in p["files"]
+    }
+    assert inputs.calls == [p["sha256"] for p in inputs.packs] * 2
+    with closing(sqlite3.connect(inputs.journal)) as out:
+        assert out.execute("SELECT count(*) FROM recovery_plans").fetchone() == (1,)
+    assert list(inputs.db.iterdump()) == before
+
+
+@pytest.mark.parametrize(
+    "damage", ["candidate", "parent", "missing_pack", "pack_bytes", "receipt"]
+)
+def test_refuse_damage_on_retry(inputs, damage):
+    result = inputs.verify()
+    sha = inputs.packs[0]["sha256"]
+    options = {}
+    if damage == "candidate":
+        options["candidate_manifest"] = inputs.candidate_raw + b" "
+    elif damage == "parent":
+        options["parent_manifest"] = inputs.parent_raw + b" "
+    elif damage == "missing_pack":
+        del inputs.payloads[sha]
+    elif damage == "pack_bytes":
+        inputs.payloads[sha] += b" "
+    else:
+        with closing(sqlite3.connect(inputs.journal)) as out, out:
+            out.execute("UPDATE recovery_plans SET payload='{}'")
+    with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
+        inputs.verify(**options)
+    with closing(sqlite3.connect(inputs.journal)) as out:
+        receipts = out.execute(
+            "SELECT recovery_id, payload FROM recovery_plans"
+        ).fetchall()
+    assert len(receipts) == 1
+    assert receipts[0][0] == result["plan"]["recovery_id"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "duplicate_pack",
+        "duplicate_hash",
+        "duplicate_path",
+        "missing_path",
+        "unknown_path",
+        "traversal",
+        "wrong_sha",
+        "wrong_rows",
+        "swapped_slices",
+        "extra_rows",
+        "not_parquet",
+        "overlay",
+    ],
+)
+def test_reject_mismatched_delta_with_fresh_pin(inputs, damage):
+    packs = inputs.packs
+    sources = [dict(f) for f in packs[1]["sources"]]
+    packs[1]["sources"] = sources
+    if damage == "duplicate_pack":
+        packs.append(packs[1])
+    elif damage == "duplicate_hash":
+        packs[1]["sha256"] = packs[0]["sha256"]
+    elif damage == "duplicate_path":
+        sources[1] = sources[0]
+    elif damage == "missing_path":
+        packs.pop()
+    elif damage == "unknown_path":
+        sources[0]["path"] = sources[0]["path"].replace("00001", "00003")
+    elif damage == "traversal":
+        sources[0]["path"] = "../changed.parquet"
+    elif damage == "wrong_sha":
+        sources[0]["sha256"] = sources[1]["sha256"]
+    elif damage == "wrong_rows":
+        sources[0]["rows"] = True
+    elif damage == "swapped_slices":
+        sources.reverse()
+    elif damage in ("extra_rows", "not_parquet"):
+        table = pq.ParquetFile(io.BytesIO(inputs.payloads[packs[1]["sha256"]])).read()
+        body = (
+            parquet_bytes(pa.concat_tables([table, table]))
+            if damage == "extra_rows"
+            else b"bad"
+        )
+        packs[1]["sha256"] = sha256(body)
+        inputs.payloads[sha256(body)] = body
+    else:
+        inputs.delta["overlay"].pop()
+    with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
+        inputs.verify()
+    assert not inputs.journal.exists()
+
+
+def test_refuse_consistent_candidate_with_mismatched_lineage(inputs):
+    retained = inputs.delta["overlay"][-1]
+    retained["evidence_digest"] = "f" * 64
+    candidate_raw = inputs.pin_candidate()
+    with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
+        inputs.verify(candidate_manifest=candidate_raw)
+    assert not inputs.calls
+    assert not inputs.journal.exists()
+
+
+def test_bad_ledger_stops_before_reading_packs(inputs):
+    inputs.db.execute("UPDATE observations SET data=json_set(data,'$.count',99)")
+    inputs.db.commit()
+    with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
+        inputs.verify()
+    assert not inputs.calls
+    assert not inputs.journal.exists()
