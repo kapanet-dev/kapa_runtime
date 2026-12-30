@@ -394,7 +394,9 @@ def git(repo: Path, *args: str, trusted_repo_owners: tuple[str, ...] = ()) -> st
     return _run_git(repo, *args)
 
 
-def revision(repo: Path, trusted_repo_owners: tuple[str, ...] = ()) -> str:
+def _inspect_clean(
+    repo: Path, trusted_repo_owners: tuple[str, ...], *, dirty_error: str
+) -> Path:
     # _inspect checks the checkout and its own marker without following links;
     # never probe a child before rejecting a redirected checkout.
     repo = _inspect(repo, trusted_repo_owners)
@@ -405,7 +407,22 @@ def revision(repo: Path, trusted_repo_owners: tuple[str, ...] = ()) -> str:
         "--untracked-files=all",
         "--ignore-submodules=none",
     ):
-        raise WorkspaceError("workspace_repository_dirty")
+        raise WorkspaceError(dirty_error)
+    return repo
+
+
+def source_head(repo: Path, trusted_repo_owners: tuple[str, ...]) -> str:
+    """Inspect anew per source read. The caller validates the raw HEAD format."""
+    repo = _inspect_clean(
+        repo, trusted_repo_owners, dirty_error="source_repository_dirty"
+    )
+    return _run_git(repo, "rev-parse", "HEAD")
+
+
+def revision(repo: Path, trusted_repo_owners: tuple[str, ...] = ()) -> str:
+    repo = _inspect_clean(
+        repo, trusted_repo_owners, dirty_error="workspace_repository_dirty"
+    )
     sha = _run_git(repo, "rev-parse", "--verify", "HEAD^{commit}")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise WorkspaceError("workspace_revision_unavailable")

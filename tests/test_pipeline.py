@@ -535,18 +535,39 @@ def test_public_terms_rechecked_before_upload(settings):
         p.publish(settings, release_id="r1", api=FakeHfApi(private=False))
 
 
-def test_git_revision_refuses_dirty_repo(monkeypatch):
-    def git(repo, *args, **kwargs):
-        assert "--ignore-submodules=none" in args
-        assert kwargs["trusted_repo_owners"] == ("trusted",)
-        assert args[0] == "status"
-        return "?? local-change\n"
+def test_git_revision_refuses_dirty_repo(tmp_path, monkeypatch):
+    import subprocess
 
-    monkeypatch.setattr(p.workspace_guard, "git", git)
-    with pytest.raises(p.PipelineError, match="source_repository_dirty"):
-        from types import SimpleNamespace
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    monkeypatch.setattr(
+        p, "__file__", str(tmp_path / "src" / "kapa_runtime" / "pipeline.py")
+    )
+    settings = SimpleNamespace(trusted_repo_owners=("trusted",))
+    commands = []
+    run_git = p.workspace_guard._run_git
 
-        p._git_revision(SimpleNamespace(trusted_repo_owners=("trusted",)))
+    def record(repo, *args, **kwargs):
+        commands.append(args)
+        return run_git(repo, *args, **kwargs)
+
+    monkeypatch.setattr(p.workspace_guard, "_run_git", record)
+    change = tmp_path / "local-change"
+    change.write_text("dirty")
+    with pytest.raises(p.PipelineError, match="^source_repository_dirty$"):
+        p._git_revision(settings)
+    assert commands[-1] == (
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+    )
+    assert ("rev-parse", "HEAD") not in commands
+
+    # A clean but unborn repository must fail at HEAD, not at status.
+    change.unlink()
+    with pytest.raises(p.PipelineError, match="^source_revision_unavailable$"):
+        p._git_revision(settings)
+    assert commands[-1] == ("rev-parse", "HEAD")
 
 
 def test_daily_quota_reservations_are_per_service(settings):
