@@ -4,14 +4,16 @@ import io
 import json
 import sqlite3
 from contextlib import closing
+from copy import deepcopy
 from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from kapa_runtime.accumulation import SERVICES, digest
+from kapa_runtime.accumulation import SERVICES, _dataset_card, digest
 from kapa_runtime.releases.legacy_recovery import (
+    build_legacy_recovery_metadata,
     prepare_legacy_recovery,
     verify_legacy_recovery_inputs,
 )
@@ -501,3 +503,53 @@ def test_bad_ledger_stops_before_reading_packs(inputs):
         inputs.verify()
     assert not inputs.calls
     assert not inputs.journal.exists()
+
+
+def test_recovery_metadata_rebinds_only_own_producers(inputs):
+    verified = inputs.verify()
+    before = deepcopy(verified)
+    repo = "example/market"
+    result = build_legacy_recovery_metadata(verified, market_repo_id=repo)
+    assert verified == before
+    assert result == build_legacy_recovery_metadata(
+        inputs.verify(), market_repo_id=repo
+    )
+    assert set(result) == {"README.md", "manifests/release.json"}
+    card = result["README.md"]
+    expected = json.loads(inputs.candidate_raw)
+    stale = _dataset_card(expected, None, market_repo_id=repo, edition=3).encode()
+    rid = verified["plan"]["recovery_id"]
+    assert rid.encode() in card and card == stale.replace(b"old", rid.encode())
+    expected["release_id"] = rid
+    for part in expected["selected_partitions"]:
+        if part["producer_release_id"] == "old":
+            part["producer_release_id"] = rid
+    expected["files"][0]["sha256"] = sha256(card)
+    assert result["manifests/release.json"] == dumps_manifest(expected).encode()
+    assert (
+        card == _dataset_card(expected, None, market_repo_id=repo, edition=3).encode()
+    )
+
+
+@pytest.mark.parametrize(
+    "fault", ["id", "parent", "candidate", "links", "bytes", "extra", "rows"]
+)
+def test_recovery_metadata_rejects_drift(inputs, fault):
+    verified = inputs.verify()
+    path = next(iter(verified["changed_files"]))
+    if fault == "id":
+        verified["plan"]["recovery_id"] = "old"
+    elif fault == "parent":
+        verified["plan"]["parent"]["digest"] = sha256(b"other")
+    elif fault == "candidate":
+        verified["candidate_manifest"] += b" "
+    elif fault == "links":
+        verified["plan"]["links"].pop()
+    elif fault == "bytes":
+        verified["changed_files"][path] += b"x"
+    elif fault == "extra":
+        verified["changed_files"]["unplanned"] = b""
+    else:
+        verified["file_evidence"][path]["rows"] += 1
+    with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
+        build_legacy_recovery_metadata(verified, market_repo_id="example/market")
