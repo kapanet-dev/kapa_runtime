@@ -257,6 +257,11 @@ def inputs(tmp_path):
         delta = seed(db, pair_count=1)
         schema = schema_for("kapa-runtime-data/2")
         changed, parent_parts, retained = [], [], []
+        base_files = {
+            "README.md": b"synthetic",
+            "manifests/release.json": b"parent",
+            "data/observations/archive": b"preserved",
+        }
         packs, payloads, files = [], {}, {}
         attempts = db.execute(
             "SELECT attempt_id,data FROM attempts ORDER BY service_id"
@@ -308,7 +313,9 @@ def inputs(tmp_path):
                     observation_id=f"base-{row}-{code}",
                     run_id=f"base-run-{row}-{code}",
                 )
-                old["files"] = [output_entry(old, 1, table)[0]]
+                entry, body = output_entry(old, 1, table)
+                base_files[entry["path"]] = body
+                old["files"] = [entry]
                 collection.append(old)
         parent = recovery_manifest(
             "base",
@@ -319,6 +326,9 @@ def inputs(tmp_path):
             hugging_face_revisions=[
                 dict(repo_id="kapanet-dev/kapa-market-data", commit_sha="b" * 40)
             ],
+        )
+        parent["staging_revision"] = dict(
+            repo_id="pacappkor/kapa-market-data-staging", commit_sha="c" * 40
         )
         parent_raw = dumps_manifest(parent).encode()
         parent_sha = sha256(parent_raw)
@@ -373,6 +383,7 @@ def inputs(tmp_path):
             delta=delta,
             candidate_raw=frozen_candidate,
             parent_raw=parent_raw,
+            base_files=base_files,
             pin_candidate=pin_candidate,
             packs=packs,
             payloads=payloads,
@@ -553,3 +564,121 @@ def test_recovery_metadata_rejects_drift(inputs, fault):
         verified["file_evidence"][path]["rows"] += 1
     with pytest.raises(ValueError, match="legacy_recovery_mismatch"):
         build_legacy_recovery_metadata(verified, market_repo_id="example/market")
+
+
+def _freeze(inputs, store, **overrides):
+    from kapa_runtime.releases.legacy_intent import freeze_recovery_intent
+
+    raw = json.dumps(inputs.delta).encode()
+    options = dict(
+        parent_manifest=inputs.parent_raw,
+        candidate_manifest=inputs.candidate_raw,
+        load_pack=inputs.payloads.__getitem__,
+        targets={
+            "public": ("kapanet-dev/kapa-market-data", "b" * 40),
+            "staging": ("kapanet-dev/kapa-market-data-staging", "c" * 40),
+        },
+        baseline={name: sha256(body) for name, body in inputs.base_files.items()},
+    )
+    return freeze_recovery_intent(
+        store, inputs.db, inputs.journal, raw, sha256(raw), **(options | overrides)
+    )
+
+
+def test_intent_restart(inputs, tmp_path):
+    from kapa_runtime.releases.hf import PublishError
+
+    path = tmp_path / "recovery" / "ledger.db"
+    with StateStore(path) as store:
+        store.migrate_jobs()
+        saved = _freeze(inputs, store)
+        assert len(saved["intent"]["entries"]) == len(inputs.files) + 2
+        assert len(set(saved["markers"].values())) == 2
+        with pytest.raises(RuntimeError, match="lock"):
+            StateStore(path)
+    with StateStore(path) as store:
+        assert _freeze(inputs, store) == saved
+        with pytest.raises(ValueError):
+            _freeze(inputs, store, baseline={})
+        with pytest.raises(ValueError):
+            _freeze(
+                inputs,
+                store,
+                targets={
+                    "staging": ("bad/repo", "c" * 40),
+                    "public": ("kapanet-dev/kapa-market-data", "b" * 40),
+                },
+            )
+        blob = (
+            path.parent / "publication-spool" / saved["intent"]["entries"][0]["sha256"]
+        )
+        blob.write_bytes(b"damaged")
+        with pytest.raises(PublishError):
+            _freeze(inputs, store)
+
+
+def test_reconcile_intent(inputs, tmp_path):
+    from unittest.mock import Mock
+
+    from kapa_runtime.releases.legacy_intent import reconcile_recovery
+
+    with StateStore(tmp_path / "new" / "state.db") as store:
+        saved = _freeze(inputs, store)
+        intent = saved["intent"]
+        job = intent["plan"]["recovery_id"]
+        writers = {}
+        for phase, pin in intent["pins"].items():
+            w = Mock(repo_id=pin["repo"], expected_private=phase == "staging")
+            w._head_tree.return_value = pin["parent"], list(inputs.base_files)
+            w._proves_attempt.return_value = True
+            writers[phase] = w
+
+        def check():
+            return reconcile_recovery(store, job, writers, inputs.base_files, tmp_path)
+
+        assert check() == {"public": "b" * 40, "staging": "c" * 40}
+        final = sorted(inputs.base_files.keys() | inputs.files.keys())
+        writers["public"]._head_tree.return_value = "d" * 40, final
+        with pytest.raises(ValueError):
+            check()
+        w = writers["staging"]
+        w._head_tree.return_value = "e" * 40, final
+        w._proves_attempt.return_value = False
+        with pytest.raises(ValueError):
+            check()
+        w._proves_attempt.return_value = True
+        assert check() == {"public": "d" * 40, "staging": "e" * 40}
+        w._proves_attempt.assert_called_with(
+            "e" * 40, "c" * 40, [saved["markers"]["staging"]]
+        )
+        assert w._verify_inventory_fresh.call_args.args[
+            3
+        ] == inputs.base_files.keys() - {"README.md", "manifests/release.json"}
+        w._head_tree.return_value = "e" * 40, final[:-1]
+        with pytest.raises(ValueError):
+            check()
+        assert not store._connection.execute("SELECT 1 FROM releases").fetchall()
+
+
+@pytest.mark.parametrize("damage", ["deleted", "same_length"])
+def test_rollback_source_must_still_exist(inputs, tmp_path, damage):
+    from unittest.mock import Mock
+
+    from kapa_runtime.releases.file_payload import FilePayload
+    from kapa_runtime.releases.legacy_intent import reconcile_recovery
+
+    with StateStore(tmp_path / "new" / "state.db") as store:
+        saved = _freeze(inputs, store)
+        job = saved["intent"]["plan"]["recovery_id"]
+        rollback = tmp_path / "old-card"
+        rollback.write_bytes(inputs.base_files["README.md"])
+        sources = inputs.base_files | {"README.md": FilePayload.checked(rollback)}
+        if damage == "deleted":
+            rollback.unlink()
+        else:
+            rollback.write_bytes(b"X" * len(inputs.base_files["README.md"]))
+        writers = {"staging": Mock(), "public": Mock()}
+        with pytest.raises((OSError, ValueError)):
+            reconcile_recovery(store, job, writers, sources, tmp_path)
+        for writer in writers.values():
+            writer._head_tree.assert_not_called()
