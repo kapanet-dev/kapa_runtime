@@ -23,7 +23,7 @@ from kapa_runtime.releases.manifest import (
 from kapa_runtime.releases.manifest_v2 import coverage_for_partitions, resolve_snapshot
 from kapa_runtime.storage.parquet import write_partition
 from kapa_runtime.storage.state import StateStore
-from test_manifest_v2 import root, partitions
+from test_manifest_v2 import root, partitions, sharded as shard_fixture
 
 REAL_PLAN = a._plan
 REAL_LAYOUT_GUARD = a._require_s_layout_for_new_job
@@ -341,6 +341,37 @@ def test_dataset_card_uses_resolved_manifest_and_registry(
     ):
         assert forbidden not in card
 
+    split = a._dataset_card(
+        manifest, shards.__getitem__, market_repo_id='invalid/repo"unsafe', edition=4
+    )
+    assert DatasetCard(split).data.to_dict()["configs"] == [
+        {
+            "config_name": kind,
+            "data_files": [
+                {
+                    "split": "train",
+                    "path": [p for p in paths if f"/transaction_type={kind}/" in p],
+                }
+            ],
+        }
+        for kind in ("sale", "rent")
+    ]
+    assert "| `sale` | `molit-apartment-sale` | 3 | 20 |" in split
+    assert "| `rent` | `molit-apartment-rent` | 3 | 93 |" in split
+    assert 'name="sale", split="train", revision="HF_COMMIT_SHA"' in split
+    assert 'name="rent", split="train", revision="HF_COMMIT_SHA"' in split
+    assert "unsafe" not in split and "합성 이용조건 검토 기록" not in split
+    assert (
+        "config_name: default" not in split and "subset(config) `default`" not in split
+    )
+    assert "2025-10 – 2025-11" in split and "원/월" in split
+    assert "구판의 `default`" in split and "기본 HF 뷰" not in split
+    assert "정정·해제" in split and "보증금(`deposit_krw`)" in split
+    assert "10001/openapi.do" in split and "10002/openapi.do" in split
+    assert "sale.take(3)" in split and "rent.take(3)" in split
+    assert "릴리스 생성 시각은 2026-11-12 00:00:00 KST" in split
+    assert "수집일 범위(KST)는 2026-11-12 – 2026-11-12" in split
+
     enhanced = a._dataset_card(manifest, shards.__getitem__, edition=2)
     guided = a._dataset_card(
         manifest,
@@ -405,6 +436,14 @@ def test_national_guidance_is_specific_to_the_market_publisher():
             synthetic_card_manifest(), None, market_repo_id=f"{owner}/kapa-market-data"
         )
         assert ("전국의 아파트 거래" in card) == (owner != "other")
+        split = a._dataset_card(
+            synthetic_card_manifest(),
+            None,
+            market_repo_id=f"{owner}/kapa-market-data",
+            edition=4,
+        )
+        assert ("전국은 수집 목표" in split) == (owner != "other")
+        assert ("부산 해운대구" in split) == (owner != "other")
 
 
 @pytest.mark.parametrize(
@@ -581,6 +620,49 @@ def test_terms_contact_does_not_block_build_or_publication_spool(setup):
             "data_files": [{"split": "train", "path": parquet_paths}],
         }
     ]
+
+
+def test_card_v4_inline_and_shard_preserve_all_selected_files():
+    manifest, payload = shard_fixture()
+    extra = partitions("A", "11140", zero=True)
+    keys = [{k: p[k] for k in ("lawd_code", "deal_ymd", "service_id")} for p in extra]
+    manifest.update(
+        selected_partitions=extra, coverage=coverage_for_partitions(extra, keys)
+    )
+    manifest["batch_scope"]["declared_pairs"].append(
+        dict(lawd_code="11140", deal_ymd="202510")
+    )
+    path = manifest["coverage_shards"][0]["path"]
+    card = a._dataset_card(manifest, {path: payload}.__getitem__, edition=4)
+    configs = DatasetCard(card).data.to_dict()["configs"]
+    assert [c["config_name"] for c in configs] == ["sale", "rent"]
+    for config in configs:
+        kind = config["config_name"]
+        assert config["data_files"][0]["path"] == sorted(
+            f["path"]
+            for p in extra + json.loads(payload)["selected_partitions"]
+            if p["service_id"] == f"molit-apartment-{kind}"
+            for f in p["files"]
+        )
+    with pytest.raises(ValueError, match="Shard digest mismatch"):
+        a._dataset_card(manifest, lambda _: payload + b" ", edition=4)
+
+
+@pytest.mark.parametrize("damage", ["service", "duplicate", "rows"])
+def test_card_v4_rejects_wrong_selection(damage):
+    manifest = root()
+    part = manifest["selected_partitions"][0]
+    ref = part["files"][0]
+    if damage == "service":
+        ref["path"] = ref["path"].replace(
+            "transaction_type=rent", "transaction_type=sale"
+        )
+    elif damage == "duplicate":
+        part["files"].append(dict(ref, rows=0))
+    else:
+        ref["rows"] += 1
+    with pytest.raises(ValueError):
+        a._dataset_card(manifest, None, edition=4)
 
 
 def test_dry_run_and_lock(setup, monkeypatch):

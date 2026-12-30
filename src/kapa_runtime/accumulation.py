@@ -39,6 +39,7 @@ from .dataset_card import (
     market_load_lines,
     market_related_lines,
     market_sample_lines,
+    market_subsets,
     public_market_repo_id,
 )
 from .normalization.rtms import normalize
@@ -1154,8 +1155,10 @@ def _card_review_date(evidence):
 
 
 def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
-    """Render the HF default view and describe only its resolved selections."""
-    guide = edition == 3
+    """Render the versioned HF view and describe only its resolved selections."""
+    subsets = edition == 4
+    guide = edition in (3, 4)
+    link_edition = edition
     if guide:
         edition = 2  # Preserve the previous layout and selection rules.
     snapshot = resolve_snapshot(manifest, load_shard)
@@ -1164,17 +1167,6 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         or "미기록"
     )
     parts = snapshot["selected_partitions"]
-    paths = sorted(f["path"] for part in parts for f in part["files"])
-    files = (
-        [
-            "  data_files:",
-            "  - split: train",
-            "    path:",
-            *("    - " + json.dumps(path) for path in paths),
-        ]
-        if paths or edition == 1
-        else ["  data_files: []"]
-    )
     labels = dict(zip(SERVICES, ("매매", "전월세")))
     rows = Counter()
     months = defaultdict(lambda: defaultdict(set))
@@ -1182,6 +1174,21 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         service = part["service_id"]
         rows[service] += part["rows"]
         months[part["deal_ymd"]][part["lawd_code"]].add(service)
+    if subsets:
+        configs, intro, loading = market_subsets(snapshot, rows, market_repo_id)
+    else:
+        paths = sorted(f["path"] for part in parts for f in part["files"])
+        files = (
+            [
+                "  data_files:",
+                "  - split: train",
+                "    path:",
+                *("    - " + json.dumps(path) for path in paths),
+            ]
+            if paths or edition == 1
+            else ["  data_files: []"]
+        )
+        configs = ["- config_name: default", *files]
     codes = {part["lawd_code"] for part in parts}
     reference, _ = lawd_reference(exclude=False)
     seoul_gu = {
@@ -1201,8 +1208,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "language: [ko]",
         *market_front_matter(title, rows.total()),
         "configs:",
-        "- config_name: default",
-        *files,
+        *configs,
         "---",
         f"# {title}",
         "",
@@ -1221,7 +1227,9 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         + "원시 응답과 운영 로그는 포함하지 않습니다.",
         "",
         *(
-            [
+            intro
+            if subsets
+            else [
                 "HF subset(config) `default`는 이 판에서 선택한 매매·전월세 파일을 함께 제공합니다. "
                 "거래 유형은 `transaction_type` 경로의 `sale`(매매)과 `rent`(임대차)로 구분합니다.",
                 "",
@@ -1242,7 +1250,7 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.",
         "",
     ]
-    lines.extend(market_card_link(market_repo_id, edition=3 if guide else edition))
+    lines.extend(market_card_link(market_repo_id, edition=link_edition))
     if edition == 2 and snapshot["release_kind"] == "bootstrap":
         lines += [
             "이 판은 검증된 이전 관측을 가져와 구성했습니다. 수집시각은 원래 관측의 시각입니다.",
@@ -1268,11 +1276,16 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "",
         "## 시작하기",
         "",
-        *market_load_lines(
-            market_repo_id, has_rows=bool(rows.total()), edition=edition
+        *(
+            loading
+            if subsets
+            else market_load_lines(
+                market_repo_id, has_rows=bool(rows.total()), edition=edition
+            )
         ),
         *(
-            market_sample_lines(market_repo_id, rows.total()) + ["## 파일 구성", ""]
+            ([] if subsets else market_sample_lines(market_repo_id, rows.total()))
+            + ["## 파일 구성", ""]
             if edition == 2
             else []
         ),
@@ -1316,8 +1329,9 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "",
         "지역·계약월·서비스별로 관측 하나를 선택합니다. 새 배치에서 완전하게 수집한 매매·전월세 쌍은 "
         "새 관측으로 바꾸고, 갱신하지 않은 파티션은 이전 릴리스에서 이어받습니다. "
-        "새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 기본 뷰에 포함되지 않지만, "
-        "이어받은 파티션의 이전 릴리스 파일은 포함됩니다.",
+        "새 관측으로 대체되어 더 이상 선택되지 않은 이전 파일은 "
+        + ("해당 구성에 " if subsets else "기본 뷰에 ")
+        + "포함되지 않지만, 이어받은 파티션의 이전 릴리스 파일은 포함됩니다.",
         "",
         *market_cadence_lines(edition=edition),
         "`fetched_at`은 파티션별 수집시각입니다. 같은 계약월 안에서도 지역·서비스별로 다를 수 있으며, "
@@ -1345,7 +1359,8 @@ def _dataset_card(manifest, load_shard, *, market_repo_id=None, edition=1):
         "",
         "- 주소는 `address_visibility=partial`이지만, 지번·단지명·층에 `extra`의 위치 정보가 "
         "더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.",
-        "- 기본 HF 뷰에는 해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 "
+        ("- 선택한 구성에는 " if subsets else "- 기본 HF 뷰에는 ")
+        + "해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 "
         "집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요."
         + ((" " + MARKET_CANCELLATION_RULE) if edition == 2 else ""),
         "- `provider_record_id`에는 원천이 `aptSeq`를 제공한 경우에만 값이 있습니다. "

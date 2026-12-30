@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """License and safe public links shared by the Hugging Face card templates."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import re
 
@@ -40,7 +41,7 @@ def market_card_link(repo_id, *, edition=1):
             f"공개 데이터셋: [{repo_id}](https://huggingface.co/datasets/{repo_id})",
             "",
         ]
-        if edition == 3:
+        if edition in (3, 4):
             if repo_id in (
                 "kapanet-dev/kapa-market-data",
                 "pacappkor/kapa-market-data",
@@ -49,7 +50,12 @@ def market_card_link(repo_id, *, edition=1):
                     [
                         "전국 아파트 매매·임대차(전월세) 신고 자료를 서울부터 수집합니다. 전국은 수집 목표입니다. "
                         "이 판의 실제 공개 범위는 아래 선택 목록에서 지역 코드·계약월·거래 유형을 함께 확인하세요. "
-                        "누락된 조합은 거래 0건으로 해석할 수 없습니다.",
+                        "누락된 조합은 거래 0건으로 해석할 수 없습니다."
+                        + (
+                            " 예를 들어 부산 해운대구(26350)는 해당 코드와 계약월의 수록 여부부터 확인하세요."
+                            if edition == 4
+                            else ""
+                        ),
                         "",
                     ]
                 )
@@ -139,6 +145,122 @@ MARKET_USE_LIMITS = [
     "(아래 관련 데이터셋 참조).",
     "",
 ]
+
+
+def market_subsets(snapshot, rows, repo_id):
+    """Edition 4 only. Callers resolve v2 partitions or validate S current files first."""
+    parts = snapshot["selected_partitions"]
+    current_files = snapshot.get("current_files")
+    groups = {"sale": [], "rent": []}
+    if current_files is None:
+        for part in parts:
+            kind = part["service_id"].removeprefix("molit-apartment-")
+            groups[kind].extend(part["files"])
+    else:
+        for ref in current_files:
+            groups[ref["path"].split("/")[2]].append(ref)
+
+    kst = timezone(timedelta(hours=9))
+    created = datetime.fromisoformat(snapshot["created_at"]).astimezone(kst)
+    dates = {
+        datetime.fromisoformat(p["fetched_at"]).astimezone(kst).date() for p in parts
+    }
+    collected = f"{min(dates)} – {max(dates)}" if dates else "선택 없음"
+    configs = []
+    intro = [
+        "## 거래 유형 선택",
+        "",
+        "매매는 `sale`, 전월세는 `rent`입니다. 파일이 있는 유형만 Subset에서 선택하세요. "
+        "각 구성의 `train`은 이 판에서 선택한 해당 유형의 전체 신고 행입니다. 학습·평가용으로 나누지 않습니다.",
+        "",
+        "| 유형 | 국토교통부 원천 서비스 | 파일 수 | 행 수 | 관측 시군구 수 | 요청 계약월 범위 |",
+        "| --- | --- | ---: | ---: | ---: | --- |",
+    ]
+    seen = set()
+    examples = []
+    previews = []
+    repo = repo_id if _valid_repo(repo_id) else REPO_PLACEHOLDER
+    for kind, refs in groups.items():
+        service = f"molit-apartment-{kind}"
+        paths = sorted(ref["path"] for ref in refs)
+        count = rows[service]
+        previous = len(seen)
+        seen.update(paths)
+        if (
+            len(seen) != previous + len(paths)
+            or sum(ref["rows"] for ref in refs) != count
+        ):
+            raise ValueError("Market subset file or row mismatch")
+        selected = [p for p in parts if p["service_id"] == service]
+        codes = {p["lawd_code"] for p in selected}
+        months = {p["deal_ymd"] for p in selected}
+        period = "선택 없음"
+        if months:
+            first, last = min(months), max(months)
+            period = f"{first[:4]}-{first[4:]} – {last[:4]}-{last[4:]}"
+        intro.append(
+            f"| `{kind}` | `{service}` | {len(paths):,} | {count:,} | {len(codes):,} | {period} |"
+        )
+        if not paths:
+            continue
+        configs.extend(
+            [f"- config_name: {kind}", "  data_files:", "  - split: train", "    path:"]
+        )
+        configs.extend("    - " + json.dumps(path) for path in paths)
+        if count:
+            examples.append(
+                f'{kind} = load_dataset("{repo}", name="{kind}", split="train", '
+                'revision="HF_COMMIT_SHA", streaming=True)'
+            )
+            previews.extend(
+                [
+                    f"for row in {kind}.take(3):",
+                    '    print(row["transaction_type"], row["lawd_code"], row["contract_date"])',
+                ]
+            )
+    if not configs:
+        # datasets infers the format from the first config. An empty first config
+        # hides populated ones, but omitting all configs auto-discovers archives.
+        for kind in groups:
+            configs.extend([f"- config_name: {kind}", "  data_files: []"])
+    intro += [
+        "",
+        "관측 범위에는 확인된 0건도 포함합니다. 파일이 없는 유형에는 불러올 split이 없습니다. "
+        "선택 목록에 없는 지역·계약월·서비스 조합은 0건으로 볼 수 없습니다.",
+        "",
+        f"릴리스 생성 시각은 {created:%Y-%m-%d %H:%M:%S} KST입니다. "
+        f"선택 관측의 수집일 범위(KST)는 {collected}입니다. 계약월은 위 표에서 확인하세요.",
+        "",
+        "국토교통부 아파트 매매·전월세 실거래가 OpenAPI의 금액(만원)을 원 단위로 변환했습니다. "
+        "매매가(`price_krw`)와 보증금(`deposit_krw`)은 원, 월세(`monthly_rent_krw`)는 원/월, "
+        "전용면적(`area_m2`)은 ㎡입니다. 보증금과 월세를 합산하지 마세요.",
+        "",
+        "신고 후 정정·해제는 재수집한 판에 반영될 수 있습니다. 같은 지역·계약월·서비스의 "
+        "선택 관측과 `fetched_at`을 두 판에서 비교하고, 이전 판과 합산하지 마세요. "
+        "해제 여부는 `cancellation_status`와 `cancellation_date`로 확인하세요. "
+        "원천 공표 시각이나 정정 반영 완료 여부는 수집시각만으로 판단할 수 없습니다.",
+        "",
+    ]
+    loading = market_load_lines(repo_id, has_rows=False, edition=2)
+    if examples:
+        loading += [
+            "공개판은 원천 API 키 없이 조회할 수 있습니다. 구판의 `default` 또는 구성명을 생략한 호출은 "
+            "아래처럼 `name`을 지정하세요. 두 유형이 모두 필요하면 같은 SHA에서 각각 한 번씩 읽으세요. "
+            "구판을 재현할 때는 기존 SHA와 당시 구성명을 유지하세요.",
+            "",
+            "```python",
+            "from datasets import load_dataset",
+            "",
+            *examples,
+            "",
+            "# 파일 순서대로 유형별 최대 3행 미리보기",
+            *previews,
+            "```",
+            "",
+        ]
+    else:
+        loading += market_sample_lines(repo_id, 0)
+    return configs, intro, loading
 
 
 def market_load_lines(repo_id, *, has_rows=True, edition=1):

@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 
 import pytest
+from huggingface_hub import DatasetCard
 
 from kapa_runtime import pipeline as p, accumulation as a
 from kapa_runtime.releases.bootstrap import bootstrap_cumulative
@@ -281,14 +282,22 @@ def test_origin_observation_tamper(legacy):
 
 
 @pytest.mark.parametrize(
-    "boundary", ["recorded", "mkdir", "materialized", "renamed", "manifest", "built"]
+    "boundary, edition",
+    [
+        ("recorded", 2),
+        ("recorded", 4),
+        ("mkdir", 1),
+        ("materialized", 1),
+        ("renamed", 1),
+        ("manifest", 1),
+        ("built", 1),
+    ],
 )
-def test_preparation_crash_resume(legacy, monkeypatch, boundary):
+def test_preparation_crash_resume(legacy, monkeypatch, boundary, edition):
     from pathlib import Path
     from kapa_runtime.releases import bootstrap as b
 
     settings, api = legacy
-    edition = 2 if boundary == "recorded" else 1
     settings = replace(settings, market_card_edition=edition)
     original_prepare = b._prepare_snapshot
     original_materialize = b.materialize
@@ -349,7 +358,7 @@ def test_preparation_crash_resume(legacy, monkeypatch, boundary):
         pytest.fail("bootstrap preparation must reuse the frozen card")
 
     monkeypatch.setattr(b.a, "_dataset_card", no_render)
-    resumed = replace(settings, market_card_edition=3 - edition)
+    resumed = replace(settings, market_card_edition=2 if edition == 1 else 1)
     assert (
         bootstrap_cumulative(resumed, release_id="boot", api=api)["state"]
         == "published"
@@ -357,8 +366,19 @@ def test_preparation_crash_resume(legacy, monkeypatch, boundary):
     final = p._read_manifest(settings.manifests_dir / "boot.json")
     assert final["created_at"] == data["created_at"]
     assert final["selected_partitions"] == data["manifest"]["selected_partitions"]
-    if edition == 2:
+    if edition >= 2:
         assert "검증된 이전 관측을 가져와" in data["card"]
+        if edition == 4:
+            configs = DatasetCard(data["card"]).data.to_dict()["configs"]
+            assert [c["config_name"] for c in configs] == ["sale", "rent"]
+            for c in configs:
+                service = "molit-apartment-" + c["config_name"]
+                assert c["data_files"][0]["path"] == sorted(
+                    f["path"]
+                    for part in final["selected_partitions"]
+                    if part["service_id"] == service
+                    for f in part["files"]
+                )
     else:
         assert "# Cumulative bootstrap" in data["card"]
     assert api.repos["owner/data"]["files"]["README.md"] == data["card"].encode("utf-8")
