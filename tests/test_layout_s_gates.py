@@ -377,11 +377,15 @@ def test_actual_overflow_one_pair_refuses(migration, monkeypatch):
         assert len(a._completed(store, "oversized", "11110", "202611")) == 2
 
 
-@pytest.mark.parametrize("interrupted", ["owner/data-staging", "owner/data"])
+@pytest.mark.parametrize(
+    "interrupted, edition",
+    [("owner/data-staging", 1), ("owner/data", 1), ("owner/data-staging", 4)],
+)
 def test_withdrawal_preview_interruption_cold_and_no_resurrection(
-    migration, monkeypatch, interrupted
+    migration, monkeypatch, interrupted, edition
 ):
     settings, api = _cutover(migration)
+    settings = replace(settings, market_card_edition=edition)
     settings = _state(settings, api, monkeypatch)
     fixtures = Path(__file__).parent / "fixtures" / "rtms"
 
@@ -411,6 +415,9 @@ def test_withdrawal_preview_interruption_cold_and_no_resurrection(
         )
     assert result["state"] == "validated", result
     publish_batch(settings, job_id="produce", api=api)
+    if edition == 4:
+        card = api.repos["owner/data"]["files"]["README.md"]
+        assert b"config_name: sale" in card and b"config_name: rent" in card
     a.p.activate(settings, release_id="produce", api=api, cumulative=True)
     parent = a.p._read_manifest(settings.active_manifest)
     parent_root = settings.snapshots_dir / "produce"
@@ -472,6 +479,8 @@ def test_withdrawal_preview_interruption_cold_and_no_resurrection(
         publish_batch(settings, job_id="remove", api=api)
     monkeypatch.setattr(api, "create_commit", commit)
     settings = _cold(settings, api)
+    if edition == 4:
+        settings = replace(settings, market_card_edition=1)
     start = len(api.operations)
     assert (
         withdraw_s.withdraw_layout_s(
@@ -486,6 +495,10 @@ def test_withdrawal_preview_interruption_cold_and_no_resurrection(
     assert m["withdrawn_observations"] == sorted([target, predecessor])
     for repo in ("owner/data", "owner/data-staging"):
         files = api.repos[repo]["files"]
+        if edition == 4:
+            card = files["README.md"]
+            assert b"config_name: sale" in card and b"config_name: rent" not in card
+            assert b'name="rent"' not in card and b"config_name: default" not in card
         pack = next(
             ref for ref in m["release_packs"] if ref["producer_release_id"] == "produce"
         )

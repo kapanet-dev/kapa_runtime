@@ -376,6 +376,32 @@ def test_s_card_uses_only_bound_selection_for_coverage_and_current_files_for_loa
     with pytest.raises(ValueError, match="Selection bytes mismatch"):
         s.card(m, lambda _: b"corrupted selection")
 
+    split = s.card(
+        m, selection.__getitem__, market_repo_id="demo-owner/demo-data", edition=4
+    ).decode()
+    assert DatasetCard(split).data.to_dict()["configs"] == [
+        {
+            "config_name": kind,
+            "data_files": [
+                {
+                    "split": "train",
+                    "path": [
+                        f["path"]
+                        for f in m["current_files"]
+                        if f["path"].startswith(f"data/current/{kind}/")
+                    ],
+                }
+            ],
+        }
+        for kind in ("sale", "rent")
+    ]
+    assert "| `sale` | `molit-apartment-sale` | 1 | 2 |" in split
+    assert "| `rent` | `molit-apartment-rent` | 1 | 1 |" in split
+    assert split.count('load_dataset("demo-owner/demo-data", name=') == 2
+    assert "PRIVATE-POLICY-NOTE" not in split and "config_name: default" not in split
+    with pytest.raises(ValueError):
+        s.card(m, lambda _: b"corrupted selection", edition=4)
+
     enhanced = s.card(
         m,
         selection.__getitem__,
@@ -474,7 +500,7 @@ def test_s_tamper_closed(role):
         s.verify(m, payloads.__getitem__, archive=True)
 
 
-@pytest.mark.parametrize("edition", [1, 2])
+@pytest.mark.parametrize("edition", [1, 2, 4])
 def test_migration_preview_and_apply(migration, edition):
     settings, api = migration
     settings = replace(settings, market_card_edition=edition)
@@ -500,11 +526,12 @@ def test_migration_preview_and_apply(migration, edition):
         "sha256": hashlib.sha256(card).hexdigest(),
         "rows": 0,
     } in m["files"]
+    names = ("sale", "rent") if edition == 4 else ("default",)
     assert DatasetCard(card.decode("utf-8")).data.to_dict()["configs"] == [
-        {"config_name": "default", "data_files": []},
+        {"config_name": name, "data_files": []} for name in names
     ]
     assert "총 **0행**" in card.decode("utf-8")
-    if edition == 2:
+    if edition >= 2:
         assert "이 판의 선택 거래 행은 0개입니다" in card.decode("utf-8")
         assert b"load_dataset(" not in card
     a.p.activate(settings, release_id="to-s", cumulative=True, api=api)
@@ -711,3 +738,77 @@ def test_s_admission_refuses_first_pair_outside_byte_budget():
     assert admit_pairs([], parent) == ([], [])
     with pytest.raises(ValueError, match="layout_s_pair_budget_exceeded"):
         admit_pairs([pair], parent)
+
+
+def test_s_card_subsets_reject_inconsistent_current_counts():
+    m, payloads, _ = candidate()
+    m["current_files"][0]["rows"] += 1
+    with pytest.raises(ValueError):
+        s.card(m, payloads.__getitem__, edition=4)
+
+
+def test_s_card_subsets_zero_selection_has_no_load_example():
+    m, _, _ = candidate()
+    zero = partitions(zero=True)
+    ref, body, parts = s.make_pack("A", 2026, [(p, []) for p in zero])
+    m, payloads = s.build(
+        m,
+        parts,
+        [{n: p[n] for n in KEY} for p in parts],
+        [ref],
+        {ref["path"]: body},
+    )
+    card = s.card(m, payloads.__getitem__, edition=4).decode()
+    assert DatasetCard(card).data.to_dict()["configs"] == [
+        {"config_name": kind, "data_files": []} for kind in ("sale", "rent")
+    ]
+    assert "load_dataset(" not in card and "선택 거래 행은 0개" in card
+    assert "| 0 | 0 | 1 | 2025-10 – 2025-10 |" in card
+
+
+@pytest.mark.parametrize("empty_kind", ["sale", "rent"])
+def test_s_card_only_advertises_current_service(empty_kind):
+    m, _, observations = candidate()
+    zero = next(
+        p for p in partitions(zero=True) if p["service_id"].endswith(empty_kind)
+    )
+    (live,) = [
+        (p, rows) for p, rows in observations if p["service_id"] != zero["service_id"]
+    ]
+    base = s.current_base(live[0])
+    ref, body, parts = s.make_pack("A", 2026, [live, (zero, [])])
+    m, payloads = s.build(
+        m,
+        parts,
+        [{n: p[n] for n in KEY} for p in parts],
+        [ref],
+        {ref["path"]: body},
+        routing={base: ["00", "80"]},
+    )
+    selection = {r["path"]: payloads[r["path"]] for r in m["selection_files"]}
+    card = s.card(m, selection.__getitem__, edition=4).decode()
+    kind = live[0]["service_id"].rsplit("-", 1)[1]
+    path = m["current_files"][0]["path"]
+    assert path.startswith(base + "/bucket=")
+    assert DatasetCard(card).data.to_dict()["configs"] == [
+        {"config_name": kind, "data_files": [{"split": "train", "path": [path]}]}
+    ]
+    assert f'name="{kind}"' in card and f'name="{empty_kind}"' not in card
+    assert f"| `{empty_kind}` | `molit-apartment-{empty_kind}` | 0 | 0 | 1 |" in card
+    assert "기본 HF 뷰" not in card and "기본 `data_files`" not in card
+    m["current_files"][0]["path"] = base + "/bucket=ff.parquet"
+    with pytest.raises(ValueError, match="current routing mismatch"):
+        s.card(m, selection.__getitem__, edition=4)
+
+
+@pytest.mark.parametrize(
+    "field, replacement", [("sido=11", "sido=26"), ("year=2025", "year=2024")]
+)
+def test_s_card_rejects_misplaced_current_even_with_same_service_count(
+    field, replacement
+):
+    m, payloads, _ = candidate()
+    ref = m["current_files"][0]
+    ref["path"] = ref["path"].replace(field, replacement)
+    with pytest.raises(ValueError, match="current row mismatch"):
+        s.card(m, payloads.__getitem__, edition=4)

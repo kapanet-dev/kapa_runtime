@@ -24,8 +24,8 @@ setup = _setup_fixture
 def publication(setup, monkeypatch, request):
     namespace = getattr(request, "param", "owner")
     legacy_card = namespace == "legacy-card"
-    edition = 2 if namespace == "edition-2" else 1
-    if legacy_card or edition == 2:
+    edition = {"edition-2": 2, "edition-4": 4}.get(namespace, 1)
+    if legacy_card or edition >= 2:
         namespace = "owner"
     settings = replace(
         setup,
@@ -335,7 +335,7 @@ def test_v2_target_preflight_preserves_transient_reason(
 
 
 @pytest.mark.parametrize(
-    "publication", ["owner", "legacy-card", "edition-2"], indirect=True
+    "publication", ["owner", "legacy-card", "edition-2", "edition-4"], indirect=True
 )
 def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     import httpx
@@ -361,8 +361,11 @@ def test_rate_limit_stops_and_resumes(publication, monkeypatch):
     path = settings.snapshots_dir / "B" / "README.md"
     frozen = path.read_bytes()
     assert ("## 파일 구성".encode("utf-8") in frozen) == (
-        settings.market_card_edition == 2
+        settings.market_card_edition >= 2
     )
+    if settings.market_card_edition == 4:
+        assert b"config_name: sale" in frozen and b"config_name: rent" in frozen
+        assert b"load_dataset(" not in frozen and b"data_files: []" not in frozen
     path.write_bytes(frozen + b"changed")
     with pytest.raises(a.p.PipelineError, match="local_hash_mismatch"):
         publish_batch(settings, job_id="B", api=api)
@@ -373,7 +376,9 @@ def test_rate_limit_stops_and_resumes(publication, monkeypatch):
         pytest.fail("resuming a frozen v2 publication must not render a new card")
 
     monkeypatch.setattr(a, "_dataset_card", no_render)
-    resumed = replace(settings, market_card_edition=3 - settings.market_card_edition)
+    resumed = replace(
+        settings, market_card_edition=2 if settings.market_card_edition == 1 else 1
+    )
     assert publish_batch(resumed, job_id="B", api=api)["state"] == "published"
     assert api.repos["owner/data"]["files"]["README.md"] == frozen
 

@@ -57,7 +57,7 @@ def test_env_path_and_explicit_override(tmp_path, monkeypatch):
         '{"workspace":".","hf_repos":{"market":null}}',
         '{"workspace":42}',
         '{"workspace":".","market_card_edition":true}',
-        '{"workspace":".","market_card_edition":4}',
+        '{"workspace":".","market_card_edition":5}',
     ],
 )
 def test_bad_configs_are_sanitized(tmp_path, body):
@@ -69,10 +69,11 @@ def test_bad_configs_are_sanitized(tmp_path, body):
     assert caught.value.__suppress_context__
 
 
-def test_market_card_edition(tmp_path):
+@pytest.mark.parametrize("edition", [2, 3, 4])
+def test_market_card_edition(tmp_path, edition):
     config = tmp_path / "runtime.json"
-    config.write_text('{"workspace":".","market_card_edition":2}')
-    assert RuntimeSettings.load(config).market_card_edition == 2
+    config.write_text(json.dumps({"workspace": ".", "market_card_edition": edition}))
+    assert RuntimeSettings.load(config).market_card_edition == edition
 
 
 def test_missing_config(monkeypatch, tmp_path):

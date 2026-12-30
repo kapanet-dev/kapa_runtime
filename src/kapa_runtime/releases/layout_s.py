@@ -54,6 +54,7 @@ from ..dataset_card import (
     market_load_lines,
     market_related_lines,
     market_sample_lines,
+    market_subsets,
 )
 from ..storage.parquet import schema_for, decode_record
 
@@ -1398,28 +1399,36 @@ def _card_date(value):
     return None
 
 
+def _check_card_current_files(snapshot):
+    """Check placement and counts using metadata only. Row proofs stay in verify()."""
+    expected = Counter()
+    for part in snapshot["selected_partitions"]:
+        expected[current_base(part)] += part["rows"]
+    actual = Counter()
+    for ref in snapshot["current_files"]:
+        base, _, bucket = ref["path"].removesuffix(".parquet").partition("/bucket=")
+        leaves = snapshot["routing"].get(base)
+        require(
+            ref["rows"] > 0 and (bucket in leaves if leaves else not bucket),
+            "Market subset current routing mismatch",
+        )
+        actual[base] += ref["rows"]
+    require(actual == expected, "Market subset current row mismatch")
+
+
 def card(m, loader, *, market_repo_id=None, edition=1):
     """Render the S card from validated selection metadata, without opening data files."""
     from ..accumulation import lawd_reference
     from ..registry import ServiceRegistry
     from .workspace import _pinned_revision
 
-    guide = edition == 3
+    subsets = edition == 4
+    guide = edition in (3, 4)
+    link_edition = edition
     if guide:
         edition = 2  # Preserve the previous layout and selection rules.
     snapshot = resolve(m, loader)
     parts = snapshot["selected_partitions"]
-    paths = [ref["path"] for ref in snapshot["current_files"]]
-    files = (
-        [
-            "  data_files:",
-            "  - split: train",
-            "    path:",
-            *("    - " + json.dumps(path) for path in paths),
-        ]
-        if paths
-        else ["  data_files: []"]
-    )
     sale, rent = "molit-apartment-sale", "molit-apartment-rent"
     labels = {sale: "매매", rent: "전월세"}
     rows = Counter()
@@ -1428,6 +1437,22 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         service = part["service_id"]
         rows[service] += part["rows"]
         months[part["deal_ymd"]][part["lawd_code"]].add(service)
+    if subsets:
+        _check_card_current_files(snapshot)
+        configs, intro, loading = market_subsets(snapshot, rows, market_repo_id)
+    else:
+        paths = [ref["path"] for ref in snapshot["current_files"]]
+        files = (
+            [
+                "  data_files:",
+                "  - split: train",
+                "    path:",
+                *("    - " + json.dumps(path) for path in paths),
+            ]
+            if paths
+            else ["  data_files: []"]
+        )
+        configs = ["- config_name: default", *files]
     codes = {part["lawd_code"] for part in parts}
     reference, _ = lawd_reference(exclude=False)
     seoul_gu = {
@@ -1447,8 +1472,7 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         "language: [ko]",
         *market_front_matter(title, rows.total()),
         "configs:",
-        "- config_name: default",
-        *files,
+        *configs,
         "---",
         f"# {title}",
         "",
@@ -1467,7 +1491,9 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         + "원시 응답과 운영 로그는 포함하지 않습니다.",
         "",
         *(
-            [
+            intro
+            if subsets
+            else [
                 "HF subset(config) `default`는 이 판에서 선택한 매매·전월세 파일을 함께 제공합니다. "
                 "거래 유형은 `transaction_type` 경로의 `sale`(매매)과 `rent`(임대차)로 구분합니다.",
                 "",
@@ -1488,7 +1514,7 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         "검토 근거는 [릴리스 매니페스트](manifests/release.json)의 `quality.terms_evidence`를 참조하세요.",
         "",
     ]
-    lines.extend(market_card_link(market_repo_id, edition=3 if guide else edition))
+    lines.extend(market_card_link(market_repo_id, edition=link_edition))
     registry = ServiceRegistry.load()
     terms = quality.get("terms_evidence")
     for service, label in labels.items():
@@ -1523,11 +1549,16 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         "",
         "## 시작하기",
         "",
-        *market_load_lines(
-            market_repo_id, has_rows=bool(rows.total()), edition=edition
+        *(
+            loading
+            if subsets
+            else market_load_lines(
+                market_repo_id, has_rows=bool(rows.total()), edition=edition
+            )
         ),
         *(
-            market_sample_lines(market_repo_id, rows.total()) + ["## 파일 구성", ""]
+            ([] if subsets else market_sample_lines(market_repo_id, rows.total()))
+            + ["## 파일 구성", ""]
             if edition == 2
             else [
                 "선택된 관측이 모두 0건이면 거래 파일이 없으므로 아래 선택 인덱스에서 범위를 확인하세요.",
@@ -1535,8 +1566,13 @@ def card(m, loader, *, market_repo_id=None, edition=1):
             ]
         ),
         "Parquet을 직접 읽을 때는 같은 HF 리비전의 [릴리스 매니페스트](manifests/release.json)에서 "
-        "`current_files[].path`에 명시된 파일만 읽으세요. 기본 `data_files`도 같은 현재 파일 목록을 씁니다. "
-        "`data/**/*.parquet` 전체를 읽으면 `data/releases/`의 과거 관측까지 섞여 이중 집계될 수 있습니다.",
+        "`current_files[].path`에 명시된 파일만 읽으세요. "
+        + (
+            "유형별 `data_files`는 해당 유형의 현재 파일만 포함합니다. "
+            if subsets
+            else "기본 `data_files`도 같은 현재 파일 목록을 씁니다. "
+        )
+        + "`data/**/*.parquet` 전체를 읽으면 `data/releases/`의 과거 관측까지 섞여 이중 집계될 수 있습니다.",
         "",
         "## 레이아웃 S 이전과 이전 버전 읽기",
         "",
@@ -1612,7 +1648,8 @@ def card(m, loader, *, market_repo_id=None, edition=1):
         "",
         "- 주소는 `address_visibility=partial`이지만, 지번·단지명·층에 `extra`의 위치 정보가 "
         "더해질 수 있습니다. 익명성을 보장하는 자료가 아니며, 개별 물건 매칭을 확정할 수 없습니다.",
-        "- 기본 HF 뷰에는 해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 "
+        ("- 선택한 구성에는 " if subsets else "- 기본 HF 뷰에는 ")
+        + "해제(취소) 행이 포함됩니다. 런타임 검색은 기본적으로 제외하므로 "
         "집계할 때 `cancellation_status`와 `cancellation_date`를 확인하세요."
         + (
             (" " + MARKET_CANCELLATION_RULE)
