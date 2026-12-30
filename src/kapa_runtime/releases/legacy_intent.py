@@ -151,9 +151,16 @@ def reconcile_recovery(store, job, writers, baseline, cache):
     Caller supplies the complete rollback payload map (bytes or FilePayload).
     A commit matching just the contents is not evidence of ownership.
     """
+    heads, _ = _reconcile_inventory(
+        store, job, writers, baseline, cache, _load(store, job)
+    )
+    return heads
+
+
+def _reconcile_inventory(store, job, writers, baseline, cache, saved):
+    """Return both validated heads and payloads without a second spool traversal."""
     from . import file_payload as fp
 
-    saved = _load(store, job)
     _check(saved and saved["kind"] == "recovery-hold-v1")
     doc = saved["intent"]
     _check(doc["plan"]["recovery_id"] == job and set(writers) == set(_PHASES))
@@ -196,4 +203,4 @@ def reconcile_recovery(store, job, writers, baseline, cache):
         heads[phase] = head
     for name in _PHASES:
         writers[name]._require_head(heads[name])
-    return heads
+    return heads, target
