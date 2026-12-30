@@ -345,7 +345,11 @@ def inputs(tmp_path):
             packs=packs,
         )
         candidate = recovery_manifest(
-            "old", delta["parent"], overlay, state="validated"
+            "old",
+            delta["parent"],
+            overlay,
+            state="validated",
+            github_revisions=parent["github_revisions"],
         )
         journal = tmp_path / "receipt.sqlite3"
         calls = []

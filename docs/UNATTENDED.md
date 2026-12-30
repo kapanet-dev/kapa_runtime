@@ -31,6 +31,19 @@ need the supervised reconciliation in the RUNBOOK. Unattended runs never grant m
 exceptions. Legacy v2 pending jobs must be finished before migration, not silently
 converted while a writer is running.
 
+For a stopped v2 job with no publication journal, keep its source ledger, STOP,
+pending markers and rollback files intact. The supervised recovery helpers use a
+separate, single-writer ledger. Revalidate the frozen inputs against the source
+and both original parents on entry. Use `recovery_step` to distinguish preparation
+from verification. A recorded attempt with no matching remote commit requires
+operator reconciliation. Do not resend automatically. The delta writer must
+call `record_recovery_attempt` in its precommit hook under the same lock, then
+reload the journal before recording a pinned verification. Only a verified
+staging commit allows preparation of the public phase. The final `verified`
+step covers both remote inventories only. Activation, consumer checks, the
+original pending job and scheduler cutover remain separate operator gates.
+These helpers are not an unattended publishing command.
+
 S cleanup recovery is forward-only for transport/rate-limit/download/metadata
 failures: keep the same job ID and retry pinned S verification. A daily STOP may
 still require the normal supervised clear-stop procedure; do not retire a sound
