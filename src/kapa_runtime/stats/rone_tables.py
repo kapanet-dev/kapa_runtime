@@ -34,6 +34,7 @@ import shutil
 from kapa_runtime.credentials import redact as runtime_redact
 from kapa_runtime.storage.metadata import read_metadata
 
+from ..releases.snapshot import _install_directory
 from .common import atomic_write, checked_path
 from .rone_collect import (
     API,
@@ -49,6 +50,10 @@ from .rone_collect import (
     digest,
     encode_payload,
     journal_unit,
+    request_receipt,
+    snapshot_receipts,
+    verify_data_index,
+    verify_receipt,
     json_bytes,
     json_doc,
     open_journal,
@@ -752,6 +757,8 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
         if any(b[0] not in journal["units"] for b in blocks)
     }
 
+    requests = {}
+
     def unit(prefix, service, params, check, **options):
         return journal_unit(
             journal,
@@ -762,6 +769,7 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
             service,
             params,
             check,
+            receipts=requests,
             **options,
         )
 
@@ -803,7 +811,13 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
                 labels_needed = labels_needed or null_labels(rows, spec)
             if labels_needed:
                 snapshots[table]["classes"] = dictionary_unit(
-                    journal, journal_path, client, stage, table, label_tags(spec)
+                    journal,
+                    journal_path,
+                    client,
+                    stage,
+                    table,
+                    label_tags(spec),
+                    receipts=requests,
                 )
     except CapReached:
         require(
@@ -827,8 +841,9 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
         }
     manifest = json_bytes(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": SNAPSHOT_KIND,
+            "requests": requests,
             "targets_version": TARGETS_VERSION,
             "unit_rows": unit_rows,
             "observed_at": journal["observed_at"],
@@ -859,7 +874,7 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
                 "Unexpected entry in R-ONE page directory",
             )
             path.unlink()
-    stage.rename(raw_dir)
+    _install_directory(stage, raw_dir, replace=False)
     shutil.rmtree(work)
     return {"requests": client.call_count, "complete": True, "remaining_units": 0}
 
@@ -868,9 +883,13 @@ def collect(raw_dir, client, observed, *, unit_rows=UNIT_ROWS):
 
 
 def load(raw):
-    """Validate a complete snapshot's index and inventory; data pages are read lazily."""
+    """Validate a complete snapshot's index and inventory.
+
+    Data receipt totals and hashes are checked against the index here. Only
+    iteration checks them against the stored bytes and projected source rows.
+    """
     from .rone import read_pages
-    from .rone_land import dictionary_prefix, load_dictionary
+    from .rone_land import dictionary_prefix, dictionary_receipt, load_dictionary
 
     raw = checked_path(raw)
     manifest_path = checked_path(raw / "snapshot.json")
@@ -879,7 +898,7 @@ def load(raw):
     snapshot = json_doc(manifest_raw.decode("utf-8"))
     require(
         isinstance(snapshot, dict)
-        and snapshot.get("schema_version") == 1
+        and snapshot.get("schema_version") in (1, 2)
         and snapshot.get("kind") == SNAPSHOT_KIND
         and snapshot.get("targets_version") == TARGETS_VERSION
         and isinstance(snapshot.get("tables"), dict)
@@ -898,6 +917,7 @@ def load(raw):
     )
     validate_windows(observed)
     names, tables = {"snapshot.json"}, {}
+    request_names = set()
     for table in TABLE_SPECS:
         entry = snapshot["tables"][table]
         blocks = units(table, unit_rows)
@@ -910,8 +930,10 @@ def load(raw):
         )
         classes = None
         if "classes" in entry:
+            row_counts = {}
+            tags = label_tags(TABLE_SPECS[table])
             classes = load_dictionary(
-                raw, entry["classes"], table, label_tags(TABLE_SPECS[table])
+                raw, entry["classes"], table, tags, row_counts=row_counts
             )
             require(
                 all(
@@ -920,24 +942,41 @@ def load(raw):
                 ),
                 "Invalid classification list reference",
             )
+            prefix = dictionary_prefix(table)
+            request_names.add(prefix)
+            verify_receipt(
+                snapshot.get("requests"),
+                prefix,
+                dictionary_receipt(table, entry["classes"], row_counts, tags),
+            )
             names.update(ref["name"] for ref in entry["classes"])
-        meta = meta_rows(
-            read_pages(raw, entry["meta"], f"{table}-meta", META, 5, set()), table
+        prefix = f"{table}-meta"
+        headers = read_pages(
+            raw,
+            entry["meta"],
+            prefix,
+            META,
+            5,
+            names,
+            projection=table if snapshot["schema_version"] == 2 else None,
         )
-        for refs, prefix in [
-            (entry["meta"], f"{table}-meta"),
-            *((entry["units"][b[0]], b[0]) for b in blocks),
-        ]:
-            require(isinstance(refs, list) and bool(refs), "Missing raw page list")
-            for page, ref in enumerate(refs, 1):
-                name = f"{prefix}-{page:03d}.json"
-                require(
-                    isinstance(ref, dict)
-                    and ref.get("name") == name
-                    and name not in names,
-                    "Invalid or repeated raw filename",
-                )
-                names.add(name)
+        meta = meta_rows(headers, table)
+        verify_receipt(
+            snapshot.get("requests"),
+            prefix,
+            request_receipt(META, meta_params(table), entry["meta"], len(headers)),
+        )
+        request_names.add(prefix)
+        for key, cycle, periods in blocks:
+            request_names.add(key)
+            verify_data_index(
+                snapshot.get("requests"),
+                key,
+                data_params(table, cycle, periods),
+                entry["units"][key],
+                names,
+                minimum=len(periods),
+            )
         tables[table] = {
             "meta": meta,
             "units": entry["units"],
@@ -948,9 +987,11 @@ def load(raw):
         {p.name for p in raw.iterdir()} == names,
         "Unexpected files or missing files in private table snapshot",
     )
+    receipts = snapshot_receipts(snapshot, request_names)
     observed_iso = observed.astimezone(timezone.utc).isoformat(timespec="seconds")
     return {
         "raw": raw,
+        "requests": receipts,
         "release_id": f"tables-{digest(manifest_raw)[:20]}",
         "observed_at": observed_iso,
         "retrieved_on_kst": observed.astimezone(KST).date().isoformat(),
@@ -990,9 +1031,20 @@ def iter_units(snapshot, table):
             DATA,
             PAGE_SIZE,
             set(),
+            projection=table if snapshot["requests"] is not None else None,
             identity=lambda row: identity(row, table, cycle, periods),
         )
         check_unit(table, cycle, periods, index == finals[cycle])(rows)
+        verify_receipt(
+            snapshot["requests"],
+            name,
+            request_receipt(
+                DATA,
+                data_params(table, cycle, periods),
+                entry["units"][name],
+                len(rows),
+            ),
+        )
         require(
             entry["classes"] is not None or not null_labels(rows, spec),
             "Null classification label without a recorded classification list",
