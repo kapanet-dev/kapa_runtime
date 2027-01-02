@@ -188,5 +188,10 @@
     "timestamp": "2026-12-31T00:00:00Z",
     "count": 59,
     "uniques": 25
+  },
+  {
+    "timestamp": "2027-01-01T00:00:00Z",
+    "count": 14,
+    "uniques": 11
   }
 ]
